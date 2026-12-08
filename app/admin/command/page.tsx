@@ -23,43 +23,12 @@ interface Vitals {
   referrers: number;
 }
 
-interface Product {
-  id: string;
-  path: string;
-  img: string; // short-lived signed link to the private photo
-  name: string;
-  store: string;
-  link: string;
-  status: 'needs_link' | 'no_commission' | 'ready' | 'posted';
-  commission: string;
-  shopmy_link: string;
-}
-
-const STATUS_LABEL: Record<Product['status'], string> = {
-  needs_link: 'Needs link',
-  no_commission: 'No commission, skipped',
-  ready: 'Ready for your yes or no',
-  posted: 'Posted on ShopMy',
-};
-
-// Shrinks a photo before upload (keeps it well under the 5 MB limit).
-async function shrink(file: File): Promise<Blob> {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
-  c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((resolve, reject) =>
-    c.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not read that photo.'))), 'image/jpeg', 0.85)
-  );
-}
-
 // Edit these as the business changes.
 const BOOKS = [
   { title: 'The Timeline: 80s', status: 'Live', note: 'Book 1 of The Timeline', href: 'https://www.amazon.com/dp/B0HR4JBL32' },
   { title: 'The Timeline: 90s', status: 'Live', note: 'Book 2 of The Timeline', href: 'https://www.amazon.com/dp/B0HR8SMDH6' },
   { title: 'The Timeline: 2000s', status: 'Live', note: 'Book 3 of The Timeline', href: 'https://www.amazon.com/dp/B0HRQX9W4N' },
+  { title: 'Society', status: 'Live', note: 'Beginner money and investing guide', href: 'https://www.amazon.com/dp/B0HSL96J76' },
 ];
 
 // All business content (social numbers, sales, ideas, tasks, links) is stored in the
@@ -234,9 +203,6 @@ export default function CommandCenter() {
       return {};
     }
   });
-  const [products, setProducts] = useState<Product[]>([]);
-  const [shopMsg, setShopMsg] = useState('');
-  const [busy, setBusy] = useState(false);
 
   function decide(id: string, d: 'yes' | 'no') {
     const next = { ...decisions, [id]: d };
@@ -247,87 +213,6 @@ export default function CommandCenter() {
   async function loadContent() {
     const { data } = await supabase.from('dashboard_content').select('content').eq('id', 'main').maybeSingle();
     if (data?.content) setContent({ ...EMPTY_CONTENT, ...(data.content as Partial<Content>) });
-  }
-
-  async function loadProducts() {
-    const { data, error } = await supabase
-      .from('dashboard_products')
-      .select('id, image_path, name, store, link, status, commission, shopmy_link')
-      .order('created_at', { ascending: false });
-    if (error) {
-      setShopMsg('Product storage is not set up yet. Run supabase-dashboard-products.sql in Supabase.');
-      return;
-    }
-    const rows = (data ?? []) as {
-      id: string; image_path: string; name: string; store: string; link: string;
-      status: Product['status']; commission: string; shopmy_link: string;
-    }[];
-    const signed = rows.length
-      ? await supabase.storage.from('dashboard-products').createSignedUrls(rows.map((r) => r.image_path), 3600)
-      : { data: [] as { path: string | null; signedUrl: string }[] };
-    const urlByPath = new Map((signed.data ?? []).map((s) => [s.path ?? '', s.signedUrl]));
-    setProducts(
-      rows.map((r) => ({
-        id: r.id, path: r.image_path, img: urlByPath.get(r.image_path) ?? '',
-        name: r.name, store: r.store, link: r.link,
-        status: r.status, commission: r.commission, shopmy_link: r.shopmy_link,
-      }))
-    );
-    setShopMsg('');
-  }
-
-  async function addPhotos(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    setBusy(true);
-    setShopMsg('');
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-      for (const f of Array.from(files)) {
-        if (!f.type.startsWith('image/')) continue;
-        const blob = await shrink(f);
-        const path = `${user.id}/${crypto.randomUUID()}.jpg`;
-        const up = await supabase.storage.from('dashboard-products').upload(path, blob, { contentType: 'image/jpeg' });
-        if (up.error) {
-          setShopMsg('Upload failed. Run supabase-dashboard-products.sql in Supabase if you have not yet.');
-          return;
-        }
-        const ins = await supabase.from('dashboard_products').insert({ user_id: user.id, image_path: path });
-        if (ins.error) {
-          await supabase.storage.from('dashboard-products').remove([path]);
-          setShopMsg('Could not save the product.');
-          return;
-        }
-      }
-      await loadProducts();
-    } catch {
-      setShopMsg('Could not add that photo.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Typing updates the screen; leaving the field saves it.
-  function editProduct(id: string, patch: Partial<Product>) {
-    setProducts((list) => list.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-  }
-
-  async function saveProduct(p: Product) {
-    const { error } = await supabase
-      .from('dashboard_products')
-      .update({ name: p.name, store: p.store, link: p.link })
-      .eq('id', p.id);
-    if (error) setShopMsg('Could not save your changes.');
-  }
-
-  async function removeProduct(p: Product) {
-    await supabase.storage.from('dashboard-products').remove([p.path]);
-    const { error } = await supabase.from('dashboard_products').delete().eq('id', p.id);
-    if (error) {
-      setShopMsg('Could not remove that product.');
-      return;
-    }
-    setProducts((list) => list.filter((x) => x.id !== p.id));
   }
 
   // Member numbers are only fetched when the Mitype numbers panel is opened.
@@ -379,7 +264,6 @@ export default function CommandCenter() {
         return;
       }
       setReady(true);
-      loadProducts();
       loadContent();
     })();
     const clock = setInterval(() => setNow(new Date()), 1000);
@@ -400,7 +284,6 @@ export default function CommandCenter() {
   content.briefing.forEach((line) => brief.push(line));
   const waiting = content.ideas.filter((i) => !decisions[i.id]).length;
   if (waiting > 0) brief.push(`${waiting} growth idea${waiting === 1 ? ' is' : 's are'} waiting for your yes or no.`);
-  if (products.length > 0) brief.push(`${products.length} product photo${products.length === 1 ? ' is' : 's are'} in the shop queue.`);
 
   return (
     <main className="cc-root">
@@ -436,10 +319,6 @@ export default function CommandCenter() {
         .cc-btn:active{transform:scale(.97)}
         .cc-btn.on{background:rgba(255,160,90,.18);border-color:rgba(255,190,130,.6);color:#ffd9bd}
         .cc-btn.off{background:rgba(236,96,140,.14);border-color:rgba(236,120,160,.5)}
-        .cc-prods{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
-        .cc-prod{display:flex;flex-direction:column;gap:6px}
-        .cc-prod img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
-        .cc-prod input{min-height:36px;border-radius:8px;border:1px solid rgba(255,170,130,.22);background:rgba(0,0,0,.25);color:#f3e6dc;padding:0 10px;font-size:16px;font-family:inherit}
         @media(min-width:1000px){
           .cc-two{grid-template-columns:1fr 1fr}
           .cc-grid{grid-template-columns:minmax(260px,1fr) minmax(0,1.5fr) minmax(280px,1fr);align-items:stretch}
@@ -535,6 +414,10 @@ export default function CommandCenter() {
                   <div className="cc-num" style={{ fontSize: 24 }}>{b.units}</div>
                 </div>
               ))}
+              <div className="cc-book">
+                <div style={{ fontSize: 15 }}>All books</div>
+                <div className="cc-num" style={{ fontSize: 24 }}>{content.bookSales.reduce((n, b) => n + b.units, 0)}</div>
+              </div>
               <div className="cc-hint" style={{ marginTop: 6 }}>
                 Units sold as of {content.salesAsOf}. Paperback sales appear a few days after the order is placed.
               </div>
@@ -579,35 +462,6 @@ export default function CommandCenter() {
               </div>
             );
           })}
-        </section>
-
-        <section className="cc-card" aria-label="Product uploader">
-          <div className="cc-label" style={{ marginBottom: 4 }}>ShopMy products</div>
-          <div className="cc-hint" style={{ marginBottom: 10 }}>
-            Upload a photo and note the store. Then tell Claude to process your products. Claude finds the product page, checks the commission on ShopMy, skips anything that does not pay, and shows you each one for a yes or no before it is posted.
-          </div>
-          <label className="cc-btn on" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
-            {busy ? 'Adding...' : 'Upload photos'}
-            <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
-          </label>
-          <div className="cc-prods">
-            {products.map((p) => (
-              <div key={p.id} className="cc-prod">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.img} alt={p.name || 'Product photo'} />
-                <input placeholder="Item name" value={p.name} onChange={(e) => editProduct(p.id, { name: e.target.value })} onBlur={() => saveProduct(p)} />
-                <input placeholder="Store (Target, Costco)" value={p.store} onChange={(e) => editProduct(p.id, { store: e.target.value })} onBlur={() => saveProduct(p)} />
-                <input placeholder="Link (optional)" value={p.link} onChange={(e) => editProduct(p.id, { link: e.target.value })} onBlur={() => saveProduct(p)} />
-                <div className="cc-hint">
-                  {STATUS_LABEL[p.status]}
-                  {p.commission ? ` · ${p.commission} commission` : ''}
-                </div>
-                <button type="button" className="cc-btn" onClick={() => removeProduct(p)}>Remove</button>
-              </div>
-            ))}
-          </div>
-          {shopMsg ? <div className="cc-hint" style={{ marginTop: 10, color: '#f2a0b5' }}>{shopMsg}</div> : null}
-          {products.length === 0 && !shopMsg ? <div className="cc-hint" style={{ marginTop: 10 }}>No products yet.</div> : null}
         </section>
       </div>
 
