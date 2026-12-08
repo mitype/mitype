@@ -181,6 +181,23 @@ export default function BookClubPage() {
     return () => { cancelled = true; };
   }, [router]);
 
+  // While the room is open, any page colour outside it matches the floor, so
+  // nothing contrasting can show under the toolbar or home bar.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const before = [html.style.backgroundColor, body.style.backgroundColor];
+    const floor = day ? '#aa6c43' : '#632e15';
+    html.style.backgroundColor = floor;
+    body.style.backgroundColor = floor;
+    body.style.backgroundImage = 'none';
+    return () => {
+      html.style.backgroundColor = before[0];
+      body.style.backgroundColor = before[1];
+      body.style.backgroundImage = '';
+    };
+  }, [day]);
+
   // Remember the day or night choice on this device.
   useEffect(() => {
     try {
@@ -270,7 +287,7 @@ export default function BookClubPage() {
   // On a phone the photo simply fills its container with CSS (object-fit),
   // so it can never stop short of the screen edge, whatever the browser reports.
   const stageStyle: React.CSSProperties = narrow
-    ? { left: 0, top: 0, width: '100%', height: '100%' }
+    ? {}
     : { width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * 0.6 };
 
   // ---- moving the ring ----------------------------------------------------------
