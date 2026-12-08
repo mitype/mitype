@@ -126,6 +126,8 @@
 .bc-plus { width: 56px; height: 56px; border-radius: 50%; background: var(--bc-cyan); color: #06222b; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 300; }
 
 .bc-nav { position: relative; z-index: 4; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 12px calc(env(safe-area-inset-bottom) + 12px); }
+/* The app-wide theme styles every <nav> with a blur and shadow. The Book Club bar must stay clear. */
+.bc-root .bc-nav { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; background: none; }
 .bc-wide .bc-nav { position: absolute; left: 0; right: 0; bottom: 0; }
 .bc-arr { width: 44px; height: 44px; border-radius: 50%; border: 0.5px solid rgba(127, 214, 232, 0.5); background: rgba(10, 22, 30, 0.55); color: var(--bc-cyan); font-size: 18px; cursor: pointer; }
 .bc-count { font-size: 13px; color: var(--bc-mut); min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }

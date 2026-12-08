@@ -676,13 +676,13 @@ export default function BookClubPage() {
             </div>
           </div>
 
-          <nav className="bc-nav" aria-label="Browse books">
+          <div className="bc-nav" role="navigation" aria-label="Browse books">
             <button type="button" className="bc-arr" onClick={() => go(Math.round(pos) - 1)} aria-label="Previous book">&larr;</button>
             <div className="bc-count" aria-hidden="true">
               {activeBook && current < list.length ? `${current + 1} of ${list.length}` : 'Add yours'}
             </div>
             <button type="button" className="bc-arr" onClick={() => go(Math.round(pos) + 1)} aria-label="Next book">&rarr;</button>
-          </nav>
+          </div>
 
           {ordered.length > 0 && list.length === 0 && (
             <div className="bc-empty">
