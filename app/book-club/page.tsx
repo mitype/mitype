@@ -253,16 +253,22 @@ export default function BookClubPage() {
 
   // ---- geometry ---------------------------------------------------------------
   const narrow = vw / Math.max(vh, 1) < 1.2;
+  // On a phone the cards stay small (half the screen at most) so the library
+  // shows around and behind them.
   const cardH = narrow
-    ? clamp((ringH > 0 ? ringH : vh * 0.6) - 12, 300, 520)
+    ? clamp(Math.min((ringH > 0 ? ringH : vh * 0.6) - 12, vh * 0.5), 300, 460)
     : clamp(Math.round(vh * 0.72), 430, 540);
   const cardW = Math.min(Math.round(cardH * 0.66), narrow ? vw - 56 : 9999);
   const radius = Math.round(cardW / 2 / Math.tan((STEP / 2) * (Math.PI / 180)));
-  const stageW = Math.max(vw, vh * RATIO);
-  const stageH = stageW / RATIO;
-  const stageStyle: React.CSSProperties = {
-    width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * 0.6,
-  };
+  // Phone: the whole room scaled to about half the screen height and pinned to
+  // the bottom edge, so the floor always reaches the bottom and more of the
+  // library is visible. Desktop: the photo covers the screen.
+  const phoneH = Math.round(vh * 0.56);
+  const stageH = narrow ? phoneH : Math.max(vh, vw / RATIO);
+  const stageW = narrow ? Math.max(vw, phoneH * RATIO) : stageH * RATIO;
+  const stageStyle: React.CSSProperties = narrow
+    ? { width: stageW, height: stageH, left: (vw - stageW) / 2, bottom: 0 }
+    : { width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * 0.6 };
 
   // ---- moving the ring ----------------------------------------------------------
   const go = useCallback((target: number) => setPos(target), []);
@@ -531,7 +537,7 @@ export default function BookClubPage() {
         <img
           key={day ? 'day' : 'night'}
           className={`bc-bg${bgLoaded ? ' loaded' : ''}`}
-          src={day ? '/book-club/atrium-day.jpg' : '/book-club/atrium-night.jpg'}
+          src={day ? '/book-club/atrium-day-v2.jpg' : '/book-club/atrium-night-v2.jpg'}
           alt=""
           decoding="async"
           onLoad={() => setBgLoaded(true)}
