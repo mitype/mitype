@@ -224,7 +224,7 @@ export default function CreateListingPage() {
             <strong>Setup tips:</strong> Take photos in daylight. Use a clean
             background. Include any damage or wear in your description. It
             builds trust and reduces returns. Set a fair price and mark it OBO
-            ("or best offer") if you're open to negotiation.
+            (&quot;or best offer&quot;) if you&apos;re open to negotiation.
           </div>
         </div>
 
@@ -443,7 +443,7 @@ export default function CreateListingPage() {
             />
           </div>
           <p style={{ fontSize: 11, color: '#5b7a68', marginTop: 6 }}>
-            Helps local buyers find you. Don't share your home address publicly. Coordinate a public meetup in chat.
+            Helps local buyers find you. Don&apos;t share your home address publicly. Coordinate a public meetup in chat.
           </p>
         </Section>
 

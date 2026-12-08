@@ -95,6 +95,10 @@ export default function WavePage() {
   const [creatorFilter, setCreatorFilter] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
+  // How many times a video has been retried after a load error, so a brief
+  // storage hiccup (for example a 503) heals itself instead of showing the
+  // "could not be played" message straight away.
+  const videoRetryCounts = useRef<Map<string, number>>(new Map());
   const [user, setUser] = useState<any>(null);
   const [items, setItems] = useState<WaveItem[]>([]);
   // Ids of videos the browser could not load or decode. Shows a friendly
@@ -1082,9 +1086,33 @@ export default function WavePage() {
               playsInline
               // Tap the video: single-tap pauses/resumes, double-tap likes.
               onClick={(e) => handleVideoTap(item.id, e)}
-              onError={() => {
+              onLoadedData={() => {
+                // Recovered (or loaded fine): clear any earlier failure.
+                videoRetryCounts.current.delete(item.id);
+                setFailedVideoIds((prev) => {
+                  if (!prev.has(item.id)) return prev;
+                  const next = new Set(prev);
+                  next.delete(item.id);
+                  return next;
+                });
+              }}
+              onError={(e) => {
                 // Only count it when a src was actually set.
                 if (!isWithinWindow) return;
+                // Retry twice with a short wait before giving up, because
+                // storage can return a temporary error.
+                const tries = videoRetryCounts.current.get(item.id) ?? 0;
+                if (tries < 2) {
+                  videoRetryCounts.current.set(item.id, tries + 1);
+                  const el = e.currentTarget;
+                  const wasActive = index === activeIndex;
+                  window.setTimeout(() => {
+                    if (!el.isConnected) return;
+                    el.load();
+                    if (wasActive) el.play().catch(() => {});
+                  }, 1500 * (tries + 1));
+                  return;
+                }
                 setFailedVideoIds((prev) => {
                   if (prev.has(item.id)) return prev;
                   const next = new Set(prev);

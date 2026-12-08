@@ -508,7 +508,7 @@ function ResponseLine({ label, resp, highlight }: {
             <span style={{ color: resp.correct ? '#86efac' : '#fca5a5', marginRight: 6 }}>
               {resp.correct ? '✓' : '×'}
             </span>
-            "{resp.text}" · {(resp.at / 1000).toFixed(1)}s
+            &quot;{resp.text}&quot; · {(resp.at / 1000).toFixed(1)}s
           </>
         ) : (
           <span style={{ opacity: 0.55 }}>no answer</span>

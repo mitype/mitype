@@ -117,7 +117,7 @@ export function HomeGoodsSafetyModal({ open, userId, onAcknowledged, onDismiss }
             color: 'var(--brand-market-text-mid)',
             lineHeight: 1.55,
           }}>
-            Mi Home Goods lets members buy and sell goods directly. We connect you with each other. What happens after that is up to you. Please read these guidelines once, and you won't see them again.
+            Mi Home Goods lets members buy and sell goods directly. We connect you with each other. What happens after that is up to you. Please read these guidelines once, and you won&apos;t see them again.
           </p>
         </div>
 
@@ -138,7 +138,7 @@ export function HomeGoodsSafetyModal({ open, userId, onAcknowledged, onDismiss }
           <Guideline
             icon="📍"
             title="Meet in public, well-lit places"
-            body={<>Many police departments offer free "Safe Trade Zones" with cameras. Search your city's department site, or meet at busy public places: shopping mall entrances, libraries, big-box-store parking lots during business hours, busy coffee shops, or fire station lobbies. Avoid private homes unless you've established trust over several transactions.</>}
+            body={<>Many police departments offer free &quot;Safe Trade Zones&quot; with cameras. Search your city&apos;s department site, or meet at busy public places: shopping mall entrances, libraries, big-box-store parking lots during business hours, busy coffee shops, or fire station lobbies. Avoid private homes unless you&apos;ve established trust over several transactions.</>}
           />
           <Guideline
             icon="👥"
@@ -187,7 +187,7 @@ export function HomeGoodsSafetyModal({ open, userId, onAcknowledged, onDismiss }
               lineHeight: 1.5,
               fontWeight: 600,
             }}>
-              I've read the guidelines above and understand that Mitype is not responsible for transactions, meetups, or any loss or harm arising from them.
+              I&apos;ve read the guidelines above and understand that Mitype is not responsible for transactions, meetups, or any loss or harm arising from them.
             </span>
           </label>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

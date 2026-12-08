@@ -199,7 +199,7 @@ export default function LoginPage() {
             color: 'var(--brand-personal-text-light)',
             fontSize: 14,
           }}>
-            Don't have an account?{' '}
+            Don&apos;t have an account?{' '}
             <Link href="/signup" style={{
               color: 'var(--brand-personal)',
               fontWeight: 700,

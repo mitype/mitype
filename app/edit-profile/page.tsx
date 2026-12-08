@@ -1025,7 +1025,7 @@ export default function EditProfilePage() {
               <div>
                 <div style={fieldLabel}>Open to collab</div>
                 <p style={{ fontSize: 12, color: 'var(--brand-personal-text-amber)', margin: 0, lineHeight: 1.4 }}>
-                  Show a bronze pill on your profile so visitors know you're looking.
+                  Show a bronze pill on your profile so visitors know you&apos;re looking.
                 </p>
               </div>
               <button
@@ -1102,7 +1102,7 @@ export default function EditProfilePage() {
                 >
                   <span style={{ fontSize: 14, fontWeight: 800 }}>No featured video</span>
                   <span style={{ fontSize: 11, color: 'var(--brand-personal-text-amber)' }}>
-                    Don't pin anything to the top.
+                    Don&apos;t pin anything to the top.
                   </span>
                 </button>
                 {myWaveVideos.map((v) => (

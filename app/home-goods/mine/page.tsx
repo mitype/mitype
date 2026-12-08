@@ -105,7 +105,7 @@ export default function MyListingsPage() {
             lineHeight: 1.6,
           }}>
             <div style={{ fontSize: 38, marginBottom: 8 }}>🛒</div>
-            You haven't posted anything yet. Tap "+ New listing" above to get started.
+            You haven&apos;t posted anything yet. Tap &quot;+ New listing&quot; above to get started.
           </div>
         ) : (
           <div style={{

@@ -213,7 +213,7 @@ export default function CreateProfilePage() {
           fontSize: 16,
           marginBottom: 40,
         }}>
-          Tell the world who you are and what you're passionate about.
+          Tell the world who you are and what you&apos;re passionate about.
         </p>
 
         <form onSubmit={handleSubmit}>

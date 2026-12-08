@@ -303,7 +303,7 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
       const current = previewToSource(ev.clientX, ev.clientY);
       const dx = current.x - start.x;
       const dy = current.y - start.y;
-      let next = { ...startCrop };
+      const next = { ...startCrop };
       const iw = img!.naturalWidth;
       const ih = img!.naturalHeight;
 

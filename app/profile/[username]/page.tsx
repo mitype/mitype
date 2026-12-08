@@ -888,7 +888,7 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
                 margin: '-4px 0 12px',
                 fontStyle: 'italic',
               }}>
-                "{profile.collab_pitch}"
+                &quot;{profile.collab_pitch}&quot;
               </p>
             )}
 

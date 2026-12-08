@@ -572,7 +572,7 @@ export default function MessagesPage() {
     }
   }
 
-  function useIcebreaker(text: string) {
+  function applyIcebreaker(text: string) {
     setNewMessage(text);
     setShowIcebreakers(false);
   }
@@ -1930,7 +1930,7 @@ export default function MessagesPage() {
                       {icebreakers.map((prompt, i) => (
                         <button
                           key={i}
-                          onClick={() => useIcebreaker(prompt)}
+                          onClick={() => applyIcebreaker(prompt)}
                           style={{
                             padding: '12px 16px',
                             background: 'var(--brand-personal-bg-cream)',
@@ -1964,7 +1964,7 @@ export default function MessagesPage() {
                         textDecoration: 'underline',
                       }}
                     >
-                      No thanks, I'll write my own
+                      No thanks, I&apos;ll write my own
                     </button>
                   </div>
                 )}
@@ -1989,7 +1989,7 @@ export default function MessagesPage() {
                         color: 'var(--brand-personal-deep)', textTransform: 'uppercase',
                         letterSpacing: '1px', marginBottom: 2,
                       }}>
-                        Today's prompt
+                        Today&apos;s prompt
                       </div>
                       <p style={{
                         margin: 0,

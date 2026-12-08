@@ -55,7 +55,7 @@ export function DailySparkCard({ userId }: DailySparkCardProps) {
       <div className="sig-tile" style={cardShellStyle}>
         <p style={eyebrowStyle}>✨ Daily Spark</p>
         <p style={{ color: 'var(--brand-personal-text-light)', fontSize: 14, margin: 0 }}>
-          Picking today's spark…
+          Picking today&apos;s spark…
         </p>
       </div>
     );
@@ -70,7 +70,7 @@ export function DailySparkCard({ userId }: DailySparkCardProps) {
           No spark today.
         </p>
         <p style={{ color: 'var(--brand-personal-text-light)', fontSize: 13, margin: 0, lineHeight: 1.5 }}>
-          We'll have a fresh hand-picked profile for you tomorrow. In the
+          We&apos;ll have a fresh hand-picked profile for you tomorrow. In the
           meantime, head to <Link href="/discover" style={linkInlineStyle}>Discover</Link>{' '}
           or browse <Link href="/spotlight" style={linkInlineStyle}>Spotlight</Link>.
         </p>

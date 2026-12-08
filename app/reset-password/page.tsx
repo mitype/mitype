@@ -77,7 +77,7 @@ export default function ResetPasswordPage() {
             {email}
           </p>
           <p style={{ color: 'var(--brand-personal-text-light)', fontSize: 13, marginBottom: 32 }}>
-            Click the link in the email to reset your password. Check your spam folder if you don't see it.
+            Click the link in the email to reset your password. Check your spam folder if you don&apos;t see it.
           </p>
           <Link href="/login" style={{
             display: 'inline-block',
@@ -116,7 +116,7 @@ export default function ResetPasswordPage() {
             fontSize: 15,
             marginBottom: 36,
           }}>
-            Enter your email and we'll send you a reset link.
+            Enter your email and we&apos;ll send you a reset link.
           </p>
 
           <form onSubmit={handleReset}>

@@ -255,7 +255,7 @@ function BuildWyr({
   const [a, setA] = useState('');
   const [b, setB] = useState('');
 
-  function usePrompt(pair: [string, string]) {
+  function applyPrompt(pair: [string, string]) {
     setA(pair[0]);
     setB(pair[1]);
   }
@@ -275,7 +275,7 @@ function BuildWyr({
           <button
             key={i}
             type="button"
-            onClick={() => usePrompt(pair)}
+            onClick={() => applyPrompt(pair)}
             style={suggestionStyle}
           >
             <span style={{ color: PEACH, fontWeight: 800 }}>A</span> {pair[0]} <span style={{ color: MUTED }}>-</span> <span style={{ color: PEACH, fontWeight: 800 }}>B</span> {pair[1]}
