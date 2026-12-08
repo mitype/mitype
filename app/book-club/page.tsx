@@ -257,7 +257,7 @@ export default function BookClubPage() {
   // On a phone the cards stay small (half the screen at most) so the library
   // shows around and behind them.
   const cardH = narrow
-    ? clamp(Math.min((ringH > 0 ? ringH : vh * 0.6) - 12, vh * 0.5), 300, 460)
+    ? clamp(Math.min((ringH > 0 ? ringH : vh * 0.6) - 12, vh * 0.37), 300, 380)
     : clamp(Math.round(vh * 0.72), 430, 540);
   const cardW = Math.min(Math.round(cardH * 0.66), narrow ? vw - 56 : 9999);
   const radius = Math.round(cardW / 2 / Math.tan((STEP / 2) * (Math.PI / 180)));
@@ -267,9 +267,11 @@ export default function BookClubPage() {
   const ratio = narrow ? PHONE_RATIO : RATIO;
   const stageW = Math.max(vw, (vh + 48) * ratio); // a little extra so no edge ever shows
   const stageH = stageW / ratio;
-  const stageStyle: React.CSSProperties = {
-    width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * (narrow ? 0.85 : 0.6),
-  };
+  // On a phone the photo simply fills its container with CSS (object-fit),
+  // so it can never stop short of the screen edge, whatever the browser reports.
+  const stageStyle: React.CSSProperties = narrow
+    ? { left: 0, top: 0, width: '100%', height: '100%' }
+    : { width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * 0.6 };
 
   // ---- moving the ring ----------------------------------------------------------
   const go = useCallback((target: number) => setPos(target), []);

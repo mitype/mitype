@@ -26,6 +26,10 @@
 .bc-stage > * { pointer-events: auto; }
 .bc-bg, .bc-bg-ph { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; pointer-events: none; }
 .bc-bg-ph { filter: blur(12px); transform: scale(1.04); }
+.bc-narrow .bc-bg, .bc-narrow .bc-bg-ph { object-fit: cover; object-position: center 82%; }
+/* On phones the cards are see-through glass so the library shows behind them. */
+.bc-narrow .bc-card { background: rgba(10, 22, 30, 0.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.bc-narrow .bc-cv { background: rgba(7, 20, 27, 0.5); }
 .bc-bg { opacity: 0; transition: opacity 600ms var(--bc-ease); }
 .bc-bg.loaded { opacity: 1; }
 .bc-shade { position: absolute; inset: 0; background: rgba(8, 6, 4, 0.18); pointer-events: none; transition: background 400ms var(--bc-ease); }
