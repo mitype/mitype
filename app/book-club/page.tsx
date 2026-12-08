@@ -24,8 +24,8 @@ import {
   bookShareUrl, buildAuthorView, filterBooks, GENRES, hologramSides, orderBooks, BOOK_ID_RE,
 } from '../lib/bookClub';
 import type { AuthorRow, AuthorView, BookRow, Member, ShelfKind } from '../lib/bookClub';
-import { ATRIUM_PLACEHOLDER } from './atriumPlaceholder';
-import { ATRIUM_PLACEHOLDER_DAY } from './atriumPlaceholderDay';
+import { ATRIUM_PLACEHOLDER, ATRIUM_PHONE_PLACEHOLDER } from './atriumPlaceholder';
+import { ATRIUM_PLACEHOLDER_DAY, ATRIUM_PHONE_PLACEHOLDER_DAY } from './atriumPlaceholderDay';
 import { BookCardBody } from './BookCard';
 import { BookSheet } from './BookSheet';
 import { AuthorSheet } from './AuthorSheet';
@@ -44,7 +44,8 @@ const DRAG_PER_BOOK = 150;  // pixels of drag that move one book
 const EDGE_GUARD = 24;      // px at the screen edge left to the phone's back gesture
 const MIN_CARDS = 6;        // blank cards pad the ring so it is always a full circle
 const PAGE = 1000;
-const RATIO = 2000 / 1129;  // width over height of the atrium photo
+const RATIO = 1920 / 1080;        // width over height of the desktop room photo
+const PHONE_RATIO = 1080 / 1350;  // width over height of the phone room photo
 
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -201,7 +202,7 @@ export default function BookClubPage() {
   useEffect(() => {
     const onResize = () => {
       setVw(window.innerWidth);
-      setVh(window.visualViewport?.height ?? window.innerHeight);
+      setVh(Math.max(window.innerHeight, window.visualViewport?.height ?? 0));
     };
     onResize();
     window.addEventListener('resize', onResize);
@@ -260,15 +261,15 @@ export default function BookClubPage() {
     : clamp(Math.round(vh * 0.72), 430, 540);
   const cardW = Math.min(Math.round(cardH * 0.66), narrow ? vw - 56 : 9999);
   const radius = Math.round(cardW / 2 / Math.tan((STEP / 2) * (Math.PI / 180)));
-  // Phone: the whole room scaled to about half the screen height and pinned to
-  // the bottom edge, so the floor always reaches the bottom and more of the
-  // library is visible. Desktop: the photo covers the screen.
-  const phoneH = Math.round(vh * 0.56);
-  const stageH = narrow ? phoneH : Math.max(vh, vw / RATIO);
-  const stageW = narrow ? Math.max(vw, phoneH * RATIO) : stageH * RATIO;
-  const stageStyle: React.CSSProperties = narrow
-    ? { width: stageW, height: stageH, left: (vw - stageW) / 2, bottom: 0 }
-    : { width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * 0.6 };
+  // Each screen shape has its own room photo that covers the whole screen:
+  // a wide one for desktop and a tall one for phones, so nothing is cut off
+  // and the floor always reaches the bottom edge.
+  const ratio = narrow ? PHONE_RATIO : RATIO;
+  const stageW = Math.max(vw, (vh + 48) * ratio); // a little extra so no edge ever shows
+  const stageH = stageW / ratio;
+  const stageStyle: React.CSSProperties = {
+    width: stageW, height: stageH, left: (vw - stageW) / 2, top: (vh - stageH) * (narrow ? 0.85 : 0.6),
+  };
 
   // ---- moving the ring ----------------------------------------------------------
   const go = useCallback((target: number) => setPos(target), []);
@@ -532,12 +533,12 @@ export default function BookClubPage() {
       {/* Backdrop: a tiny blurred copy shows at once, the full photo fades in. */}
       <div className="bc-stage" style={stageStyle} aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="bc-bg-ph" src={day ? ATRIUM_PLACEHOLDER_DAY : ATRIUM_PLACEHOLDER} alt="" />
+        <img className="bc-bg-ph" src={narrow ? (day ? ATRIUM_PHONE_PLACEHOLDER_DAY : ATRIUM_PHONE_PLACEHOLDER) : (day ? ATRIUM_PLACEHOLDER_DAY : ATRIUM_PLACEHOLDER)} alt="" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          key={day ? 'day' : 'night'}
+          key={`${narrow ? 'phone' : 'desk'}-${day ? 'day' : 'night'}`}
           className={`bc-bg${bgLoaded ? ' loaded' : ''}`}
-          src={day ? '/book-club/atrium-day-v2.jpg' : '/book-club/atrium-night-v2.jpg'}
+          src={`/book-club/atrium-${narrow ? 'phone-' : ''}${day ? 'day' : 'night'}-v3.jpg`}
           alt=""
           decoding="async"
           onLoad={() => setBgLoaded(true)}
@@ -546,7 +547,7 @@ export default function BookClubPage() {
         <div className="bc-shade" />
         {!narrow && ([0, 1] as const).map((k) => {
           const a = holoAuthor(k);
-          const style = k === 0 ? { left: '25.8%', top: '77%' } : { left: '75.9%', top: '78.5%' };
+          const style = k === 0 ? { left: '25.4%', top: '78%' } : { left: '76.1%', top: '79%' };
           return (
             <div key={k} className={`bc-holo${activeAuthorId && activeSide === k && a ? ' on' : ''}`} style={style} aria-hidden={!(activeAuthorId && activeSide === k)}>
               {a && holoCard(a, k)}
