@@ -22,7 +22,7 @@ import { NotificationBell } from './NotificationBell';
 import { UnreadBadge } from './UnreadBadge';
 import { useUnreadCounts } from '../lib/useUnreadCounts';
 import { supabase } from '../lib/supabaseClient';
-import { MOMENTS_LIVE } from '../lib/momentsFlags';
+import { MOMENTS_LIVE, BOOK_CLUB_LIVE } from '../lib/momentsFlags';
 import { isActingAsOfficial, switchToOfficial, switchBackFromOfficial, clearOfficialReturn } from '../lib/officialProfile';
 import { toast } from '../lib/toast';
 import { PushNotificationsToggle } from './PushNotificationsToggle';
@@ -348,10 +348,13 @@ export function SiteNav({
 
           {/* Everything else lives in tappable groups so the menu stays short.
               The group holding the page you are on opens by itself. */}
-          {renderGroup('create', 'Create & Share', ['/moments', '/wave', '/currents', '/weekly'], (
+          {renderGroup('create', 'Create & Share', ['/moments', '/book-club', '/wave', '/currents', '/weekly'], (
             <>
               {(MOMENTS_LIVE || isAdmin) && (
                 <NavLink href="/moments" label="MI Moments" accent="var(--brand-personal)" />
+              )}
+              {(BOOK_CLUB_LIVE || isAdmin) && (
+                <NavLink href="/book-club" label="The Book Club" accent="var(--brand-personal)" />
               )}
               <NavLink href="/wave"     label="The Wave Feed" accent="#38bdf8" />
               <NavLink href="/currents" label="The Current"   accent="#1e3a8a" />

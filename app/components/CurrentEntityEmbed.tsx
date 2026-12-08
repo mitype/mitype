@@ -27,6 +27,13 @@ export interface ListingEmbed {
   photo_url: string | null;
 }
 
+export interface BookEmbed {
+  id: string;
+  title: string;
+  cover_url: string;
+  author_username: string | null;
+}
+
 export function UserEmbedCard({ user }: { user: UserEmbed }) {
   return (
     <Link
@@ -115,6 +122,41 @@ export function ListingEmbedCard({ listing }: { listing: ListingEmbed }) {
         </div>
       </div>
       <span aria-hidden="true" style={{ color: '#22c55e', fontWeight: 800 }}>›</span>
+    </Link>
+  );
+}
+
+export function BookEmbedCard({ book }: { book: BookEmbed }) {
+  return (
+    <Link
+      href={`/book-club?book=${book.id}`}
+      aria-label={`Open ${book.title} in the Book Club`}
+      style={baseStyle({
+        bg: 'rgba(160,122,77,0.14)',
+        border: 'rgba(160,122,77,0.45)',
+      })}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={book.cover_url}
+        alt={`Cover of ${book.title}`}
+        loading="lazy"
+        width={36}
+        height={54}
+        style={{ width: 36, height: 54, objectFit: 'cover', borderRadius: 4, flexShrink: 0 }}
+      />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{
+          fontSize: 13, fontWeight: 800, color: '#fff',
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+        }}>
+          {book.title}
+        </div>
+        <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)' }}>
+          {book.author_username ? `By @${book.author_username} in the Book Club` : 'In the Book Club'}
+        </div>
+      </div>
+      <span aria-hidden="true" style={{ color: '#e0c196', fontWeight: 800 }}>›</span>
     </Link>
   );
 }

@@ -161,6 +161,15 @@ export const FEATURE_DESCRIPTIONS: Record<string, FeatureDescription> = {
       'You can delete your own photos any time. Tap the flag to report a photo that does not belong. Tap the X to leave.',
     ],
   },
+  bookClub: {
+    key: 'bookClub',
+    title: 'The Book Club',
+    paragraphs: [
+      'The Book Club is a reading room for Mitype members. Books written by members sit on a 3D ring in the middle of the room. Swipe or drag to spin it, one book at a time. The author of the book in front shows up as a small hologram with their photo, title and Mitype username.',
+      'Tap a cover, a title, a summary or an author name to see more. Tap About the author for their page. Tap Buy to open the seller in a small window. Mitype takes no cut and never handles payment, and links marked affiliate may earn the author a commission.',
+      'Recommend a book you like, and add it to your Reading now, Want to read or Finished shelf. Your shelves show on your profile. Books recommended by your Top Friends are highlighted. Switch the room between night and day from the Browse menu. Authors add a book with a cover, a short summary and a store link, and can see views and clicks under My books and stats.',
+    ],
+  },
   notifications: {
     key: 'notifications',
     title: 'Phone notifications',

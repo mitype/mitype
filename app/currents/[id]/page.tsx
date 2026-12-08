@@ -14,7 +14,7 @@ import { CurrentCard, type CurrentRecord } from '../../components/CurrentCard';
 import { CurrentComposer } from '../../components/CurrentComposer';
 import { hydrateMentions, type HydratedEmbeds } from '../../lib/currentsHydrate';
 
-const EMPTY_EMBEDS: HydratedEmbeds = { users: [], businesses: [], listings: [] };
+const EMPTY_EMBEDS: HydratedEmbeds = { users: [], businesses: [], listings: [], books: [] };
 
 export default function CurrentDetailPage() {
   const router = useRouter();

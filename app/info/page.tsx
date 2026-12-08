@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '../lib/supabaseClient';
 import { SiteNav } from '../components/SiteNav';
 import { liquidGlass } from '../lib/liquidGlass';
+import { BOOK_CLUB_LIVE } from '../lib/momentsFlags';
 import { FEATURE_DESCRIPTIONS, type FeatureDescription } from '../lib/featureDescriptions';
 
 // Grouped so the Information Center reads as sections instead of one
@@ -18,7 +19,7 @@ import { FEATURE_DESCRIPTIONS, type FeatureDescription } from '../lib/featureDes
 const GROUPS: Array<{ label: string; keys: Array<keyof typeof FEATURE_DESCRIPTIONS> }> = [
   { label: 'Start here',            keys: ['dashboard', 'editProfile', 'profile', 'discover', 'notifications'] },
   { label: 'Make your profile yours', keys: ['profileBanners', 'topFriends', 'positivityScore'] },
-  { label: 'Create and share',      keys: ['wave', 'moments', 'currents', 'spotlight'] },
+  { label: 'Create and share',      keys: ['wave', 'moments', 'bookClub', 'currents', 'spotlight'] },
   { label: 'Connect and message',   keys: ['messages', 'rooms'] },
   { label: 'Network your creativity', keys: ['collab', 'meetups', 'projects'] },
   { label: 'Find opportunities',    keys: ['brandDeals'] },
@@ -31,6 +32,7 @@ const TONES: Partial<Record<keyof typeof FEATURE_DESCRIPTIONS, string>> = {
   topFriends: '#c8956c',
   wave: '#38bdf8',
   moments: '#a07a4d',
+  bookClub: '#a07a4d',
   currents: '#1e3a8a',
   brandDeals: 'var(--brand-business)',
   businesses: 'var(--brand-business)',
@@ -106,6 +108,7 @@ export default function InfoCenterPage() {
               {group.keys.map((k) => {
                 const d: FeatureDescription | undefined = FEATURE_DESCRIPTIONS[k];
                 if (!d) return null;
+                if (k === 'bookClub' && !BOOK_CLUB_LIVE) return null;
                 const open = openKey === d.key;
                 const accent = TONES[k] ?? 'var(--brand-personal)';
                 return (

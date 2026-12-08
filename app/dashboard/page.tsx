@@ -23,7 +23,7 @@ import { AmazonMasterclassAnnouncementModal } from '../components/AmazonMastercl
 import { CottageBakeryAnnouncementModal } from '../components/CottageBakeryAnnouncementModal';
 import { MomentsAnnouncementModal } from '../components/MomentsAnnouncementModal';
 import { BannerAnnouncementModal } from '../components/BannerAnnouncementModal';
-import { MOMENTS_LIVE, BANNERS_LIVE, TOP_FRIENDS_LIVE } from '../lib/momentsFlags';
+import { MOMENTS_LIVE, BANNERS_LIVE, TOP_FRIENDS_LIVE, BOOK_CLUB_LIVE } from '../lib/momentsFlags';
 import { TopFriendsAnnouncementModal } from '../components/TopFriendsAnnouncementModal';
 import { PushAnnouncementModal } from '../components/PushAnnouncementModal';
 import { PUSH_ANNOUNCE_LIVE } from '../lib/pushFlags';
@@ -461,6 +461,9 @@ export default function Dashboard() {
             ...((MOMENTS_LIVE || isAdmin)
               ? [{ label: 'MI Moments', desc: 'Spin through photos from the community.', href: '/moments', tone: 'personal' as ActionTone }]
               : []),
+            ...((BOOK_CLUB_LIVE || isAdmin)
+              ? [{ label: 'The Book Club', desc: 'Browse books by Mitype authors and share your own.', href: '/book-club', tone: 'personal' as ActionTone }]
+              : []),
             { label: 'The Wave Feed',     desc: 'Scrolling video feed. Watch, like, and post your own.', href: '/wave',         tone: 'wave',    pulse: waveHasNew },
             { label: 'The Current',       desc: 'Text drops, replies, and rich entity embeds.',          href: '/currents',     tone: 'current', pulse: currentHasNew },
             { label: 'Messages',          desc: 'Your conversations, groups, and rooms.',                 href: '/messages',     tone: 'personal' },
@@ -604,7 +607,7 @@ export default function Dashboard() {
           if (theme === 'signal') {
             const byHref = (h: string) => explore.find((e) => e.href === h);
             const SHORT: Record<string, string> = {
-              '/wave': 'Scrolling video feed', '/moments': 'Photos from the community', '/currents': 'Text drops and embeds',
+              '/wave': 'Scrolling video feed', '/moments': 'Photos from the community', '/book-club': 'Books by Mitype authors', '/currents': 'Text drops and embeds',
               '/spotlight': 'Portfolio work', '/discover': 'Find people by craft and city', '/messages': 'Chats, groups, rooms, and mini games',
               '/projects': 'Team workspaces and tasks', '/collab': 'Post or apply to briefs', '/meetups': 'In person, near you',
               '/businesses': 'Discover local brands', '/brand-deals': 'Paid creator briefs', '/home-goods': 'Buy and sell locally',
@@ -620,7 +623,7 @@ export default function Dashboard() {
             return (
               <SignalHubs
                 hubs={[
-                  { title: 'Watch + share', items: mk(['/wave', '/moments', '/currents', '/spotlight']) },
+                  { title: 'Watch + share', items: mk(['/wave', '/moments', '/book-club', '/currents', '/spotlight']) },
                   { title: 'Connect + create', items: mk(['/discover', '/messages', '/projects', '/collab', '/meetups']) },
                   { title: 'Business + market', items: mk(['/businesses', '/brand-deals', '/home-goods']) },
                 ]}

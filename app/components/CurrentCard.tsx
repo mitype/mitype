@@ -22,9 +22,11 @@ import {
   UserEmbedCard,
   BusinessEmbedCard,
   ListingEmbedCard,
+  BookEmbedCard,
   type UserEmbed,
   type BusinessEmbed,
   type ListingEmbed,
+  type BookEmbed,
 } from './CurrentEntityEmbed';
 import { SailCurrentModal } from './SailCurrentModal';
 import { CurrentShareModal } from './CurrentShareModal';
@@ -52,6 +54,7 @@ export interface CurrentRecord {
     users: UserEmbed[];
     businesses: BusinessEmbed[];
     listings: ListingEmbed[];
+    books: BookEmbed[];
   };
   /** True if the current viewer has already echoed this current. */
   echoedByMe: boolean;
@@ -446,7 +449,8 @@ export function CurrentCard({
       {/* Hydrated entity embeds. Pulls one card per resolvable mention. */}
       {(current.embeds.users.length > 0 ||
         current.embeds.businesses.length > 0 ||
-        current.embeds.listings.length > 0) && (
+        current.embeds.listings.length > 0 ||
+        current.embeds.books.length > 0) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 12 }}>
           {Array.from(userMap.values()).slice(0, 3).map((u) => (
             <UserEmbedCard key={u.username} user={u} />
@@ -456,6 +460,9 @@ export function CurrentCard({
           ))}
           {Array.from(listingMap.values()).slice(0, 3).map((l) => (
             <ListingEmbedCard key={l.id} listing={l} />
+          ))}
+          {current.embeds.books.slice(0, 3).map((b) => (
+            <BookEmbedCard key={b.id} book={b} />
           ))}
         </div>
       )}

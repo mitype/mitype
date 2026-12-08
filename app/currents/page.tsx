@@ -71,7 +71,7 @@ export default function CurrentsFeedPage() {
       (authorsRes.data ?? []).map((p: any) => [p.user_id, p]),
     );
     const echoedSet = new Set<string>((echoesRes.data ?? []).map((e: any) => e.current_id));
-    const empty: HydratedEmbeds = { users: [], businesses: [], listings: [] };
+    const empty: HydratedEmbeds = { users: [], businesses: [], listings: [], books: [] };
 
     setItems(rows.map((r: any) => ({
       id: r.id,

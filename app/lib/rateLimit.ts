@@ -42,6 +42,9 @@ export const LIMITS = {
   SAIL_CURRENT:    { action: 'sail_current',    max: 20,  windowSeconds: 3600  }, // 20 / hour
   NOTIFY_SEND:     { action: 'notify_send',     max: 120, windowSeconds: 3600  }, // 120 / hour
   MOMENT_REPORT:   { action: 'moment_report',   max: 20,  windowSeconds: 3600  }, // 20 / hour
+  BOOK_POST:       { action: 'book_post',       max: 10,  windowSeconds: 3600  }, // 10 / hour
+  BOOK_RECOMMEND:  { action: 'book_recommend',  max: 60,  windowSeconds: 3600  }, // 60 / hour
+  BOOK_REPORT:     { action: 'book_report',     max: 20,  windowSeconds: 3600  }, // 20 / hour
 } as const satisfies Record<string, RateLimitSpec>;
 
 /** Returns true if the action is allowed. Records the attempt against
