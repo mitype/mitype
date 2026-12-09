@@ -52,7 +52,6 @@ export function BookShelf({ profileUserId }: { profileUserId: string }) {
 
   if (!BOOK_CLUB_LIVE || !groups) return null;
   const rows: Array<{ label: string; items: Item[] }> = [
-    { label: 'Books they wrote', items: groups.wrote },
     ...SHELVES.map((s) => ({ label: s.label, items: groups[s.key] })),
   ].filter((r) => r.items.length > 0);
   if (rows.length === 0) return null;
