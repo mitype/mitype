@@ -32,7 +32,8 @@
 .bc-narrow .bc-bg, .bc-narrow .bc-bg-ph { object-fit: cover; object-position: center 82%; }
 /* On phones the cards are see-through glass so the library shows behind them. */
 .bc-narrow .bc-card { background: rgba(10, 22, 30, 0.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.bc-narrow .bc-cv { background: rgba(7, 20, 27, 0.5); }
+.bc-narrow .bc-cv { background: rgba(7, 20, 27, 0.5); min-height: 120px; }
+.bc-narrow .bc-ttl { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bc-bg { opacity: 0; transition: opacity 600ms var(--bc-ease); }
 .bc-bg.loaded { opacity: 1; }
 .bc-shade { position: absolute; inset: 0; background: rgba(8, 6, 4, 0.18); pointer-events: none; transition: background 400ms var(--bc-ease); }
@@ -106,8 +107,9 @@
 .bc-link:focus-visible { outline: 2px solid var(--bc-cyan); outline-offset: 2px; }
 .bc-ttl { font-size: 15px; font-weight: 700; line-height: 1.2; padding-top: 6px; }
 .bc-by { font-size: 12px; color: var(--bc-cyan); text-decoration: underline; text-underline-offset: 3px; line-height: 28px; }
-.bc-sum { font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 2px; text-align: left; }
-.bc-more { color: var(--bc-cyan); text-decoration: underline; text-underline-offset: 3px; }
+.bc-sum { font-size: 12.5px; line-height: 1.4; display: block; max-height: calc(1.4em * 3 + 4px); overflow: hidden; margin-bottom: 2px; text-align: left; }
+.bc-clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-height: 2.8em; }
+.bc-more { display: block; color: var(--bc-cyan); text-decoration: underline; text-underline-offset: 3px; }
 .bc-meta { font-size: 12px; color: var(--bc-cyan); line-height: 1.4; }
 .bc-social { font-size: 11.5px; color: var(--bc-mut); line-height: 1.4; min-height: 16px; }
 .bc-acts { display: flex; gap: 8px; margin-top: 6px; }

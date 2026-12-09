@@ -44,7 +44,8 @@ export function BookCardBody({ book, authorName, isOwn, recommended, eager, frie
         <button type="button" className="bc-link bc-ttl" onClick={onOpenBook}>{book.title}</button>
         <button type="button" className="bc-link bc-by" onClick={onOpenAuthor}>by {authorName}</button>
         <button type="button" className="bc-link bc-sum" onClick={onOpenBook}>
-          {book.summary} <span className="bc-more">More</span>
+          <span className="bc-clamp">{book.summary}</span>
+          <span className="bc-more">More</span>
         </button>
         <div className="bc-meta" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</div>
         <div className="bc-social" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{social}</div>
