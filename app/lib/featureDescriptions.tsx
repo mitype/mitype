@@ -175,6 +175,8 @@ export const FEATURE_DESCRIPTIONS: Record<string, FeatureDescription> = {
       'Tap Preview to see your card, then Put it on the shelf. It appears on the ring right away.',
       'To fill in your author page: tap About the author, then Edit my author page. Add your photo, name, title and bio, plus an Amazon author page link if you have one. Members see it whenever your book is in front.',
       'To change or remove a book: tap Manage on your card. You can edit it, hide it from the room, or delete it. Other members cannot change your books.',
+      'Who is told about a new book: your first book sends a notification to every member. For later books, a switch on the Add your book screen, Tell every member, decides. Switched on, every member is notified (once every 24 hours). Left off, only members you are in approved messaging with are notified.',
+      'To promote a book: tap it, then tap Promote this book. You get your link, ready-to-paste posts for The Current, social media and messages, and one-tap copy.',
       'To see how your book is doing: open My books and stats for views and clicks.',
       'To buy a book: tap Buy. The seller opens in a small window. Mitype takes no cut and never handles payment.',
       'To keep track of your reading: tap a book, then add it to Reading now, Want to read or Finished, or tap Recommend.',

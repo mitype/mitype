@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   checkStoreLink, checkOptionalLink, storeNameFromHost, shortHost, cleanText, cleanPrice,
   orderBooks, hologramSides, filterBooks, bookPath, bookShareUrl, bookIdFromUrl,
-  recommendedByText, buildAuthorView, genreLabel,
+  recommendedByText, buildAuthorView, genreLabel, promoCaptions,
 } from '../app/lib/bookClub.ts';
 
 test('store links: https required, tidy host, known store names', () => {
@@ -111,4 +111,15 @@ test('author view falls back to the Mitype profile', () => {
   assert.equal(full.hasAuthorPage, true);
   assert.equal(genreLabel('selfhelp'), 'Self help');
   assert.equal(genreLabel('nope'), 'Other');
+});
+
+test('promo captions carry the title, link and author and stay short enough for The Current', () => {
+  const long = 'x'.repeat(400);
+  const caps = promoCaptions({ title: 'Society', summary: long, price_text: '$19.99' }, 'https://www.mitypeapp.com/book-club?book=abc', 'Yasom Williams');
+  assert.equal(caps.length, 3);
+  for (const c of caps) assert.ok(c.text.includes('https://www.mitypeapp.com/book-club?book=abc'));
+  assert.ok(caps[0].text.length <= 500);
+  assert.ok(caps[1].text.includes('Yasom Williams'));
+  assert.ok(!caps[0].text.includes('x'.repeat(200)));
+  assert.ok(!/[–—]/.test(caps.map((c) => c.text).join(' ')));
 });

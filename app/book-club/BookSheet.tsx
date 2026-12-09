@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { supabase } from '../lib/supabaseClient';
 import { genreLabel, LIMITS_TEXT, recommendedByText, SHELVES } from '../lib/bookClub';
 import type { AuthorView, BookRow, ShelfKind } from '../lib/bookClub';
+import { PromoKit } from './PromoKit';
 
 interface Rec { username: string; reason: string | null }
 
@@ -39,6 +40,7 @@ export function BookSheet({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [friendRecs, setFriendRecs] = useState<string[]>([]);
+  const [promo, setPromo] = useState(false);
 
   // Which of my Top Friends recommend this book.
   useEffect(() => {
@@ -111,6 +113,10 @@ export function BookSheet({
 
   const names = (recs ?? []).map((r) => r.username);
   const withReasons = (recs ?? []).filter((r) => r.reason && r.reason.trim());
+
+  if (promo && isOwn) {
+    return <PromoKit book={book} authorName={author.name} onShare={onShare} onBack={() => setPromo(false)} />;
+  }
 
   return (
     <div>
@@ -221,6 +227,7 @@ export function BookSheet({
         <>
           <div className="bc-lab">{isOwn ? 'Your book' : 'Admin'}</div>
           <div className="bc-wrap">
+            {isOwn && <button type="button" className="bc-btn p" onClick={() => setPromo(true)}>Promote this book</button>}
             {isOwn && <button type="button" className="bc-btn" onClick={onEdit}>Edit book</button>}
             {isOwn && book.status !== 'review' && (
               <button type="button" className="bc-btn" onClick={onToggleHidden}>

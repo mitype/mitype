@@ -750,6 +750,7 @@ export default function BookClubPage() {
             book={editBook ?? undefined}
             meId={meId}
             authorName={authorOf(meId).name}
+            firstBook={!books.some((b) => b.user_id === meId)}
             onClose={closeSheet}
             onSaved={onBookSaved}
           />

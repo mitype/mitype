@@ -12,11 +12,13 @@ import { checkStoreLink, cleanPrice, cleanText, GENRES, LIMITS_TEXT } from '../l
 import type { BookRow, Genre } from '../lib/bookClub';
 import { BookCardBody } from './BookCard';
 
-export function BookForm({ mode, book, meId, authorName, onClose, onSaved }: {
+export function BookForm({ mode, book, meId, authorName, firstBook, onClose, onSaved }: {
   mode: 'new' | 'edit';
   book?: BookRow;
   meId: string;
   authorName: string;
+  /** True when this is the author's very first book. */
+  firstBook?: boolean;
   onClose: () => void;
   onSaved: (book: BookRow) => void;
 }) {
@@ -30,6 +32,7 @@ export function BookForm({ mode, book, meId, authorName, onClose, onSaved }: {
   const [price, setPrice] = useState(book?.price_text ?? '');
   const [affiliate, setAffiliate] = useState(book?.is_affiliate ?? false);
   const [rights, setRights] = useState(mode === 'edit');
+  const [announceAll, setAnnounceAll] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -105,7 +108,7 @@ export function BookForm({ mode, book, meId, authorName, onClose, onSaved }: {
       };
       const q = mode === 'edit' && book
         ? supabase.from('books').update(fields).eq('id', book.id).select('*').single()
-        : supabase.from('books').insert({ ...fields, user_id: meId }).select('*').single();
+        : supabase.from('books').insert({ ...fields, user_id: meId, announce_all: !!firstBook || announceAll }).select('*').single();
       const { data, error: err } = await q;
       if (err || !data) {
         if (uploaded) await supabase.storage.from('books').remove([uploaded]);
@@ -115,7 +118,7 @@ export function BookForm({ mode, book, meId, authorName, onClose, onSaved }: {
       if (mode === 'edit' && oldPath && uploaded && oldPath !== uploaded) {
         await supabase.storage.from('books').remove([oldPath]);
       }
-      toast.success(mode === 'edit' ? 'Your book is updated.' : 'Your book is on the shelf.');
+      toast.success(mode === 'edit' ? 'Your book is updated.' : 'Your book is on the shelf. Open it and tap Promote this book for ready-made posts.');
       onSaved(data as BookRow);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your book. Try again.');
@@ -213,6 +216,26 @@ export function BookForm({ mode, book, meId, authorName, onClose, onSaved }: {
               <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
               <span>I wrote this book or I have the right to share it here.</span>
             </label>
+          )}
+
+          {mode === 'new' && (
+            firstBook ? (
+              <div className="bc-note">
+                Because this is your first book, every member gets a notification that you added it to the Book Club. For your next books, you choose who is told.
+              </div>
+            ) : (
+              <>
+                <label className="bc-check">
+                  <input type="checkbox" checked={announceAll} onChange={(e) => setAnnounceAll(e.target.checked)} />
+                  <span>Tell every member about this book.</span>
+                </label>
+                <div className="bc-help">
+                  {announceAll
+                    ? 'Every member gets a notification. This can be used once every 24 hours.'
+                    : 'Off: only the members you are in approved messaging with get a notification. Everyone can still find your book on the ring.'}
+                </div>
+              </>
+            )
           )}
 
           {error && <div className="bc-error" role="alert">{error}</div>}

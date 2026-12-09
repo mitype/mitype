@@ -112,7 +112,8 @@ export function BookClubAnnouncementModal({ userId, onDismiss }: Props) {
         <ul style={{ ...text, fontSize: 14, margin: '0 0 14px', paddingLeft: 20 }}>
           <li>Tap <strong>Add your book</strong>, then add a cover, title, short summary and the link to where it is sold.</li>
           <li>It can be sold <strong>anywhere</strong>: Amazon, Barnes and Noble, Bookshop.org, Etsy, your own site and more.</li>
-          <li>Your book is promoted to every member automatically, with no ads to buy.</li>
+          <li>Your book is promoted to every member automatically, with no ads to buy. Your first book sends a notification to every member.</li>
+          <li>Tap <strong>Promote this book</strong> for your link and ready-to-paste posts.</li>
           <li>Buy opens your store in a small window. Mitype takes no cut and never handles payment.</li>
           <li>Fill in <strong>About the author</strong> with your photo, title and bio. Only you can edit your books and author page.</li>
           <li>See views and clicks under <strong>My books and stats</strong>.</li>

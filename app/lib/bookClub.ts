@@ -62,6 +62,36 @@ export interface BookRow {
   recommend_count: number;
   reading_count: number;
   created_at: string;
+  /** True when the new-book alert went to every member, false when only to approved contacts. */
+  announce_all?: boolean;
+}
+
+/** Ready-to-paste captions for an author promoting their book. */
+export interface PromoCaption { key: string; label: string; where: string; text: string }
+
+export function promoCaptions(book: { title: string; summary: string; price_text: string | null }, url: string, authorName: string): PromoCaption[] {
+  const short = book.summary.length > 160 ? `${book.summary.slice(0, 157).trimEnd()}...` : book.summary;
+  const price = book.price_text ? ` ${book.price_text}.` : '';
+  return [
+    {
+      key: 'current',
+      label: 'The Current post',
+      where: 'Paste it in a new drop on The Current. The link turns into a rich book card.',
+      text: `My book ${book.title} is now in the Mitype Book Club. ${short}${price} Take a look and tell me what you think: ${url}`,
+    },
+    {
+      key: 'social',
+      label: 'Instagram, Facebook or X',
+      where: 'Paste it as your caption or post.',
+      text: `New on my shelf: ${book.title} by ${authorName}. ${short}${price}\n\nFind it in the Mitype Book Club: ${url}`,
+    },
+    {
+      key: 'message',
+      label: 'Message to a friend',
+      where: 'Paste it in a chat or a text.',
+      text: `Hey! I put my book ${book.title} in the Mitype Book Club. Would you check it out? ${url}`,
+    },
+  ];
 }
 
 export interface AuthorRow {
