@@ -29,7 +29,8 @@ export function BookCardBody({ book, authorName, isOwn, recommended, eager, frie
     book.recommend_count > 0 ? `${book.recommend_count} recommend` : '',
     book.reading_count > 0 ? `${book.reading_count} reading now` : '',
   ].filter(Boolean).join(' · ');
-  const meta = [genreLabel(book.genre), book.price_text ?? '', book.is_affiliate ? 'Affiliate link' : ''].filter(Boolean).join(' · ');
+  const category = [genreLabel(book.genre), book.is_affiliate ? 'Affiliate link' : ''].filter(Boolean).join(' · ');
+  const price = book.price_text ?? '';
   const secondary = isOwn ? 'Manage' : recommended ? 'Recommended' : 'Recommend';
 
   return (
@@ -47,7 +48,8 @@ export function BookCardBody({ book, authorName, isOwn, recommended, eager, frie
           <span className="bc-clamp">{book.summary}</span>
           <span className="bc-more">More</span>
         </button>
-        <div className="bc-meta" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</div>
+        <div className="bc-meta" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{category}</div>
+        {price ? <div className="bc-price">{price}</div> : null}
         <div className="bc-social" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{social}</div>
         <div className="bc-acts">
           <button type="button" className="bc-btn p" onClick={onBuy} aria-label={`Buy ${book.title} at ${book.store_name}`}>Buy</button>

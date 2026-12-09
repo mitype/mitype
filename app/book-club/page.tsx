@@ -275,7 +275,7 @@ export default function BookClubPage() {
   // On a phone the cards stay small (half the screen at most) so the library
   // shows around and behind them.
   const cardH = narrow
-    ? clamp(Math.min((ringH > 0 ? ringH : vh * 0.6) - 12, vh * 0.37), 300, 380)
+    ? clamp(Math.min((ringH > 0 ? ringH : vh * 0.6) - 12, vh * 0.42), 340, 430)
     : clamp(Math.round(vh * 0.72), 430, 540);
   const cardW = Math.min(Math.round(cardH * 0.66), narrow ? vw - 56 : 9999);
   const radius = Math.round(cardW / 2 / Math.tan((STEP / 2) * (Math.PI / 180)));

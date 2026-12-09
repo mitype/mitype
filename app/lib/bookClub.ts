@@ -8,7 +8,7 @@ export type Genre =
   | 'cooking' | 'coloring' | 'kids' | 'poetry' | 'faith' | 'other';
 
 export const GENRES: Array<{ key: Genre; label: string }> = [
-  { key: 'money',      label: 'Money' },
+  { key: 'money',      label: 'Financial' },
   { key: 'business',   label: 'Business' },
   { key: 'fiction',    label: 'Fiction' },
   { key: 'nonfiction', label: 'Nonfiction' },
