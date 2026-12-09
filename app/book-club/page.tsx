@@ -77,6 +77,7 @@ export default function BookClubPage() {
   const [pos, setPos] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
+  const [formRun, setFormRun] = useState(0);
   const [vw, setVw] = useState(390);
   const [vh, setVh] = useState(800);
   const [ringH, setRingH] = useState(0);
@@ -382,6 +383,12 @@ export default function BookClubPage() {
   // ---- actions -----------------------------------------------------------------
   function closeSheet() { setSheet(null); }
 
+  // Every time the form opens it starts fresh, so a second book never inherits the first one's text.
+  function openForm(mode: 'new' | 'edit', id?: string) {
+    setFormRun((n) => n + 1);
+    setSheet({ kind: 'form', mode, id });
+  }
+
   function openBook(id: string, recommend = false) { setSheet({ kind: 'book', id, recommend }); }
   function openAuthor(userId: string) { setSheet({ kind: 'author', userId }); }
 
@@ -592,11 +599,11 @@ export default function BookClubPage() {
             </button>
           )}
           {narrow ? (
-            <button type="button" className="bc-iconbtn" onClick={() => setSheet({ kind: 'form', mode: 'new' })} aria-label="Add your book">
+            <button type="button" className="bc-iconbtn" onClick={() => openForm('new')} aria-label="Add your book">
               <span aria-hidden="true" style={{ fontSize: 24, lineHeight: 1 }}>+</span>
             </button>
           ) : (
-            <button type="button" className="bc-chipbtn p" onClick={() => setSheet({ kind: 'form', mode: 'new' })}>Add your book</button>
+            <button type="button" className="bc-chipbtn p" onClick={() => openForm('new')}>Add your book</button>
           )}
         </div>
       </header>
@@ -664,7 +671,7 @@ export default function BookClubPage() {
                         <p style={{ fontSize: 13, color: 'var(--bc-mut)', lineHeight: 1.4 }}>
                           {list.length === 0 && !filtersOn ? 'Be the first author on the shelf.' : 'Share the book you wrote with every member.'}
                         </p>
-                        <button type="button" className="bc-btn p" style={{ flex: 'none', width: '100%' }} onClick={() => setSheet({ kind: 'form', mode: 'new' })}>
+                        <button type="button" className="bc-btn p" style={{ flex: 'none', width: '100%' }} onClick={() => openForm('new')}>
                           Add your book
                         </button>
                       </>
@@ -716,7 +723,7 @@ export default function BookClubPage() {
             onShare={() => void share(sheetBook)}
             onReport={() => void report(sheetBook)}
             onAuthor={() => openAuthor(sheetBook.user_id)}
-            onEdit={() => setSheet({ kind: 'form', mode: 'edit', id: sheetBook.id })}
+            onEdit={() => openForm('edit', sheetBook.id)}
             onToggleHidden={() => void toggleHidden(sheetBook)}
             onDelete={() => void removeBook(sheetBook)}
           />
@@ -738,7 +745,7 @@ export default function BookClubPage() {
         )}
         {sheetForm && (sheetForm.mode === 'new' || editBook) && (
           <BookForm
-            key={`form-${sheetForm.mode}-${sheetForm.id ?? 'new'}`}
+            key={`form-${sheetForm.mode}-${sheetForm.id ?? 'new'}-${formRun}`}
             mode={sheetForm.mode}
             book={editBook ?? undefined}
             meId={meId}
@@ -789,7 +796,7 @@ export default function BookClubPage() {
             </div>
             <div className="bc-lab">Yours</div>
             <div className="bc-wrap">
-              <button type="button" className="bc-btn" onClick={() => setSheet({ kind: 'form', mode: 'new' })}>Add your book</button>
+              <button type="button" className="bc-btn" onClick={() => openForm('new')}>Add your book</button>
               <button type="button" className="bc-btn" onClick={() => setSheet({ kind: 'author', userId: meId, edit: true })}>My author page</button>
               <a className="bc-btn" href="/book-club/mine">My books and stats</a>
             </div>
