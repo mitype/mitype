@@ -57,11 +57,44 @@ export function BookShelf({ profileUserId }: { profileUserId: string }) {
   ].filter((r) => r.items.length > 0);
   if (rows.length === 0) return null;
 
+  const wrote = groups.wrote;
+  const count = wrote.length;
+
   return (
     <section aria-label="Book Club shelf" style={{ margin: '24px 0' }}>
       <h2 style={{ fontSize: 12, fontWeight: 800, color: 'var(--brand-personal)', textTransform: 'uppercase', letterSpacing: '1.4px', marginBottom: 12 }}>
         Book Club
       </h2>
+      {count > 0 && (
+        <a
+          href={bookPath(wrote[0].id)}
+          aria-label={`See ${count === 1 ? wrote[0].title : `their ${count} books`} in the Book Club`}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 14, padding: 14, marginBottom: 18, borderRadius: 18,
+            textDecoration: 'none', color: 'inherit',
+            background: 'linear-gradient(135deg, rgba(200,149,108,0.16), rgba(200,149,108,0.06))',
+            border: '1px solid rgba(200,149,108,0.4)',
+          }}
+        >
+          <div style={{ position: 'relative', flex: '0 0 auto', width: 54 + Math.min(count - 1, 2) * 14, height: 78 }} aria-hidden="true">
+            {wrote.slice(0, 3).map((b, i) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={b.id} src={b.cover_url} alt="" width={52} height={78} loading="lazy"
+                style={{ position: 'absolute', left: i * 14, top: 0, width: 52, height: 78, objectFit: 'cover', borderRadius: 5,
+                  boxShadow: '0 2px 8px rgba(0,0,0,.3)', zIndex: 3 - i }} />
+            ))}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--brand-personal)', textTransform: 'uppercase', letterSpacing: '1.2px' }}>
+              Author in the Book Club
+            </div>
+            <div style={{ fontSize: 16, fontWeight: 800, margin: '3px 0 2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {count === 1 ? wrote[0].title : `${count} books on the shelf`}
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--brand-personal)' }}>See it in the Book Club &rarr;</div>
+          </div>
+        </a>
+      )}
       {rows.map((r) => (
         <div key={r.label} style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>{r.label}</div>
