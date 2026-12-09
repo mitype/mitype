@@ -54,10 +54,9 @@ export function BookShelf({ profileUserId }: { profileUserId: string }) {
   const rows: Array<{ label: string; items: Item[] }> = [
     ...SHELVES.map((s) => ({ label: s.label, items: groups[s.key] })),
   ].filter((r) => r.items.length > 0);
-  if (rows.length === 0) return null;
-
   const wrote = groups.wrote;
   const count = wrote.length;
+  if (rows.length === 0 && count === 0) return null;
 
   return (
     <section aria-label="Book Club shelf" style={{ margin: '24px 0' }}>
