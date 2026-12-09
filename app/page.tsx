@@ -121,6 +121,20 @@ const FEATURES: LandingFeature[] = [
   },
   {
     tone: 'personal',
+    title: 'The Book Club',
+    rank: 2.5,
+    wide: true,
+    blurb: 'Free promotion for authors, wherever your book is sold.',
+    body: 'The Book Club is a members only library where books written by Mitype members spin on a 3D ring. The author of the book in front appears as a hologram with their photo, title and bio. Authors get automatic promotion to every member. Sell on Amazon, Barnes and Noble, Bookshop.org, Etsy or your own site, and your book can still sit on the ring. Mitype takes no cut and never handles payment.',
+    bullets: [
+      'Add a cover, a short summary and a link to where your book is sold. It shows to every member right away.',
+      'Build an author page with your photo, title, bio and Amazon author link.',
+      'See views and clicks for each book.',
+      'Readers can recommend books, keep shelves that show on their profile, and see what their Top Friends are reading.',
+    ],
+  },
+  {
+    tone: 'personal',
     title: 'The Current',
     blurb: 'Text drops with rich entity embeds. A feed unlike any other.',
     body: 'The Current is Mitype\'s text-post feed. Drop a thought up to 500 characters, reply in threads, and Echo posts you like. The signature: you can @mention any user, small business, or Mi Home Goods listing and the feed renders a rich card for it inline.',
@@ -268,6 +282,7 @@ const PRICING_ITEMS: string[] = [
   'Full Wave Feed access: post, watch, and connect',
   'MI Moments, the full screen photo carousel',
   'The Current: text drops, replies, and rich entity embeds',
+  'The Book Club: list your book wherever it sells and get promoted to every member',
   'Unlimited Discover + a personalized Daily Spark each day',
   'Run a Small Business profile (local or online-only)',
   'Featured in the Daily Business Spotlight rotation',

@@ -167,7 +167,17 @@ export const FEATURE_DESCRIPTIONS: Record<string, FeatureDescription> = {
     paragraphs: [
       'The Book Club is a reading room for Mitype members. Books written by members sit on a 3D ring in the middle of the room. Swipe or drag to spin it, one book at a time. The author of the book in front shows up as a small hologram with their photo, title and Mitype username.',
       'Tap a cover, a title, a summary or an author name to see more. Tap About the author for their page. Tap Buy to open the seller in a small window. Mitype takes no cut and never handles payment, and links marked affiliate may earn the author a commission.',
-      'Recommend a book you like, and add it to your Reading now, Want to read or Finished shelf. Your shelves show on your profile. Books recommended by your Top Friends are highlighted. Switch the room between night and day from the Browse menu. Authors add a book with a cover, a short summary and a store link, and can see views and clicks under My books and stats.',
+      'Recommend a book you like, and add it to your Reading now, Want to read or Finished shelf. Your shelves show on your profile. Books recommended by your Top Friends are highlighted. You get an alert when a Top Friend adds a book or recommends one. Switch the room between night and day from the Browse menu.',
+      'For authors, the Book Club is free promotion. Add your book and it goes on the ring in front of every member automatically, no matter where you sell it. Amazon, Barnes and Noble, Bookshop.org, Etsy, your own website and other stores all work. Only you can edit or remove your books and your author page.',
+    ],
+    bullets: [
+      'To add a book: open the Book Club and tap Add your book. Upload a cover, enter the title, pick a category, write a short summary, paste the link to where it is sold, and add the price if you like.',
+      'Tap Preview to see your card, then Put it on the shelf. It appears on the ring right away.',
+      'To fill in your author page: tap About the author, then Edit my author page. Add your photo, name, title and bio, plus an Amazon author page link if you have one. Members see it whenever your book is in front.',
+      'To change or remove a book: tap Manage on your card. You can edit it, hide it from the room, or delete it. Other members cannot change your books.',
+      'To see how your book is doing: open My books and stats for views and clicks.',
+      'To buy a book: tap Buy. The seller opens in a small window. Mitype takes no cut and never handles payment.',
+      'To keep track of your reading: tap a book, then add it to Reading now, Want to read or Finished, or tap Recommend.',
     ],
   },
   notifications: {

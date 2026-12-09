@@ -12,6 +12,6 @@ export const TOP_FRIENDS_LIVE = true;
 
 // Release switch for The Book Club. While false, only admins can see the
 // entry points and open /book-club, so it can be tested on the live site
-// before members see it. Run supabase-book-club.sql first, then set this to
-// true (and push) when you are ready to launch.
-export const BOOK_CLUB_LIVE = false;
+// before members see it. Live now: run supabase-book-club.sql and
+// supabase-book-club-announcement.sql before pushing.
+export const BOOK_CLUB_LIVE = true;
