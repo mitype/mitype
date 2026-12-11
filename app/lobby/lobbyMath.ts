@@ -339,7 +339,7 @@ export function fovFor(aspect: number, extra = 0): number {
 // --- seeing your own moves ---------------------------------------------------
 
 /** How the camera shows your own move: over the shoulder, in front of your seat, or circling a dance. */
-export type ShowKind = 'gesture' | 'seated' | 'dance';
+export type ShowKind = 'gesture' | 'seated' | 'dance' | 'studio';
 
 /**
  * Where the camera goes to show your own move, and what it looks at, as
@@ -376,6 +376,16 @@ export function showCamera(kind: ShowKind, x: number, y: number, z: number, r: n
     tx = x;
     tz = z;
     ty = y + seatH + 0.45;
+  } else if (kind === 'studio') {
+    // the look studio: a full length view of you, a little closer, drag to turn
+    // (aimed low, so you stand in the top half of the screen above the studio panel)
+    const a = r + 0.3 + orbit;
+    px = x + Math.sin(a) * 2.7;
+    pz = z + Math.cos(a) * 2.7;
+    py = y + 1.25;
+    tx = x;
+    tz = z;
+    ty = y + 0.35;
   } else {
     // facing you, three quarters on, and you can drag it around
     const a = r + 0.55 + orbit;

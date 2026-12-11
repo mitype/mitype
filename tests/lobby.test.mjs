@@ -299,3 +299,36 @@ test('the camera that shows your own moves stays near you, inside the room, look
   const st = showCamera('dance', 0, 0.3, -5, Math.PI);
   assert.ok(Math.abs(st[1] - (0.3 + 1.55)) < 1e-9);
 });
+
+test('looks from other devices are checked before use', async () => {
+  const { cleanLook, defaultLook, lookKey, sameLook, CHARACTER_PARTS, CLOTHES, HAIR } = await import('../app/lobby/avatarLook.ts');
+  const { CHARACTERS } = await import('../app/lobby/lobbyMath.ts');
+  // nonsense is refused
+  for (const bad of [null, undefined, 3, 'josh', {}, { c: 'nobody' }, { c: 7 }]) assert.equal(cleanLook(bad), null);
+  // a good look passes, colour names are lower cased
+  assert.deepEqual(cleanLook({ c: 'josh', top: '#2F6FE0', hair: '#d8b26a' }), { c: 'josh', top: '#2f6fe0', hair: '#d8b26a' });
+  // unknown colours, odd values and parts the character does not have are dropped
+  assert.deepEqual(cleanLook({ c: 'josh', top: 'url(javascript:x)', bottom: '#123456', shoes: 42 }), { c: 'josh' });
+  assert.deepEqual(cleanLook({ c: 'brian', hair: '#d8b26a' }), { c: 'brian' }); // Brian has no separate hair
+  assert.deepEqual(cleanLook({ c: 'alex', top: '#2f6fe0' }), { c: 'alex' }); // Alex cannot be recoloured
+  // every character has a parts entry, every swatch is a 6 digit colour
+  for (const c of CHARACTERS) assert.ok(CHARACTER_PARTS[c], c);
+  for (const sw of [...CLOTHES, ...HAIR]) assert.match(sw.hex, /^#[0-9a-f]{6}$/);
+  // the default is the character someone had before looks existed, and keys compare looks
+  const d = defaultLook('someone');
+  assert.ok(CHARACTERS.includes(d.c));
+  assert.equal(lookKey({ c: 'kate', top: '#1d1d22' }), lookKey({ top: '#1d1d22', c: 'kate' }));
+  assert.ok(!sameLook({ c: 'kate' }, { c: 'kate', top: '#1d1d22' }));
+});
+
+test('the look studio camera shows you whole, from in front', async () => {
+  const { showCamera } = await import('../app/lobby/lobbyMath.ts');
+  const v = showCamera('studio', 0, 0, 5, 0, 0);
+  // in front of you (you face +z), at a full length distance, looking at you
+  assert.ok(v[2] > 5);
+  const dist = Math.hypot(v[0], v[2] - 5);
+  assert.ok(dist > 2.2 && dist < 3.2);
+  assert.equal(v[3], 0);
+  assert.equal(v[5], 5);
+  assert.ok(v[4] < 1 && v[1] > v[4]);
+});

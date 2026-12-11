@@ -16,6 +16,8 @@ import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
 import { ChatBar, ChatLog, MicButton, type ChatLine } from './Social';
+import { LookStudio } from './LookStudio';
+import { defaultLook, type Look } from './avatarLook';
 import { LobbyVoice, type MicState } from './lobbyVoice';
 import { music } from './lobbyAudio';
 import { onUserGesture } from './audioUnlock';
@@ -162,10 +164,24 @@ interface Props {
   userId: string;
   username: string;
   blocked: ReadonlySet<string>;
+  /** The look saved on this member's account, or null if they have never chosen one. */
+  savedLook: Look | null;
 }
 
-export default function LobbyScene({ userId, username, blocked }: Props) {
-  const { status: link, peers, names, samples, sendPose, sendGame, onGame, retry } = useLobbyChannel(userId, blocked);
+export default function LobbyScene({ userId, username, blocked, savedLook }: Props) {
+  // Your look: the saved one (shared with everyone), and while the studio is
+  // open a draft that only your own character wears until you save.
+  const [look, setLook] = useState<Look>(() => savedLook ?? defaultLook(userId));
+  const [draft, setDraft] = useState<Look | null>(null);
+  const [firstLook, setFirstLook] = useState(!savedLook);
+  const [studio, setStudio] = useState(!savedLook);
+  const studioRef = useRef(studio);
+  useEffect(() => { studioRef.current = studio; }, [studio]);
+  const openStudio = () => { setDraft(look); setStudio(true); };
+  const closeStudio = () => { setDraft(null); setStudio(false); };
+  const lookSaved = (l: Look) => { setLook(l); setDraft(null); setStudio(false); setFirstLook(false); };
+
+  const { status: link, peers, names, looks, samples, sendPose, sendGame, onGame, retry } = useLobbyChannel(userId, blocked, look);
   const spawn = useMemo(() => spawnFor(userId), [userId]);
   // Arrive facing the stage and the big screen.
   const lookRef = useRef<LookState>({ yaw: yawToward(spawn[0], spawn[1], 0, -5), pitch: 0.04, tap: null });
@@ -325,6 +341,8 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      // No moves while you are choosing your look.
+      if (studioRef.current) return;
       if (e.code === 'KeyE') actionsRef.current.sitRequest = true;
       else if (e.code === 'KeyF') actionsRef.current.drinkRequest = true;
       else if (e.code === 'KeyG') startGesture(actionsRef.current, 1);
@@ -361,9 +379,9 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
           <DevHook />
           <ClubColliders />
           <Effects quality={quality} />
-          <LocalPlayer userId={userId} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} />
+          <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} />
           <GamesScene quality={quality} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
-          <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} />
+          <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} />
           <VoiceDriver voice={voice} samples={samples} selfRef={selfRef} />
           {bots && <TestBots />}
         </Canvas>
@@ -371,7 +389,7 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
 
       <LookLayer lookRef={lookRef} disabled={!!session} />
 
-      {!session && (
+      {!session && !studio && (
         <Joystick
           joystickMaxRadius={42}
           joystickWrapperStyle={JOYSTICK_WRAPPER}
@@ -436,7 +454,7 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
         </div>
       )}
 
-      <div className={`lb-talk${session ? ' lb-talk-game' : ''}`}>
+      <div className={`lb-talk${session ? ' lb-talk-game' : ''}`} hidden={studio}>
         <MicButton voice={voice} state={micState} />
         <button type="button" className="lb-chatbtn" onClick={() => setChatOpen((v) => !v)} aria-expanded={chatOpen}>
           Chat
@@ -445,7 +463,7 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
       <div className={session ? 'lb-chatlog-game' : undefined}><ChatLog lines={chatLines} /></div>
       {chatOpen && <ChatBar onSend={sendChat} onClose={() => setChatOpen(false)} />}
 
-      <div className="lb-actions" hidden={!!session}>
+      <div className="lb-actions" hidden={!!session || studio}>
         {showMoves && (
           <div className="lb-moves" role="menu" aria-label="Moves">
             <button type="button" role="menuitem" className="lb-move" onClick={() => gesture(1)}>Wave</button>
@@ -500,13 +518,28 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
       )}
 
       <div className="lb-corner">
+        {!session && !studio && (
+          <button type="button" className="lb-chip lb-chip-btn" onClick={openStudio} aria-label="Change your look">
+            My look
+          </button>
+        )}
         <button type="button" className="lb-chip lb-chip-btn" onClick={() => setShowTips(true)} aria-label="How it works">
           Help
         </button>
         <MusicControls />
       </div>
 
-      {showTips && roomReady && (
+      {studio && roomReady && (
+        <LookStudio
+          look={draft ?? look}
+          first={firstLook}
+          onChange={setDraft}
+          onSaved={lookSaved}
+          onCancel={closeStudio}
+        />
+      )}
+
+      {showTips && roomReady && !studio && (
         <div className="lb-tips" role="dialog" aria-label="How it works">
           <div className="lb-tips-title">Welcome to The Lobby</div>
           <ul>

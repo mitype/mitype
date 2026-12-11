@@ -7,6 +7,7 @@
 // Above each head: a glowing @username tag (pink while they talk on voice),
 // and a speech bubble when they send a chat message.
 
+import type { Look } from './avatarLook';
 import { useRef, useState, type MutableRefObject } from 'react';
 import type * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -25,13 +26,15 @@ interface Props {
   voice: LobbyVoice | null;
   /** Current chat bubble text by person. */
   bubbles: Record<string, string>;
+  /** Each person's chosen look, when they have shared one. */
+  looks: Record<string, Look>;
 }
 
-export function RemotePlayers({ peers, names, samples, voice, bubbles }: Props) {
+export function RemotePlayers({ peers, names, samples, voice, bubbles, looks }: Props) {
   return (
     <>
       {peers.map((id) => (
-        <RemoteFigure key={id} id={id} label={tagText(names[id])} samples={samples} voice={voice} bubble={bubbles[id]} />
+        <RemoteFigure key={id} id={id} label={tagText(names[id])} samples={samples} voice={voice} bubble={bubbles[id]} look={looks[id]} />
       ))}
     </>
   );
@@ -44,8 +47,8 @@ function placeTag(tag: THREE.Group | null, y: number, scale: number) {
   tag.scale.setScalar(scale);
 }
 
-function RemoteFigure({ id, label, samples, voice, bubble }: {
-  id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string;
+function RemoteFigure({ id, label, samples, voice, bubble, look }: {
+  id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string; look?: Look;
 }) {
   const group = useRef<THREE.Group>(null);
   const tag = useRef<THREE.Group>(null);
@@ -108,7 +111,7 @@ function RemoteFigure({ id, label, samples, voice, bubble }: {
 
   return (
     <group ref={group} visible={false} userData={{ noBake: true }}>
-      <Character id={id} stateRef={state} />
+      <Character id={id} stateRef={state} look={look} />
       <group ref={tag} position={[0, TAG_HEIGHT, 0]}>
         <GlowTag text={label} speaking={speaking} />
         {bubble && <SpeechBubble text={bubble} />}

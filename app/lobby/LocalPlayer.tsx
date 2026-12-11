@@ -7,7 +7,7 @@
 // BVHEcctrl keeps one module level status object, so there must only ever
 // be one BVHEcctrl on the page: this one. Other people are plain groups.
 
-import { useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import BVHEcctrl, { characterStatus, useJoystickStore, type BVHEcctrlApi } from 'bvhecctrl';
@@ -19,6 +19,7 @@ import type { SelfState } from './Club';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
 import type { FigureState } from './Avatar';
+import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
 import {
   POSE_HEARTBEAT_MS, POSE_SEND_MS, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
@@ -109,6 +110,10 @@ const scratch = {
 interface Props {
   /** Your member id: picks the same character everyone else sees for you. */
   userId: string;
+  /** Your chosen look (character and colours). */
+  look: Look;
+  /** True while the look studio is open: you stand still and the camera faces you. */
+  studio: boolean;
   spawn: [number, number];
   lookRef: MutableRefObject<LookState>;
   actionsRef: MutableRefObject<PlayerActions>;
@@ -121,7 +126,7 @@ interface Props {
   onStatus: (status: PlayerStatus) => void;
 }
 
-export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus }: Props) {
+export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus }: Props) {
   const api = useRef<BVHEcctrlApi>(null);
   const target = useRef<WalkTarget | null>(null);
   const steering = useRef(false);
@@ -145,7 +150,9 @@ export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfR
   const selfBody = useRef<THREE.Group>(null);
   const selfFig = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
   const bodyYaw = useRef<number | null>(null);
-  const show = useRef<{ k: number; kind: ShowKind; until: number; danceYaw: number; danceLook: number; wasDancing: boolean }>({ k: 0, kind: 'gesture', until: 0, danceYaw: 0, danceLook: 0, wasDancing: false });
+  const show = useRef<{ k: number; kind: ShowKind; until: number; danceYaw: number; danceLook: number; wasDancing: boolean; wasStudio: boolean }>({ k: 0, kind: 'gesture', until: 0, danceYaw: 0, danceLook: 0, wasDancing: false, wasStudio: false });
+  const studioRef = useRef(studio);
+  useEffect(() => { studioRef.current = studio; }, [studio]);
 
   useFrame((state, dt) => {
     const ctl = api.current;
@@ -311,12 +318,19 @@ export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfR
     // Which way your body faces: the seat's way, frozen while dancing (so you
     // can drag the view around yourself), otherwise turning with the view.
     const sh = show.current;
-    if (dancing.current && !sh.wasDancing) {
+    const inStudio = studioRef.current;
+    if ((dancing.current && !sh.wasDancing) || (inStudio && !sh.wasStudio)) {
       sh.danceYaw = bodyYaw.current ?? bodyYawFromCamera(look.yaw);
       sh.danceLook = look.yaw;
     }
+    if (!inStudio && sh.wasStudio) {
+      // Back from the studio: look the way your body faces.
+      look.yaw = wrapAngle(sh.danceYaw - Math.PI);
+      look.pitch = 0;
+    }
     sh.wasDancing = dancing.current;
-    const wantYaw = sitting ? sitting.r : dancing.current ? sh.danceYaw : bodyYawFromCamera(look.yaw);
+    sh.wasStudio = inStudio;
+    const wantYaw = sitting ? sitting.r : (dancing.current || inStudio) ? sh.danceYaw : bodyYawFromCamera(look.yaw);
     bodyYaw.current = bodyYaw.current === null ? wantYaw : turnToward(bodyYaw.current, wantYaw, damp(14, dt));
     const yaw = bodyYaw.current;
     const fwdX = Math.sin(yaw);
@@ -355,15 +369,17 @@ export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfR
     // Showing your move: wave, clap or cheer step the camera out over your
     // shoulder (or in front of your seat); dancing swings it round to face you.
     let kind: ShowKind | null = null;
-    if (dancing.current) kind = 'dance';
+    if (inStudio) kind = 'studio';
+    else if (dancing.current) kind = 'dance';
     else if (gesture >= 1 && gesture <= 3) kind = sitting ? 'seated' : 'gesture';
     // Hold the view a moment after a gesture ends, so you see it finish.
     if (kind) {
       sh.kind = kind;
-      sh.until = now + (kind === 'dance' ? 0 : 700);
+      sh.until = now + (kind === 'dance' || kind === 'studio' ? 0 : 700);
     } else if (now < sh.until) {
       kind = sh.kind;
     }
+    if (inStudio) sh.until = 0;
     sh.k += ((kind ? 1 : 0) - sh.k) * damp(kind ? 3.2 : 4.2, dt);
     if (sh.k < 0.001) sh.k = 0;
     const out = sh.k * sh.k * (3 - 2 * sh.k);
@@ -412,6 +428,11 @@ export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfR
       }
     }
 
+    // In the look studio, taps and drags only turn the view.
+    if (inStudio) {
+      look.tap = null;
+      target.current = null;
+    }
     // A tap on the screen becomes a walk target where it meets the floor.
     if (look.tap) {
       const t = look.tap;
@@ -504,11 +525,11 @@ export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfR
         maxWalkSpeed={1.7}
         maxRunSpeed={4}
         jumpVel={0}
-        paused={seated || inGame}
+        paused={seated || inGame || studio}
       />
       {/* your own body (its head hidden while you look out through it) */}
       <group ref={selfBody} visible={false}>
-        <Character id={userId} stateRef={selfFig} extras={SELF_EXTRAS} />
+        <Character id={userId} stateRef={selfFig} extras={SELF_EXTRAS} look={look} />
       </group>
       {/* marks the seat you would sit on */}
       <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={10}>

@@ -18,6 +18,7 @@ import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
+import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
 /** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
@@ -208,6 +209,107 @@ function makeMug(): THREE.Group {
   return g;
 }
 
+// --- recolouring clothes and hair -------------------------------------------
+// A part keeps its texture's detail (folds, seams, prints) as light and dark
+// around the chosen colour: each pixel's brightness is compared with the
+// part's average brightness, and that ratio shades the new colour.
+
+const pixelCache = new Map<string, { data: Uint8ClampedArray; w: number; h: number } | null>();
+
+function texturePixels(tex: THREE.Texture): { data: Uint8ClampedArray; w: number; h: number } | null {
+  if (pixelCache.has(tex.uuid)) return pixelCache.get(tex.uuid) ?? null;
+  let out: { data: Uint8ClampedArray; w: number; h: number } | null = null;
+  try {
+    const img = tex.image as CanvasImageSource & { width?: number; height?: number } | undefined;
+    if (img && img.width && img.height) {
+      const w = 256;
+      const h = 256;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, w, h);
+        out = { data: ctx.getImageData(0, 0, w, h).data, w, h };
+      }
+    }
+  } catch {
+    out = null;
+  }
+  pixelCache.set(tex.uuid, out);
+  return out;
+}
+
+/** Average brightness (linear) of the texture where this mesh's UVs land. */
+function partBrightness(mesh: THREE.Mesh, tex: THREE.Texture): number {
+  const px = texturePixels(tex);
+  const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (!px || !uv) return 0.5;
+  const step = Math.max(1, Math.floor(uv.count / 600));
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < uv.count; i += step) {
+    let u = uv.getX(i) % 1;
+    let v = uv.getY(i) % 1;
+    if (u < 0) u += 1;
+    if (v < 0) v += 1;
+    if (tex.flipY) v = 1 - v;
+    const x = Math.min(px.w - 1, Math.floor(u * px.w));
+    const y = Math.min(px.h - 1, Math.floor(v * px.h));
+    const o = (y * px.w + x) * 4;
+    const lin = (c: number) => Math.pow(c / 255, 2.2);
+    sum += 0.2126 * lin(px.data[o]) + 0.7152 * lin(px.data[o + 1]) + 0.0722 * lin(px.data[o + 2]);
+    n++;
+  }
+  return n ? Math.max(0.02, sum / n) : 0.5;
+}
+
+const tintCache = new Map<string, THREE.Material>();
+
+/** A copy of a part's material that paints it in `hex`, keeping the texture's detail. */
+function tintedMaterial(mesh: THREE.Mesh, hex: string): THREE.Material | null {
+  const base = mesh.material as THREE.MeshStandardMaterial;
+  if (Array.isArray(base) || !base?.isMeshStandardMaterial) return null;
+  const key = `${base.uuid}|${mesh.geometry.uuid}|${hex}`;
+  const hit = tintCache.get(key);
+  if (hit) return hit;
+  const mean = base.map ? partBrightness(mesh, base.map) : 0.5;
+  const mat = base.clone();
+  const tint = new THREE.Color(hex);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTint = { value: tint };
+    shader.uniforms.uMean = { value: mean };
+    shader.fragmentShader = 'uniform vec3 uTint;\nuniform float uMean;\n' + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  float lum = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float shade = clamp( mix( 1.0, lum / uMean, 0.75 ), 0.3, 1.7 );
+  diffuseColor *= vec4( uTint * shade, sampledDiffuseColor.a );
+#else
+  diffuseColor.rgb *= uTint;
+#endif`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'lobby-tint';
+  tintCache.set(key, mat);
+  return mat;
+}
+
+/** Paints a character's clothes and hair in the look's colours. */
+function applyLook(model: THREE.Object3D, look: Look) {
+  const parts = CHARACTER_PARTS[look.c];
+  for (const slot of LOOK_SLOTS) {
+    const hex = look[slot];
+    const name = parts[slot];
+    if (!hex || !name) continue;
+    const mesh = model.getObjectByName(name) as THREE.Mesh | undefined;
+    if (!mesh?.isMesh) continue;
+    const mat = tintedMaterial(mesh, hex);
+    if (mat) mesh.material = mat;
+  }
+}
+
 /** Optional changes for a special figure (the robot DJ). */
 export interface FigureExtras {
   /** Changes the figure's own copy of the model once, in its rest pose. */
@@ -240,8 +342,9 @@ class Rig {
   private readonly lastWant = new Map<string, number>();
   private readonly tmpQ = new THREE.Quaternion();
 
-  constructor(source: THREE.Object3D, clips: ClipSet, extras?: FigureExtras) {
+  constructor(source: THREE.Object3D, clips: ClipSet, extras?: FigureExtras, look?: Look | null) {
     this.model = cloneSkinned(source);
+    if (look) applyLook(this.model, look);
     this.after = extras?.after;
     if (extras?.dress) {
       this.model.updateMatrixWorld(true);
@@ -416,17 +519,19 @@ class Rig {
   }
 }
 
-function MixamoFigure({ name, stateRef, extras }: { name: string; stateRef: MutableRefObject<FigureState>; extras?: FigureExtras }) {
+function MixamoFigure({ name, stateRef, extras, look }: { name: string; stateRef: MutableRefObject<FigureState>; extras?: FigureExtras; look?: Look | null }) {
   const character = useGLTF(characterUrl(name));
   const anims = useGLTF(ANIM_URLS);
   // useGLTF hands back a new list on every render, but the loaded files inside
   // it are cached, so the first one identifies the set.
   const firstAnim = anims[0];
+  const key = lookKey(look);
   const rig = useMemo(() => {
     tidyMaterials(character.scene);
-    return new Rig(character.scene, clipsFor(character.scene, anims), extras);
+    return new Rig(character.scene, clipsFor(character.scene, anims), extras, look && look.c === name ? look : null);
+    // `look` is represented by its key: a new object with the same colours keeps the figure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [character, firstAnim, extras]);
+  }, [character, firstAnim, extras, key]);
   useEffect(() => {
     rig.start();
     return () => rig.stop();
@@ -479,20 +584,22 @@ function FootShadow() {
 }
 
 /** Someone in the room: their Mixamo character, or the simple figure while it loads. */
-export function Character({ id, stateRef, name: chosen, extras, shadow = true }: {
+export function Character({ id, stateRef, name: chosen, extras, shadow = true, look }: {
   id: string; stateRef: MutableRefObject<FigureState>; name?: string;
+  /** Their chosen character and colours (from the look studio). */
+  look?: Look | null;
   /** Keep this object stable (module level): a new one rebuilds the figure. */
   extras?: FigureExtras;
   shadow?: boolean;
 }) {
-  const name = useMemo(() => chosen ?? characterFor(id), [chosen, id]);
+  const name = chosen ?? look?.c ?? characterFor(id);
   const fallback = <HumanFigure id={id} stateRef={stateRef} />;
   return (
     <>
       {shadow && <FootShadow />}
       <FallbackOnError fallback={fallback}>
         <Suspense fallback={fallback}>
-          <MixamoFigure name={name} stateRef={stateRef} extras={extras} />
+          <MixamoFigure name={name} stateRef={stateRef} extras={extras} look={look} />
         </Suspense>
       </FallbackOnError>
     </>

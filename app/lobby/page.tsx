@@ -16,13 +16,14 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '../lib/supabaseClient';
 import { hasActiveAccess } from '../lib/access';
 import { LOBBY_LIVE } from '../lib/momentsFlags';
+import { cleanLook, type Look } from './avatarLook';
 
 const LobbyScene = dynamic(() => import('./LobbyScene'), {
   ssr: false,
   loading: () => <div className="lb-center">Setting up the room</div>,
 });
 
-interface Me { id: string; username: string; blocked: ReadonlySet<string> }
+interface Me { id: string; username: string; blocked: ReadonlySet<string>; look: Look | null }
 
 // Local testing only: /lobby?seat=2 in a second tab joins as a second person,
 // so movement sync can be checked with one account. Ignored in production.
@@ -64,7 +65,10 @@ export default function LobbyPage() {
         for (const r of (rows ?? []) as Array<{ blocked_user_id: string }>) blocked.add(r.blocked_user_id);
         if (cancelled) return;
 
-        setMe({ id: testSeatKey(user.id), username: profile?.username ?? '', blocked });
+        // The look they chose before (saved on their account), if any.
+        const look = cleanLook((user.user_metadata as Record<string, unknown> | undefined)?.lobby_look);
+
+        setMe({ id: testSeatKey(user.id), username: profile?.username ?? '', blocked, look });
       } catch {
         if (!cancelled) setFailed(true);
       }
@@ -84,7 +88,7 @@ export default function LobbyPage() {
 
       {failed && <div className="lb-center">Something went wrong. Please reload the page.</div>}
       {!failed && !me && <div className="lb-center">Checking your access</div>}
-      {me && <LobbyScene userId={me.id} username={me.username} blocked={me.blocked} />}
+      {me && <LobbyScene userId={me.id} username={me.username} blocked={me.blocked} savedLook={me.look} />}
     </div>
   );
 }

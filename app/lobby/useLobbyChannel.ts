@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
+import { cleanLook, sameLook, type Look } from './avatarLook';
 import { decodePose, instanceName, instanceRank, poseToWire, INSTANCE_CAP, MAX_INSTANCES, type Pose } from './lobbyMath';
 
 /** Someone's latest pose and when it arrived, plus the one before (for smooth movement). */
@@ -20,18 +21,23 @@ export interface RemoteSample { pose: Pose; at: number; prev: { x: number; z: nu
 export type GameListener = (message: Record<string, unknown>, from: string) => void;
 export type LobbyStatus = 'connecting' | 'live' | 'error';
 
-interface PresenceMeta { joined_at?: string }
+interface PresenceMeta { joined_at?: string; look?: unknown }
 
 function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>) {
+export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, look: Look) {
   const [instance, setInstance] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<LobbyStatus>('connecting');
   const [peers, setPeers] = useState<string[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  // Everyone's look, as they shared it (checked before use).
+  const [looks, setLooks] = useState<Record<string, Look>>({});
+  // Your own look, for presence: read when joining, re-sent when it changes.
+  const lookRef = useRef(look);
+  const stampRef = useRef('');
 
   const samples = useRef(new Map<string, RemoteSample>());
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -42,6 +48,7 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>) {
   useEffect(() => {
     const map = samples.current;
     const stamp = new Date().toISOString();
+    stampRef.current = stamp;
     let closed = false;
 
     const ch = supabase.channel(instanceName(instance), {
@@ -69,6 +76,17 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>) {
         .sort();
       for (const id of [...map.keys()]) if (!ids.includes(id)) map.delete(id);
       setPeers((prev) => (sameList(prev, ids) ? prev : ids));
+      setLooks((prev) => {
+        const next: Record<string, Look> = {};
+        for (const id of ids) {
+          const metas = state[id];
+          const l = cleanLook(metas?.[metas.length - 1]?.look);
+          if (l) next[id] = l;
+        }
+        const same = Object.keys(next).length === Object.keys(prev).length
+          && Object.entries(next).every(([id, l]) => sameLook(l, prev[id]));
+        return same ? prev : next;
+      });
     });
 
     ch.on('broadcast', { event: 'pose' }, ({ payload }) => {
@@ -96,7 +114,7 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>) {
       if (s === 'SUBSCRIBED') {
         liveRef.current = true;
         setStatus('live');
-        void ch.track({ joined_at: stamp });
+        void ch.track({ joined_at: stamp, look: lookRef.current });
       } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') {
         liveRef.current = false;
         setStatus('error');
@@ -115,6 +133,14 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>) {
       void supabase.removeChannel(ch);
     };
   }, [userId, instance, blocked, attempt]);
+
+  // Changed your look while inside: tell everyone (same join time, new look).
+  useEffect(() => {
+    if (sameLook(lookRef.current, look)) return;
+    lookRef.current = look;
+    const ch = channelRef.current;
+    if (ch && liveRef.current) void ch.track({ joined_at: stampRef.current, look }).catch(() => {});
+  }, [look]);
 
   // Look up usernames for anyone new. Never trust names sent by other clients.
   useEffect(() => {
@@ -179,5 +205,5 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>) {
     setAttempt((n) => n + 1);
   }, []);
 
-  return { status, peers, names, samples, sendPose, sendGame, onGame, retry, instance };
+  return { status, peers, names, looks, samples, sendPose, sendGame, onGame, retry, instance };
 }
