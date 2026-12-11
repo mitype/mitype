@@ -48,12 +48,55 @@ function laneTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** Warm white of the pin lights. */
+const PIN_LIGHT = new THREE.Color('#fff1dc');
+
 function pinGeometry(): THREE.LatheGeometry {
   const pts: Array<[number, number]> = [
     [0, 0], [0.026, 0], [0.04, 0.04], [0.06, 0.11], [0.058, 0.15], [0.04, 0.21], [0.022, 0.26],
     [0.021, 0.29], [0.03, 0.33], [0.028, 0.36], [0.016, 0.378], [0, 0.38],
   ];
-  return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 20);
+  const geo = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 24);
+  geo.computeVertexNormals();
+  // Light from the pin light: a hood in front of and above the pins (towards
+  // the bowler, +z). Baked into the pin as vertex colours, so every pin shows
+  // its round shape (bright front, darker sides and back, darker near the
+  // floor) on every device, with or without real lights in the scene.
+  const n = geo.attributes.normal;
+  const pos = geo.attributes.position;
+  const light = new THREE.Vector3(0, 0.55, 0.85).normalize();
+  const colors = new Float32Array(n.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n.count; i++) {
+    v.set(n.getX(i), n.getY(i), n.getZ(i));
+    const facing = Math.max(0, v.dot(light));
+    const height = pos.getY(i) / 0.38;
+    const shade = (0.3 + 0.7 * facing) * (0.72 + 0.28 * Math.min(1, height * 1.6));
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade * 0.97;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/**
+ * The pins' material: white with a clear coat, and a glow (so they read
+ * bright on phones without real lights) that follows the baked shading
+ * instead of washing the pins out flat.
+ */
+function pinMaterial(): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: '#f7f5f0', roughness: 0.22, clearcoat: 1, vertexColors: true,
+    emissive: PIN_LIGHT, emissiveIntensity: 0.55,
+  });
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance *= vColor.rgb * vColor.rgb;\n#endif',
+    );
+  };
+  return m;
 }
 
 /** Paints a lane's scoreboard: names, frame by frame marks and totals. */
@@ -129,9 +172,6 @@ interface LaneProps {
   quality: 'high' | 'low';
 }
 
-/** Warm white of the pin lights. */
-const PIN_LIGHT = new THREE.Color('#fff1dc');
-
 function setPins(pins: Array<THREE.Group | null>, frame: ArrayLike<number> | null, standing: boolean[], x0: number) {
   for (let i = 0; i < 10; i++) {
     const p = pins[i];
@@ -181,12 +221,12 @@ function Lane({ station, table, names, aim, canBowl, onRolling, quality }: LaneP
   const mats = useMemo(() => ({
     lane: new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 }),
     gutter: new THREE.MeshStandardMaterial({ color: '#1c1a22', metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide }),
-    // lit from the pin light above: a little glow of their own so they read bright on every phone
-    pin: new THREE.MeshPhysicalMaterial({ color: '#f7f5f0', roughness: 0.2, clearcoat: 1, emissive: PIN_LIGHT, emissiveIntensity: 0.42 }),
+    pin: pinMaterial(),
     stripe: new THREE.MeshStandardMaterial({ color: '#c8283f' }),
     ball: new THREE.MeshPhysicalMaterial({ color: station.id === 'lane-1' ? '#6b2fd1' : '#d12f7a', roughness: 0.1, clearcoat: 1, metalness: 0.2 }),
     masking: new THREE.MeshStandardMaterial({ color: '#100c16', roughness: 0.6 }),
-    deck: new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.4, emissive: PIN_LIGHT, emissiveIntensity: 0.5 }),
+    // dark polished wood under the pins, so the white pins stand out against it
+    deck: new THREE.MeshPhysicalMaterial({ color: '#4a3020', roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.15 }),
     pinLight: new THREE.MeshBasicMaterial({ color: PIN_LIGHT.clone().multiplyScalar(3.2), toneMapped: false }),
     glow: new THREE.MeshBasicMaterial({ color: new THREE.Color('#38d6ff').multiplyScalar(2.6), toneMapped: false }),
     screen: new THREE.MeshBasicMaterial({ map: board.t, toneMapped: false }),
