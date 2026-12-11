@@ -32,7 +32,9 @@ import { BakedShadows } from './BakedShadows';
 import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
 import { useRouter } from 'next/navigation';
 import { flickerNeonOn } from './Club';
-import { staffSay, staffWave } from './ClubStaff';
+import { staffSay, staffServe, staffWave } from './ClubStaff';
+import { CupsLayer } from './CupsLayer';
+import { cupNear, placeCup, servedSpot, withCup, type Cup, type CupKind } from './clubCups';
 import { say, setStaffSilent, spoken, startClubVoice } from './clubVoice';
 import { isAtBar } from './clubLayout';
 import { PERKS } from './clubPerks';
@@ -84,10 +86,14 @@ function welcomedBefore(): boolean {
 const NUDGE_GAP_MS = 10000;
 let toastSeq = 0;
 
-/** Asks your character to pick up a drink (read by LocalPlayer on the next frame). */
-function requestDrink(acts: PlayerActions) {
-  acts.drinkRequest = true;
+/** Picks up (true) or puts down (false) the drink in your hand (read by LocalPlayer on the next frame). */
+function holdDrink(acts: PlayerActions, on: boolean) {
+  acts.drinkSet = on;
 }
+let cupSeq = 0;
+const newCupId = () => `${Date.now().toString(36)}${(++cupSeq).toString(36)}`;
+/** How long Bunny takes to pour before the drink slides onto the counter. */
+const POUR_MS = 1400;
 
 /** At the counter: Bunny says hello, and you can order (the same spot where a drink can be picked up). */
 const nearBar = isAtBar;
@@ -250,7 +256,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // People blocked from inside the club, on top of the account's block list.
   const [alsoBlocked, setAlsoBlocked] = useState<ReadonlySet<string>>(() => new Set());
   const allBlocked = useMemo(() => (alsoBlocked.size ? new Set([...blocked, ...alsoBlocked]) : blocked), [blocked, alsoBlocked]);
-  const { status: link, peers, names, looks, samples, sendPose, sendGame, onGame, retry } = useLobbyChannel(userId, allBlocked, look, onArrive);
+  // Your cups: drinks Bunny served on the counter, and drinks you put down (see clubCups.ts).
+  const [myCups, setMyCups] = useState<Cup[]>([]);
+  const { status: link, peers, names, looks, cupsOf, samples, sendPose, sendGame, onGame, retry } = useLobbyChannel(userId, allBlocked, look, onArrive, myCups);
   const spawn = useMemo(() => spawnFor(userId), [userId]);
   // Arrive facing the stage and the big screen.
   const lookRef = useRef<LookState>({ yaw: yawToward(spawn[0], spawn[1], 0, -5), pitch: 0.04, tap: null });
@@ -336,7 +344,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     startGesture(actionsRef.current, 4);
     return true;
   };
-  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null });
+  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null });
   const goTo = (place: Place) => requestWalk(actionsRef.current, place);
   const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
   const { progress } = useProgress();
@@ -400,7 +408,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
 
   const sitOrStand = () => { actionsRef.current.sitRequest = true; };
   const toggleDrink = () => {
-    if (status.drink) actionsRef.current.drinkRequest = true;
+    if (status.drink) putDown();
+    else if (nearCup) pickUp(nearCup);
     else setDrinkMenu(true);
   };
   // Gestures close the menu so the view is clear; dancing keeps it open for "New move".
@@ -617,16 +626,50 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     }, 400);
     return () => window.clearInterval(timer);
   }, [userId, username]);
+  // Ordering: Bunny pours, then slides the drink along the counter to you.
   const orderDrink = (d: DrinkChoice) => {
-    const next: Look = { ...look };
-    if (d === 'coffee') delete next.drink; else next.drink = d;
-    setLook(next);
-    if (!status.drink) requestDrink(actionsRef.current);
     setDrinkMenu(false);
     const name = DRINK_MENU.find((x) => x.id === d)?.name ?? 'Your drink';
-    staffSay('bunny', `${name}, coming right up! Enjoy.`, 5000);
-    say(`${name}, coming right up! Enjoy.`, 'bunny');
+    staffSay('bunny', `${name}, coming right up!`, 3000);
+    say(`${name}, coming right up!`, 'bunny');
+    staffServe('bunny', POUR_MS);
+    window.setTimeout(() => {
+      const me = selfRef.current;
+      setMyCups((cups) => withCup(cups, { id: newCupId(), k: d, ...servedSpot(me.z, cups), s: true }));
+      staffSay('bunny', 'Here you go. Enjoy!', 4000);
+      say('Here you go. Enjoy!', 'bunny');
+    }, POUR_MS);
   };
+  // Your cups within reach (checked a few times a second).
+  const [nearCup, setNearCup] = useState<Cup | null>(null);
+  const myCupsRef = useRef(myCups);
+  useEffect(() => { myCupsRef.current = myCups; }, [myCups]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const me = selfRef.current;
+      const c = cupNear(myCupsRef.current, me.x, me.z);
+      setNearCup((prev) => (prev?.id === c?.id ? prev : c));
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, []);
+  const pickUp = (cup: Cup) => {
+    setMyCups((cups) => cups.filter((c) => c.id !== cup.id));
+    setNearCup(null);
+    const next: Look = { ...look };
+    if (cup.k === 'coffee') delete next.drink; else next.drink = cup.k;
+    setLook(next);
+    holdDrink(actionsRef.current, true);
+  };
+  // Putting a drink down leaves it on the nearest table or counter, or the floor.
+  const putDown = () => {
+    const me = selfRef.current;
+    const kind: CupKind = look.drink ?? 'coffee';
+    setMyCups((cups) => withCup(cups, { id: newCupId(), k: kind, ...placeCup(me.x, me.z, lookRef.current.yaw, cups) }));
+    holdDrink(actionsRef.current, false);
+  };
+  // F: put down, pick up, or order (whatever fits where you are).
+  const drinkKey = useRef<() => void>(() => {});
+  useEffect(() => { drinkKey.current = toggleDrink; });
   const endWelcome = (tour: boolean) => {
     setWelcome(false);
     try { window.localStorage.setItem(WELCOMED_KEY, '1'); } catch { /* ignore */ }
@@ -644,7 +687,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       // No moves while you are choosing your look.
       if (studioRef.current) return;
       if (e.code === 'KeyE') actionsRef.current.sitRequest = true;
-      else if (e.code === 'KeyF') actionsRef.current.drinkRequest = true;
+      else if (e.code === 'KeyF') drinkKey.current();
       else if (e.code === 'KeyG') startGesture(actionsRef.current, 1);
       else if (e.code === 'KeyC') startGesture(actionsRef.current, 2);
       else if (e.code === 'KeyV') startGesture(actionsRef.current, 3);
@@ -683,6 +726,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <GamesScene quality={quality} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
           <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} styles={tagStyles} />
           <Leaderboard board={board} />
+          <CupsLayer mine={myCups} others={cupsOf} />
           <TriviaBoard view={trivia.view} />
           {(greeting || guideOn) && !trivia.view && <FirstVisitGuide from={spawn} selfRef={selfRef} />}
           <VoiceDriver voice={voice} samples={samples} selfRef={selfRef} />
@@ -802,9 +846,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             {status.seated ? 'Stand up' : 'Sit'}
           </button>
         )}
-        {(status.atBar || status.drink) && (
+        {(status.atBar || status.drink || !!nearCup) && (
           <button type="button" className="lb-action" onClick={toggleDrink}>
-            {status.drink ? 'Put the drink down' : 'Grab a drink'}
+            {status.drink ? 'Put the drink down' : nearCup ? 'Pick up your drink' : 'Order a drink'}
           </button>
         )}
         <button

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
 import { cleanLook, sameLook, type Look } from './avatarLook';
+import { cleanCups, wireCup, type Cup } from './clubCups';
 import { decodePose, instanceName, instanceRank, poseToWire, INSTANCE_CAP, MAX_INSTANCES, type Pose } from './lobbyMath';
 
 /** Someone's latest pose and when it arrived, plus the one before (for smooth movement). */
@@ -21,7 +22,7 @@ export interface RemoteSample { pose: Pose; at: number; prev: { x: number; z: nu
 export type GameListener = (message: Record<string, unknown>, from: string) => void;
 export type LobbyStatus = 'connecting' | 'live' | 'error';
 
-interface PresenceMeta { joined_at?: string; look?: unknown }
+interface PresenceMeta { joined_at?: string; look?: unknown; cups?: unknown }
 
 function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
@@ -32,8 +33,10 @@ export type ArrivalListener = (id: string, username: string) => void;
 
 /** Arrivals are announced once you have been in the room this long (the people already here are not). */
 const ANNOUNCE_AFTER_MS = 3000;
+const NO_CUPS: readonly Cup[] = [];
+const cupsKey = (cups: readonly Cup[]) => JSON.stringify(cups.map(wireCup));
 
-export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, look: Look, onArrive?: ArrivalListener) {
+export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, look: Look, onArrive?: ArrivalListener, cups: readonly Cup[] = NO_CUPS) {
   const [instance, setInstance] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<LobbyStatus>('connecting');
@@ -43,6 +46,10 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
   const [looks, setLooks] = useState<Record<string, Look>>({});
   // Your own look, for presence: read when joining, re-sent when it changes.
   const lookRef = useRef(look);
+  // Cups each person has left around (see clubCups.ts), shared like looks.
+  const [cupsOf, setCupsOf] = useState<Record<string, Cup[]>>({});
+  const cupsRef = useRef(cups);
+  const sentCups = useRef(cupsKey(cups));
   const stampRef = useRef('');
 
   const samples = useRef(new Map<string, RemoteSample>());
@@ -88,6 +95,15 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
         .sort();
       for (const id of [...map.keys()]) if (!ids.includes(id)) map.delete(id);
       setPeers((prev) => (sameList(prev, ids) ? prev : ids));
+      setCupsOf((prev) => {
+        const next: Record<string, Cup[]> = {};
+        for (const id of ids) {
+          const metas = state[id];
+          const c = cleanCups(metas?.[metas.length - 1]?.cups);
+          if (c.length) next[id] = c;
+        }
+        return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+      });
       setLooks((prev) => {
         const next: Record<string, Look> = {};
         for (const id of ids) {
@@ -137,7 +153,7 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
         liveRef.current = true;
         announceFrom.current = performance.now() + ANNOUNCE_AFTER_MS;
         setStatus('live');
-        void ch.track({ joined_at: stamp, look: lookRef.current });
+        void ch.track({ joined_at: stamp, look: lookRef.current, cups: cupsRef.current.map(wireCup) });
       } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') {
         liveRef.current = false;
         setStatus('error');
@@ -157,13 +173,16 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
     };
   }, [userId, instance, blocked, attempt]);
 
-  // Changed your look while inside: tell everyone (same join time, new look).
+  // Changed your look, or put a cup down, while inside: tell everyone (same join time).
   useEffect(() => {
-    if (sameLook(lookRef.current, look)) return;
+    const key = cupsKey(cups);
+    if (sameLook(lookRef.current, look) && key === sentCups.current) return;
     lookRef.current = look;
+    cupsRef.current = cups;
+    sentCups.current = key;
     const ch = channelRef.current;
-    if (ch && liveRef.current) void ch.track({ joined_at: stampRef.current, look }).catch(() => {});
-  }, [look]);
+    if (ch && liveRef.current) void ch.track({ joined_at: stampRef.current, look, cups: cups.map(wireCup) }).catch(() => {});
+  }, [look, cups]);
 
   // Look up usernames for anyone new. Never trust names sent by other clients.
   useEffect(() => {
@@ -234,5 +253,5 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
     setAttempt((n) => n + 1);
   }, []);
 
-  return { status, peers, names, looks, samples, sendPose, sendGame, onGame, retry, instance };
+  return { status, peers, names, looks, cupsOf, samples, sendPose, sendGame, onGame, retry, instance };
 }

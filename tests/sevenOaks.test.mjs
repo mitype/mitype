@@ -180,3 +180,56 @@ test('looks carry earned name tags, neon colours and the house drink', () => {
   assert.notEqual(look.lookKey({ c: 'megan' }), look.lookKey({ c: 'megan', tag: 'green' }));
   assert.ok(look.swatchesFor('top', true).length > look.swatchesFor('top', false).length);
 });
+
+const cups = await import('../app/lobby/clubCups.ts');
+const voice = await import('../app/lobby/clubVoice.ts');
+const layout = await import('../app/lobby/clubLayout.ts');
+
+test('a drink put down lands on the nearest table, the counter, or the floor', () => {
+  const bar = cups.placeCup(-8.6, 0.5, 0);
+  assert.equal(bar.y, layout.BAR.height);
+  assert.ok(bar.x <= layout.BAR.x1 && bar.x >= layout.BAR.x0);
+  const high = cups.placeCup(-4.6, 1.9, 0);
+  assert.equal(high.y, 1.06);
+  assert.ok(Math.hypot(high.x + 4.6, high.z - 1.0) < 0.42);
+  // open floor, facing the stage (yaw 0 looks toward -z): just in front of your feet
+  const floor = cups.placeCup(0, 10, 0);
+  assert.equal(floor.y, 0);
+  assert.ok(Math.abs(floor.z - 9.55) < 1e-9 && Math.abs(floor.x) < 1e-9);
+  // a second cup does not land on top of the first
+  const first = { id: 'a', k: 'coffee', ...floor };
+  const second = cups.placeCup(0, 10, 0, [first]);
+  assert.ok(Math.hypot(second.x - first.x, second.z - first.z) >= 0.11);
+});
+
+test('Bunny serves on the customer side of the counter, level with you', () => {
+  const s = cups.servedSpot(1.2);
+  assert.equal(s.y, layout.BAR.height);
+  assert.ok(s.x > layout.BAR.x0 && s.x < layout.BAR.x1);
+  assert.ok(Math.abs(s.z - 1.2) < 1e-9);
+  assert.equal(cups.servedSpot(40).z, layout.BAR.z1 - 0.3);
+  assert.ok(cups.SERVE_FROM_X < s.x);
+});
+
+test('cups: reach, the limit of three, and checks on shared cups', () => {
+  const list = [{ id: 'a', k: 'water', x: 0, y: 0, z: 0 }, { id: 'b', k: 'oaks', x: 3, y: 0, z: 0 }];
+  assert.equal(cups.cupNear(list, 0.5, 0.5).id, 'a');
+  assert.equal(cups.cupNear(list, 1.5, 1.5), null);
+  let mine = [];
+  for (let i = 0; i < 5; i++) mine = cups.withCup(mine, { id: `c${i}`, k: 'coffee', x: i, y: 0, z: 0 });
+  assert.deepEqual(mine.map((c) => c.id), ['c2', 'c3', 'c4']);
+  assert.deepEqual(cups.cleanCups([{ id: 'x', k: 'lemonade', x: 1.234, y: 0.4, z: 2, s: true }, { id: 'y', k: 'soda', x: 0, y: 0, z: 0 }, { id: 'z', k: 'coffee', x: 99, y: 0, z: 0 }]),
+    [{ id: 'x', k: 'lemonade', x: 1.234, y: 0.4, z: 2, s: true }]);
+  assert.deepEqual(cups.cleanCups('nope'), []);
+  assert.deepEqual(cups.wireCup({ id: 'q', k: 'oaks', x: 1.23456, y: 1.08, z: -2.0001 }), { id: 'q', k: 'oaks', x: 1.23, y: 1.08, z: -2 });
+});
+
+test('the staff pick the most natural voices: a British host, a warm American Bunny', () => {
+  assert.ok(voice.rankVoice('Microsoft Ryan Online (Natural) - English (United Kingdom)', 'en-GB', 'host') > voice.rankVoice('Daniel', 'en-GB', 'host'));
+  assert.ok(voice.rankVoice('Daniel (Enhanced)', 'en-GB', 'host') > voice.rankVoice('Daniel', 'en-GB', 'host'));
+  assert.ok(voice.rankVoice('Daniel', 'en-GB', 'host') > voice.rankVoice('Samantha', 'en-US', 'host'));
+  assert.ok(voice.rankVoice('Samantha', 'en-US', 'bunny') > voice.rankVoice('Fred', 'en-US', 'bunny'));
+  assert.ok(voice.rankVoice('Ava (Premium)', 'en-US', 'bunny') > voice.rankVoice('Samantha', 'en-US', 'bunny'));
+  assert.equal(voice.rankVoice('Thomas', 'fr-FR', 'host'), 0);
+  assert.equal(voice.spoken('@ana_maria.r'), 'ana maria r');
+});

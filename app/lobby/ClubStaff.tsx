@@ -25,10 +25,15 @@ export const HOST_RADIUS = 0.35;
 
 // --- cues: waves and lines, asked for from anywhere ------------------------------------
 
-const cues: Record<StaffMember, { waveUntil: number; line: string; lineUntil: number; seq: number }> = {
-  host: { waveUntil: 0, line: '', lineUntil: 0, seq: 0 },
-  bunny: { waveUntil: 0, line: '', lineUntil: 0, seq: 0 },
+const cues: Record<StaffMember, { waveUntil: number; serveUntil: number; line: string; lineUntil: number; seq: number }> = {
+  host: { waveUntil: 0, serveUntil: 0, line: '', lineUntil: 0, seq: 0 },
+  bunny: { waveUntil: 0, serveUntil: 0, line: '', lineUntil: 0, seq: 0 },
 };
+
+/** Holds up a drink for `ms` milliseconds (Bunny serving). */
+export function staffServe(who: StaffMember, ms = 1400) {
+  cues[who].serveUntil = performance.now() + ms;
+}
 
 /** A wave hello, for `ms` milliseconds. */
 export function staffWave(who: StaffMember, ms = 3500) {
@@ -48,7 +53,7 @@ export function staffSay(who: StaffMember, text: string, ms = 6000) {
 /** Bunny: warm Latina skin, dark hair, a wine bartender jacket over black. */
 const BUNNY_COLOURS: Record<string, string> = {
   Ch07_Body: '#d29a72',
-  Ch07_Hair: '#1c120d',
+  Ch07_Hair: '#070605',
   Ch07_Suit: '#7a1d2c',
   Ch07_Shirt: '#16121a',
   Ch07_Pants: '#16121a',
@@ -160,10 +165,137 @@ function curvier(model: THREE.Object3D) {
   }
 }
 
+// --- Bunny's long hair ---------------------------------------------------------------------
+
+/** Dark hair strands with soft, uneven ends, drawn once. */
+let hairTex: THREE.CanvasTexture | null = null;
+function hairTexture(): THREE.CanvasTexture {
+  if (hairTex) return hairTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 256, 512);
+    // strands: long thin streaks of slightly different darkness, with ragged ends
+    let seed = 7;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 520; i++) {
+      const x = rand() * 256;
+      const end = 380 + rand() * 132;
+      const v = 150 + Math.floor(rand() * 105);
+      ctx.strokeStyle = `rgb(${v},${v},${v})`;
+      ctx.lineWidth = 0.8 + rand() * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.bezierCurveTo(x + (rand() - 0.5) * 10, end * 0.4, x + (rand() - 0.5) * 16, end * 0.8, x + (rand() - 0.5) * 18, end);
+      ctx.stroke();
+    }
+  }
+  hairTex = new THREE.CanvasTexture(c);
+  hairTex.colorSpace = THREE.NoColorSpace;
+  return hairTex;
+}
+
+/**
+ * A curtain of long hair from the crown down past the shoulder blades,
+ * wrapped around the back and sides of the head. Built in the figure's own
+ * space around its current hair, then hung on the head bone so it moves with
+ * the head. `top`, `back` and `half` come from the figure's own short hair.
+ */
+function longHairMesh(cx: number, top: number, cz: number, half: number, length: number): THREE.Mesh {
+  const cols = 28;
+  const rows = 22;
+  const span = Math.PI * 1.25; // around the back and both sides
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  for (let r = 0; r <= rows; r++) {
+    const v = r / rows;
+    const y = top - v * length;
+    // close to the scalp at the top, fuller over the shoulders, then falling straight
+    const scalp = half * (1.02 + 0.12 * Math.sin(Math.min(v * 3, 1) * Math.PI * 0.5));
+    const radius = v < 0.3 ? scalp : scalp * (1 + 0.38 * Math.min(1, (v - 0.3) / 0.25));
+    for (let col = 0; col <= cols; col++) {
+      const u = col / cols;
+      const a = Math.PI + (u - 0.5) * span; // a = PI is straight behind the head
+      // the front edges sit just behind the face and narrow toward the ends
+      const flat = 1 - 0.25 * v * Math.abs(Math.cos(a));
+      positions.push(cx + Math.sin(a) * radius, y, cz + Math.cos(a) * radius * 0.92 * flat);
+      uvs.push(u * 2, 1 - v);
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const a = r * (cols + 1) + col;
+      const b = a + cols + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  const tex = hairTexture();
+  tex.wrapS = THREE.RepeatWrapping;
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#0b0908', roughness: 0.8, metalness: 0, envMapIntensity: 0.15,
+    alphaMap: tex, alphaTest: 0.35, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'BunnyLongHair';
+  return mesh;
+}
+
+/** Adds long hair to a figure, hung on its head bone. */
+function addLongHair(model: THREE.Object3D) {
+  const hair = model.getObjectByName('Ch07_Hair') as THREE.SkinnedMesh | undefined;
+  const head = model.getObjectByName('Head') ?? model.getObjectByName('mixamorigHead');
+  if (!hair?.isSkinnedMesh || !head) return;
+  model.updateMatrixWorld(true);
+  // the short hair's shape, in the figure's own space
+  const v = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const pos = hair.geometry.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    hair.getVertexPosition(i, v);
+    v.applyMatrix4(hair.matrixWorld);
+    model.worldToLocal(v);
+    box.expandByPoint(v);
+  }
+  const height = box.max.y - box.min.y;
+  if (!(height > 0)) return;
+  const half = (box.max.x - box.min.x) / 2;
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2 - half * 0.08;
+  // about 55 cm of hair: a head is roughly 1.3 times its hair cap's height
+  const length = height * 2.6;
+  const mesh = longHairMesh(cx, box.max.y - height * 0.05, cz, half, length);
+  // hang it on the head, keeping its place: head space = head^-1 * model space
+  const toHead = new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(model.matrixWorld);
+  toHead.decompose(mesh.position, mesh.quaternion, mesh.scale);
+  head.add(mesh);
+}
+
+/** Matte hair: glossy black hair picks up the pink bar lights and reads as red. */
+function matteHair(model: THREE.Object3D) {
+  const hair = model.getObjectByName('Ch07_Hair') as THREE.Mesh | undefined;
+  const mat = hair?.material as THREE.MeshStandardMaterial | undefined;
+  if (!mat?.isMeshStandardMaterial) return;
+  mat.roughness = 0.85;
+  mat.metalness = 0;
+  mat.envMapIntensity = 0.15;
+}
+
 const BUNNY_EXTRAS: FigureExtras = {
   dress(model) {
-    for (const [part, hex] of Object.entries(BUNNY_COLOURS)) paintPart(model, part, hex);
+    // skin keeps its darkest detail (the hair painted on the scalp, brows, lashes)
+    for (const [part, hex] of Object.entries(BUNNY_COLOURS)) paintPart(model, part, hex, part === 'Ch07_Body' ? 0.02 : 0.3);
+    matteHair(model);
     curvier(model);
+    addLongHair(model);
   },
 };
 
@@ -177,6 +309,7 @@ const HOST_EXTRAS: FigureExtras = {
 
 /** Sets the wave gesture on a figure (a module function, so components never write to refs they were given). */
 function setGesture(fig: FigureState, g: number) { fig.g = g; }
+function setHolding(fig: FigureState, d: boolean) { fig.d = d; }
 
 function StaffMemberFigure({ who, id, name, label, spot, extras }: {
   who: StaffMember; id: string; name: string; label: string; spot: Spot; extras: FigureExtras;
@@ -189,6 +322,7 @@ function StaffMemberFigure({ who, id, name, label, spot, extras }: {
     const c = cues[who];
     const now = performance.now();
     setGesture(fig.current, now < c.waveUntil ? 1 : 0);
+    setHolding(fig.current, now < c.serveUntil);
     const on = now < c.lineUntil;
     if (on !== shown.current.on || (on && c.seq !== shown.current.seq)) {
       shown.current = { seq: c.seq, on };

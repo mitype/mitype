@@ -15,14 +15,63 @@ let silent = false;
 let pending: { text: string; who: Speaker; until: number } | null = null;
 let stopListening: (() => void) | null = null;
 
-const MALE = /daniel|alex|fred|aaron|arthur|david|guy|james|male|rishi|thomas|google uk english male/i;
-const FEMALE = /samantha|karen|victoria|moira|tessa|serena|female|zira|jenny|aria|google us english|monica|paulina/i;
+/**
+ * The most natural voice this device has for each of the staff, best first.
+ * Phones and computers name their voices differently; these patterns cover
+ * Apple (Daniel, Arthur, Samantha, Ava and their Enhanced or Premium
+ * versions), Microsoft Edge's Natural voices, Chrome's Google voices and
+ * Android. The host is British; Bunny is a warm American English voice.
+ */
+const HOST_VOICES: RegExp[] = [
+  /(Ryan|Thomas|Alfie|Elliot|Ethan|Noah|Oliver).*(Natural|Neural).*(United Kingdom|en-GB)/i,
+  /(Daniel|Arthur|Jamie|Oliver).*(Premium|Enhanced)/i,
+  /Google UK English Male/i,
+  /^(Daniel|Arthur|Jamie|Oliver|Malcolm)\b/i,
+  /en-gb-x-.*(rjs|gbd|gbb)/i, // Android British male voices
+];
+const HOST_FALLBACK = /^en-GB/i;
+
+const BUNNY_VOICES: RegExp[] = [
+  /(Jenny|Aria|Michelle|Emma|Ava|Ana|Paloma|Elena).*(Natural|Neural).*(United States|en-US)/i,
+  /(Ava|Zoe|Samantha|Allison|Susan|Nicky|Evan).*(Premium|Enhanced)/i,
+  /Google US English/i,
+  /^(Samantha|Ava|Allison|Nicky|Susan|Zoe)\b/i,
+  /en-us-x-.*(sfg|tpc|iob)/i, // Android American female voices
+];
+const BUNNY_FALLBACK = /^en-US/i;
+
+/** Natural and high quality voices first, then the usual ones. */
+const QUALITY = /(Natural|Neural|Premium|Enhanced)/i;
+
+export function rankVoice(name: string, lang: string, who: Speaker): number {
+  const list = who === 'host' ? HOST_VOICES : BUNNY_VOICES;
+  const label = `${name} ${lang}`;
+  const i = list.findIndex((re) => re.test(label));
+  if (i >= 0) return 100 - i * 10;
+  const fallback = who === 'host' ? HOST_FALLBACK : BUNNY_FALLBACK;
+  if (fallback.test(lang)) return QUALITY.test(name) ? 30 : 20;
+  if (/^en/i.test(lang)) return QUALITY.test(name) ? 10 : 5;
+  return 0;
+}
+
+let cachedVoices: Record<Speaker, SpeechSynthesisVoice | null> | null = null;
 
 function voiceFor(who: Speaker): SpeechSynthesisVoice | null {
-  const voices = window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+  const voices = window.speechSynthesis.getVoices();
   if (voices.length === 0) return null;
-  const want = who === 'host' ? MALE : FEMALE;
-  return voices.find((v) => want.test(v.name) && /en.US/i.test(v.lang)) ?? voices.find((v) => want.test(v.name)) ?? voices[0];
+  if (!cachedVoices) {
+    const pick = (w: Speaker) => {
+      let best: SpeechSynthesisVoice | null = null;
+      let score = 0;
+      for (const v of voices) {
+        const s = rankVoice(v.name, v.lang, w);
+        if (s > score) { best = v; score = s; }
+      }
+      return best;
+    };
+    cachedVoices = { host: pick('host'), bunny: pick('bunny') };
+  }
+  return cachedVoices[who];
 }
 
 function speakNow(text: string, who: Speaker) {
@@ -30,9 +79,10 @@ function speakNow(text: string, who: Speaker) {
   const u = new SpeechSynthesisUtterance(text);
   const v = voiceFor(who);
   if (v) u.voice = v;
-  u.lang = v?.lang ?? 'en-US';
-  u.rate = who === 'host' ? 0.95 : 1.02;
-  u.pitch = who === 'host' ? 0.85 : 1.15;
+  u.lang = v?.lang ?? (who === 'host' ? 'en-GB' : 'en-US');
+  // Natural voices sound best untouched: no pitch shifting, close to normal speed.
+  u.rate = who === 'host' ? 0.96 : 1;
+  u.pitch = 1;
   u.volume = 1;
   synth.cancel();
   synth.speak(u);
@@ -41,8 +91,9 @@ function speakNow(text: string, who: Speaker) {
 /** Starts listening for the first tap, so lines can be spoken. Call once when the club opens. */
 export function startClubVoice(): () => void {
   if (!supported()) return () => {};
-  // loads the voice list in browsers that fill it in later
+  // loads the voice list in browsers that fill it in later (and picks again when it changes)
   window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => { cachedVoices = null; };
   stopListening = onUserGesture(() => {
     if (unlocked) return;
     unlocked = true;

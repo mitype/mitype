@@ -19,7 +19,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
 import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
-import { makeDrink } from './houseDrink';
+import { makeDrink, makeMug } from './houseDrink';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
 /** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
@@ -193,23 +193,6 @@ function tidyMaterials(scene: THREE.Object3D) {
   });
 }
 
-function makeMug(): THREE.Group {
-  const g = new THREE.Group();
-  const cup = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.042, 0.036, 0.1, 18),
-    new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.3 }),
-  );
-  const coffee = new THREE.Mesh(
-    new THREE.CircleGeometry(0.038, 18),
-    new THREE.MeshStandardMaterial({ color: '#3a2214', roughness: 0.2 }),
-  );
-  coffee.rotation.x = -Math.PI / 2;
-  coffee.position.y = 0.045;
-  g.add(cup, coffee);
-  g.visible = false;
-  return g;
-}
-
 // --- recolouring clothes and hair -------------------------------------------
 // A part keeps its texture's detail (folds, seams, prints) as light and dark
 // around the chosen colour: each pixel's brightness is compared with the
@@ -268,10 +251,10 @@ function partBrightness(mesh: THREE.Mesh, tex: THREE.Texture): number {
 const tintCache = new Map<string, THREE.Material>();
 
 /** A copy of a part's material that paints it in `hex`, keeping the texture's detail. */
-function tintedMaterial(mesh: THREE.Mesh, hex: string): THREE.Material | null {
+function tintedMaterial(mesh: THREE.Mesh, hex: string, floor = 0.3): THREE.Material | null {
   const base = mesh.material as THREE.MeshStandardMaterial;
   if (Array.isArray(base) || !base?.isMeshStandardMaterial) return null;
-  const key = `${base.uuid}|${mesh.geometry.uuid}|${hex}`;
+  const key = `${base.uuid}|${mesh.geometry.uuid}|${hex}|${floor}`;
   const hit = tintCache.get(key);
   if (hit) return hit;
   const mean = base.map ? partBrightness(mesh, base.map) : 0.5;
@@ -280,12 +263,15 @@ function tintedMaterial(mesh: THREE.Mesh, hex: string): THREE.Material | null {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTint = { value: tint };
     shader.uniforms.uMean = { value: mean };
-    shader.fragmentShader = 'uniform vec3 uTint;\nuniform float uMean;\n' + shader.fragmentShader.replace(
+    shader.uniforms.uFloor = { value: floor };
+    // how much of the texture's light and dark to keep: all of it when dark detail must stay dark
+    shader.uniforms.uKeep = { value: floor < 0.1 ? 1 : 0.75 };
+    shader.fragmentShader = 'uniform vec3 uTint;\nuniform float uMean;\nuniform float uFloor;\nuniform float uKeep;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   float lum = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float shade = clamp( mix( 1.0, lum / uMean, 0.75 ), 0.3, 1.7 );
+  float shade = clamp( mix( 1.0, lum / uMean, uKeep ), uFloor, 1.7 );
   diffuseColor *= vec4( uTint * shade, sampledDiffuseColor.a );
 #else
   diffuseColor.rgb *= uTint;
@@ -297,11 +283,15 @@ function tintedMaterial(mesh: THREE.Mesh, hex: string): THREE.Material | null {
   return mat;
 }
 
-/** Paints one named part of a model (for the club's staff: skin, shirt, and so on). */
-export function paintPart(model: THREE.Object3D, meshName: string, hex: string) {
+/**
+ * Paints one named part of a model (for the club's staff: skin, shirt, and so
+ * on). `floor` is how dark the darkest detail may get, as a share of the
+ * colour: low keeps dark detail dark (painted hair on a scalp, eyebrows).
+ */
+export function paintPart(model: THREE.Object3D, meshName: string, hex: string, floor = 0.3) {
   const mesh = model.getObjectByName(meshName) as THREE.Mesh | undefined;
   if (!mesh?.isMesh) return;
-  const mat = tintedMaterial(mesh, hex);
+  const mat = tintedMaterial(mesh, hex, floor);
   if (mat) mesh.material = mat;
 }
 

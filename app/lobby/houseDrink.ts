@@ -3,7 +3,7 @@
 //             amber with a big ice cube and an oak leaf garnish
 //   lemonade  a tall glass of bright lemonade with a lemon slice
 //   water     a tall glass of sparkling water with bubbles and a lime wedge
-// (Coffee is the mug, made in Character.tsx.)
+//   coffee    the white mug (makeMug)
 
 import * as THREE from 'three';
 
@@ -82,5 +82,39 @@ export function makeDrink(kind: DrinkKind): THREE.Group {
   else if (kind === 'lemonade') lemonade(g);
   else sparklingWater(g);
   g.visible = false;
+  return g;
+}
+
+/** The coffee mug (about 10 cm tall), hidden until someone holds it. */
+export function makeMug(): THREE.Group {
+  const g = new THREE.Group();
+  const cup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.036, 0.1, 18),
+    new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.3 }),
+  );
+  const coffee = new THREE.Mesh(
+    new THREE.CircleGeometry(0.038, 18),
+    new THREE.MeshStandardMaterial({ color: '#3a2214', roughness: 0.2 }),
+  );
+  coffee.rotation.x = -Math.PI / 2;
+  coffee.position.y = 0.045;
+  const handle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.024, 0.007, 8, 16),
+    new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.3 }),
+  );
+  handle.position.x = 0.05;
+  handle.rotation.z = Math.PI / 2;
+  g.add(cup, coffee, handle);
+  g.visible = false;
+  return g;
+}
+
+/** How far below its centre each drink's base is, to stand it on a table. */
+export const CUP_BASE: Record<DrinkKind | 'coffee', number> = { coffee: 0.05, oaks: 0.045, lemonade: 0.068, water: 0.068 };
+
+/** A drink standing on its own (on a table, the counter or the floor). */
+export function makeCup(kind: DrinkKind | 'coffee'): THREE.Group {
+  const g = kind === 'coffee' ? makeMug() : makeDrink(kind);
+  g.visible = true;
   return g;
 }

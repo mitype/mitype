@@ -43,6 +43,8 @@ export interface PlayerActions {
   gestureUntil: number;
   /** Walk to this spot (from a "take me there" button). */
   walkTo: { x: number; z: number } | null;
+  /** Pick up (true) or put down (false) a drink, wherever you are (cups on tables, Bunny's counter). */
+  drinkSet: boolean | null;
 }
 
 /** What the buttons should offer right now. */
@@ -341,6 +343,10 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       acts.drinkRequest = false;
       if (drink.current) drink.current = false;
       else if (atBar) drink.current = true;
+    }
+    if (acts.drinkSet !== null) {
+      drink.current = acts.drinkSet;
+      acts.drinkSet = null;
     }
     const gesture = now < acts.gestureUntil ? acts.gesture : 0;
     // Dance on the spot; walking off or sitting down stops it.
