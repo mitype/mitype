@@ -370,9 +370,9 @@ export function SiteNav({
           ))}
           {renderGroup('community', 'Community', ['/meetups', '/projects', '/lobby'], (
             <>
-              {/* The Lobby: admins only until LOBBY_LIVE is turned on. */}
+              {/* Seven Oaks (the 3D social club): admins only until LOBBY_LIVE is turned on. */}
               {(LOBBY_LIVE || isAdmin) && (
-                <NavLink href="/lobby" label="The Lobby" accent="var(--brand-personal)" />
+                <NavLink href="/lobby" label="Seven Oaks" accent="#d8b26a" />
               )}
               <NavLink href="/meetups"  label="Local Meetups" accent="var(--brand-market)" />
               <NavLink href="/projects" label="Project Rooms" accent="var(--brand-personal)" />

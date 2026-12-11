@@ -470,9 +470,9 @@ export default function Dashboard() {
             ...((BOOK_CLUB_LIVE || isAdmin)
               ? [{ label: 'The Book Club', desc: 'Browse books by Mitype authors and share your own.', href: '/book-club', tone: 'personal' as ActionTone }]
               : []),
-            // The Lobby: admins only until LOBBY_LIVE is turned on.
+            // Seven Oaks (the 3D social club): admins only until LOBBY_LIVE is turned on.
             ...((LOBBY_LIVE || isAdmin)
-              ? [{ label: 'The Lobby', desc: 'A 3D hangout. Walk around, play games and talk live.', href: '/lobby', tone: 'personal' as ActionTone }]
+              ? [{ label: 'Seven Oaks', desc: 'Our 3D social club. Walk in, play games and talk live.', href: '/lobby', tone: 'personal' as ActionTone }]
               : []),
             { label: 'The Wave Feed',     desc: 'Scrolling video feed. Watch, like, and post your own.', href: '/wave',         tone: 'wave',    pulse: waveHasNew },
             { label: 'The Current',       desc: 'Text drops, replies, and rich entity embeds.',          href: '/currents',     tone: 'current', pulse: currentHasNew },

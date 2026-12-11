@@ -368,7 +368,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           shadows={false}
           gl={{ antialias: true, powerPreference: 'high-performance' }}
           camera={{ fov: 60, near: 0.05, far: 120, position: [spawn[0], 1.6, spawn[1]] }}
-          fallback={<div className="lb-center">This device could not start the 3D lobby.</div>}
+          fallback={<div className="lb-center">This device could not start Seven Oaks.</div>}
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
@@ -425,15 +425,15 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         {link === 'connecting' && <span className="lb-chip">Connecting</span>}
         {link === 'error' && (
           <span className="lb-chip">
-            The lobby could not connect.
+            Seven Oaks could not connect.
             <button type="button" className="lb-retry" onClick={retry}>Try again</button>
           </span>
         )}
       </div>
 
       {showPeople && link === 'live' && (
-        <div className="lb-people" role="dialog" aria-label="People in the lobby">
-          <div className="lb-people-title">In the lobby</div>
+        <div className="lb-people" role="dialog" aria-label="People in Seven Oaks">
+          <div className="lb-people-title">In the club</div>
           <ul>
             <li>{tagText(username)} <span className="lb-you">you</span></li>
             {peers.map((id) => (
@@ -512,7 +512,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       </div>
 
       {!roomReady && (
-        <div className="lb-loading" aria-live="polite">
+        <div className="lb-loading lb-loading-logo" aria-live="polite">
+          <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={200} height={200} />
           <span className="lb-chip">Setting up the room {Math.round(progress)}%</span>
         </div>
       )}
@@ -541,7 +542,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
 
       {showTips && roomReady && !studio && (
         <div className="lb-tips" role="dialog" aria-label="How it works">
-          <div className="lb-tips-title">Welcome to The Lobby</div>
+          <div className="lb-tips-title">Welcome to Seven Oaks</div>
           <ul>
             {(touch ? TOUCH_TIPS : DESKTOP_TIPS).map((t) => <li key={t}>{t}</li>)}
           </ul>

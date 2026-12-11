@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { seededRandom } from './lobbyMath';
 import { canvas, toTexture } from './atriumTextures';
+import { SEAL_GOLD, SEAL_GREEN, drawNeonSeal } from './sevenOaksLogo';
 
 /** Large polished stone tiles, dark with a faint cloudy grain. */
 export function floorTilesTexture(width: number, depth: number): THREE.CanvasTexture {
@@ -135,29 +136,29 @@ export function welcomeScreenTexture(): THREE.CanvasTexture {
   const H = 576;
   const [c, ctx] = canvas(W, H);
   if (ctx) {
-    const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, '#0d3fb8');
-    bg.addColorStop(0.55, '#1aa6e6');
-    bg.addColorStop(1, '#4fe0ff');
-    ctx.fillStyle = bg;
+    // The Seven Oaks Social Club welcome: the neon seal on black, the name in gold.
+    ctx.fillStyle = '#0b0809';
     ctx.fillRect(0, 0, W, H);
+    drawNeonSeal(ctx, 34, 92, 392);
     const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-    ctx.fillStyle = '#ffffff';
     ctx.textBaseline = 'top';
-    ctx.font = `800 104px ${font}`;
-    ctx.fillText('The Lobby', 64, 70);
-    ctx.font = `500 40px ${font}`;
-    ctx.globalAlpha = 0.95;
+    ctx.fillStyle = SEAL_GOLD;
+    ctx.font = `800 74px ${font}`;
+    ctx.fillText('Seven Oaks', 470, 96);
+    ctx.font = `700 24px ${font}`;
+    ctx.fillStyle = SEAL_GREEN;
+    ctx.fillText('S O C I A L   C L U B', 474, 182);
+    ctx.fillStyle = 'rgba(216,178,106,0.45)';
+    ctx.fillRect(472, 228, 300, 3);
+    ctx.fillStyle = '#f3efe6';
+    ctx.font = `500 32px ${font}`;
     const lines = [
       'Grab a drink at the bar',
       'Dance on the stage',
       'Pull up a seat anywhere',
       'Say hi to someone new',
     ];
-    lines.forEach((line, i) => ctx.fillText(line, 68, 230 + i * 70));
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(64, 196, 300, 4);
+    lines.forEach((line, i) => ctx.fillText(line, 474, 262 + i * 56));
   }
   const t = toTexture(c, 1, 1);
   t.wrapS = THREE.ClampToEdgeWrapping;

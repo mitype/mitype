@@ -20,7 +20,12 @@ import { cleanLook, type Look } from './avatarLook';
 
 const LobbyScene = dynamic(() => import('./LobbyScene'), {
   ssr: false,
-  loading: () => <div className="lb-center">Setting up the room</div>,
+  loading: () => (
+    <div className="lb-center lb-center-logo">
+      <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={220} height={220} />
+      <span>Setting up the room</span>
+    </div>
+  ),
 });
 
 interface Me { id: string; username: string; blocked: ReadonlySet<string>; look: Look | null }
@@ -79,10 +84,11 @@ export default function LobbyPage() {
   return (
     <div className="lb-root" data-no-swipe-back="true">
       <header className="lb-header">
-        <button type="button" className="lb-close" onClick={() => router.push('/dashboard')} aria-label="Leave the lobby">
+        <button type="button" className="lb-close" onClick={() => router.push('/dashboard')} aria-label="Leave Seven Oaks">
           <span aria-hidden="true">×</span>
         </button>
-        <h1 className="lb-title">The Lobby</h1>
+        <img className="lb-mark" src="/seven-oaks/mark.svg" alt="" width={30} height={30} />
+        <h1 className="lb-title">Seven Oaks</h1>
         {!LOBBY_LIVE && <span className="lb-badge">Owner preview</span>}
       </header>
 

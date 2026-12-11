@@ -27,6 +27,7 @@ import { disposeAll, leafTexture, reliefFrom, signTexture } from './atriumTextur
 import { backBarTexture, barFrontTextures, djScreenTexture, floorTilesTexture, marbleTexture, neighbourRoomTexture, slatTexture, weaveTexture, welcomeScreenTexture } from './clubTextures';
 import { Character } from './Character';
 import { RobotDj, type DeckTargets } from './RobotDj';
+import { drawNeonSeal } from './sevenOaksLogo';
 import { DART_PANEL } from './games/stations';
 import { GameColliders } from './games/Games';
 import type { FigureState } from './Avatar';
@@ -1292,6 +1293,44 @@ function FloorLamps({ quality }: { quality: Quality }) {
 }
 
 // ---------------------------------------------------------------------------
+// The club's sign: the Seven Oaks Social Club neon seal, one each side of the
+// LED wall, so it is the first thing you see as you walk in.
+
+const SEAL_SIZE = 2.3;
+const SEAL_SPOTS: Array<[number, number]> = [[-10.25, 3.3], [10.25, 3.3]];
+
+function NeonSeals({ quality }: { quality: Quality }) {
+  const tex = useMemo(() => {
+    const [c, ctx] = canvasFor(1024);
+    if (ctx) drawNeonSeal(ctx, 62, 62, 900);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }, []);
+  // Added light, a little over full brightness, so the glow blooms like real neon.
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    toneMapped: false, color: new THREE.Color(1.35, 1.35, 1.35),
+  }), [tex]);
+  useEffect(() => () => { tex.dispose(); mat.dispose(); }, [tex, mat]);
+  return (
+    <group>
+      {SEAL_SPOTS.map(([x, y]) => (
+        <group key={x}>
+          <mesh position={[x, y, Z0 + 0.05]} material={mat} renderOrder={4}>
+            <planeGeometry args={[SEAL_SIZE, SEAL_SIZE]} />
+          </mesh>
+          {quality === 'high' && (
+            <pointLight position={[x, y, Z0 + 0.9]} intensity={4} distance={6} decay={2} color="#ffb860" />
+          )}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // The DJ and the bartender, so the room never feels empty
 
 /** The decks, in the robot DJ's own space (it faces +z, feet on the stage). */
@@ -1334,6 +1373,7 @@ export function Club({ quality, crowd }: { quality: Quality; crowd: Crowd }) {
       <SideWalls />
       <EndWalls />
       <ScreenWall quality={quality} crowd={crowd} />
+      <NeonSeals quality={quality} />
       <Stage />
       <StageBeams />
       <DjBooth />

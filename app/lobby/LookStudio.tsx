@@ -74,7 +74,7 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel }: Props) 
     <div className="lk-studio" role="dialog" aria-label="Your look">
       <div className="lk-head">
         <div className="lk-title">{first ? 'Create your look' : 'Your look'}</div>
-        <div className="lk-hint">This is you in The Lobby. Drag to turn around.</div>
+        <div className="lk-hint">This is you in Seven Oaks. Drag to turn around.</div>
       </div>
 
       <div className="lk-pick">
