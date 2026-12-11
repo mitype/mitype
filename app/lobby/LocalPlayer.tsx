@@ -19,7 +19,7 @@ import { personAt, type OnScreen } from './socialMath';
 import type { SelfState } from './Club';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
-import { makeHouseDrink } from './houseDrink';
+import { makeDrink } from './houseDrink';
 import type { FigureState } from './Avatar';
 import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
@@ -180,14 +180,16 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
   const gameMode = useRef(false);
   const lastBody = useRef<GameView['body']>(null);
   const lookTarget = useRef(new THREE.Vector3());
-  // The house drink, when earned (Seven Oaks perks), in place of the mug.
+  // A drink from Bunny's bar, in place of the mug.
+  const drinkKind = look.drink;
   const houseGlass = useMemo(() => {
-    const g = makeHouseDrink();
+    if (!drinkKind) return null;
+    const g = makeDrink(drinkKind);
     g.visible = true;
     g.scale.setScalar(1.05);
     g.traverse((o) => { o.renderOrder = 20; });
     return g;
-  }, []);
+  }, [drinkKind]);
   const motion = useRef({ x: 0, z: 0, has: false, speed: 0, phase: 0 });
   // your own body, and the camera that steps out to show your moves
   const selfBody = useRef<THREE.Group>(null);
@@ -594,7 +596,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       </mesh>
       {/* your own drink, drawn in front of the camera */}
       <group ref={mug} visible={false}>
-        {look.drink === 'oaks' ? <primitive object={houseGlass} /> : (
+        {houseGlass ? <primitive object={houseGlass} /> : (
           <>
           <mesh renderOrder={20}>
             <cylinderGeometry args={[0.045, 0.04, 0.1, 20]} />

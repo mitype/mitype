@@ -1,0 +1,230 @@
+'use client';
+// The Seven Oaks staff:
+//   DJ Neo     the robot DJ on the stage
+//   Bunny      the bartender, who greets you at the bar and takes your order
+//   the host   in a black tuxedo just inside the door, who welcomes everyone
+//
+// Their lines show as speech bubbles over their heads (and are spoken out
+// loud, see clubVoice.ts). Bunny and the host are regular club characters,
+// dressed and recoloured here.
+
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { Character, paintPart, type FigureExtras } from './Character';
+import { RobotDj, type DeckTargets } from './RobotDj';
+import { GlowTag, SpeechBubble } from './Social';
+import { TAG_HEIGHT, type FigureState } from './Avatar';
+import { BARTENDER_SPOT, DJ_SPOT, STAGE, type Spot } from './clubLayout';
+
+export type StaffMember = 'host' | 'bunny';
+
+/** Just inside the door, to the right as you walk in, turned toward the doorway. */
+export const HOST_SPOT: Spot = { x: 2.3, z: 18.7, r: Math.atan2(-2.3, 0.9) };
+export const HOST_RADIUS = 0.35;
+
+// --- cues: waves and lines, asked for from anywhere ------------------------------------
+
+const cues: Record<StaffMember, { waveUntil: number; line: string; lineUntil: number; seq: number }> = {
+  host: { waveUntil: 0, line: '', lineUntil: 0, seq: 0 },
+  bunny: { waveUntil: 0, line: '', lineUntil: 0, seq: 0 },
+};
+
+/** A wave hello, for `ms` milliseconds. */
+export function staffWave(who: StaffMember, ms = 3500) {
+  cues[who].waveUntil = performance.now() + ms;
+}
+
+/** A speech bubble over their head, for `ms` milliseconds. */
+export function staffSay(who: StaffMember, text: string, ms = 6000) {
+  const c = cues[who];
+  c.line = text;
+  c.lineUntil = performance.now() + ms;
+  c.seq++;
+}
+
+// --- dressing the staff ------------------------------------------------------------------
+
+/** Bunny: warm Latina skin, dark hair, a wine bartender jacket over black. */
+const BUNNY_COLOURS: Record<string, string> = {
+  Ch07_Body: '#d29a72',
+  Ch07_Hair: '#1c120d',
+  Ch07_Suit: '#7a1d2c',
+  Ch07_Shirt: '#16121a',
+  Ch07_Pants: '#16121a',
+  Ch07_Heels: '#1a1416',
+};
+
+/** The host: black tuxedo, white shirt. */
+const HOST_COLOURS: Record<string, string> = {
+  Ch23_Suit: '#121216',
+  Ch23_Pants: '#121216',
+  Ch23_Belt: '#0c0c0e',
+  Ch23_Shoes: '#0a0a0c',
+  Ch23_Shirt: '#f4f2ee',
+  Ch23_Hair: '#1a1410',
+};
+
+const smooth = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+/** 1 at the centre, easing to 0 at centre plus or minus width. */
+const bump = (x: number, centre: number, width: number) => {
+  const d = Math.abs(x - centre) / width;
+  return d >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * d);
+};
+
+/**
+ * A curvier figure: fuller hips and seat, a slightly narrower waist, a fuller
+ * bust. Every part (body and clothes) is moved by the same rule, in the rest
+ * pose, so the clothes still fit. Works on the figure's own copy of the meshes.
+ */
+function curvier(model: THREE.Object3D) {
+  model.updateMatrixWorld(true);
+  const meshes: THREE.SkinnedMesh[] = [];
+  model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
+  const body = meshes.find((m) => /Body$/.test(m.name));
+  if (!body) return;
+  const v = new THREE.Vector3();
+
+  // The figure's height and centre line, from the body in its rest pose.
+  const box = new THREE.Box3();
+  const bodyPos = body.geometry.getAttribute('position');
+  for (let i = 0; i < bodyPos.count; i++) box.expandByPoint(body.getVertexPosition(i, v));
+  const minY = box.min.y;
+  const H = box.max.y - box.min.y;
+  if (!(H > 0)) return;
+  let cz = 0;
+  let n = 0;
+  for (let i = 0; i < bodyPos.count; i += 3) {
+    body.getVertexPosition(i, v);
+    const t = (v.y - minY) / H;
+    if (t > 0.48 && t < 0.56) { cz += v.z; n++; }
+  }
+  cz = n ? cz / n : (box.min.z + box.max.z) / 2;
+  const cx = (box.min.x + box.max.x) / 2;
+
+  const target = new THREE.Vector3();
+  const sum = new THREE.Matrix4();
+  const m = new THREE.Matrix4();
+  const linear = new THREE.Matrix3();
+  const delta = new THREE.Vector3();
+
+  for (const mesh of meshes) {
+    const geo = mesh.geometry.clone();
+    const src = geo.getAttribute('position');
+    // Plain floats, so moved points are not squeezed back into the stored range.
+    const pos = new THREE.Float32BufferAttribute(src.count * 3, 3);
+    for (let i = 0; i < src.count; i++) pos.setXYZ(i, src.getX(i), src.getY(i), src.getZ(i));
+    geo.setAttribute('position', pos);
+    mesh.geometry = geo;
+    const skin = geo.getAttribute('skinIndex');
+    const weight = geo.getAttribute('skinWeight');
+    const bones = mesh.skeleton.bones;
+    const inverses = mesh.skeleton.boneInverses;
+
+    for (let i = 0; i < pos.count; i++) {
+      mesh.getVertexPosition(i, v);
+      const t = (v.y - minY) / H;
+      const dx = v.x - cx;
+      const dz = v.z - cz;
+      if (Math.abs(dx) > 0.24 * H) continue;
+      const hips = bump(t, 0.5, 0.1) * (1 - smooth(0.16 * H, 0.24 * H, Math.abs(dx)));
+      const waist = bump(t, 0.63, 0.035);
+      const bust = bump(t, 0.735, 0.045) * (1 - smooth(0.07 * H, 0.12 * H, Math.abs(dx)));
+      if (hips < 0.001 && waist < 0.001 && bust < 0.001) continue;
+      const sx = 1 + 0.12 * hips - 0.05 * waist;
+      const sz = dz < 0 ? 1 + 0.16 * hips - 0.04 * waist : 1 + 0.04 * hips - 0.04 * waist + 0.14 * bust;
+      target.set(cx + dx * sx, v.y, cz + dz * sz);
+      delta.subVectors(target, v);
+      if (delta.lengthSq() === 0) continue;
+
+      // Move the stored point so that, once skinned, it lands on the target:
+      // stored change = bindInverse * (weighted bone matrices)^-1 * bind * change.
+      sum.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+      for (let k = 0; k < 4; k++) {
+        const w = weight.getComponent(i, k);
+        if (w === 0) continue;
+        const b = skin.getComponent(i, k);
+        m.multiplyMatrices(bones[b].matrixWorld, inverses[b]);
+        for (let e = 0; e < 16; e++) sum.elements[e] += m.elements[e] * w;
+      }
+      m.copy(mesh.bindMatrixInverse).multiply(sum.invert()).multiply(mesh.bindMatrix);
+      linear.setFromMatrix4(m);
+      delta.applyMatrix3(linear);
+      pos.setXYZ(i, pos.getX(i) + delta.x, pos.getY(i) + delta.y, pos.getZ(i) + delta.z);
+    }
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+  }
+}
+
+const BUNNY_EXTRAS: FigureExtras = {
+  dress(model) {
+    for (const [part, hex] of Object.entries(BUNNY_COLOURS)) paintPart(model, part, hex);
+    curvier(model);
+  },
+};
+
+const HOST_EXTRAS: FigureExtras = {
+  dress(model) {
+    for (const [part, hex] of Object.entries(HOST_COLOURS)) paintPart(model, part, hex);
+  },
+};
+
+// --- the staff in the room ---------------------------------------------------------------
+
+/** Sets the wave gesture on a figure (a module function, so components never write to refs they were given). */
+function setGesture(fig: FigureState, g: number) { fig.g = g; }
+
+function StaffMemberFigure({ who, id, name, label, spot, extras }: {
+  who: StaffMember; id: string; name: string; label: string; spot: Spot; extras: FigureExtras;
+}) {
+  const fig = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
+  const [line, setLine] = useState('');
+  const shown = useRef({ seq: -1, on: false });
+  // Waves and speech bubbles, read every frame from the cues.
+  useFrame(() => {
+    const c = cues[who];
+    const now = performance.now();
+    setGesture(fig.current, now < c.waveUntil ? 1 : 0);
+    const on = now < c.lineUntil;
+    if (on !== shown.current.on || (on && c.seq !== shown.current.seq)) {
+      shown.current = { seq: c.seq, on };
+      setLine(on ? c.line : '');
+    }
+  });
+  return (
+    <group position={[spot.x, 0, spot.z]} rotation={[0, spot.r, 0]}>
+      <Character id={id} name={name} stateRef={fig} extras={extras} />
+      <group position={[0, TAG_HEIGHT, 0]}>
+        <GlowTag text={label} speaking={false} style="green" />
+        {line && <SpeechBubble text={line} />}
+      </group>
+    </group>
+  );
+}
+
+export function Staff({ decks, pulse }: { decks: DeckTargets; pulse: (t: number) => number }) {
+  const dj = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
+  return (
+    <>
+      <group position={[DJ_SPOT.x, STAGE.height, DJ_SPOT.z]} rotation={[0, DJ_SPOT.r, 0]}>
+        <RobotDj decks={decks} pulse={pulse} stateRef={dj} />
+        <group position={[0, 2.45, 0]}>
+          <GlowTag text="DJ Neo" speaking={false} style="green" />
+        </group>
+      </group>
+      <StaffMemberFigure who="bunny" id="staff-bar" name="louise" label="Bunny" spot={BARTENDER_SPOT} extras={BUNNY_EXTRAS} />
+      <StaffMemberFigure who="host" id="staff-host" name="josh" label="Your host" spot={HOST_SPOT} extras={HOST_EXTRAS} />
+    </>
+  );
+}
+
+/** Keeps the staff quiet and still after the club closes (no stale waves on the next visit). */
+export function useResetStaff() {
+  useEffect(() => () => {
+    for (const c of Object.values(cues)) { c.waveUntil = 0; c.lineUntil = 0; }
+  }, []);
+}

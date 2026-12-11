@@ -341,15 +341,63 @@ function LeadersSection({ board, onGo }: { board: Board; onGo: MenuProps['onGo']
   );
 }
 
-// --- the bartender's hello on a first visit ------------------------------------------------------
+// --- Bunny's drink menu ----------------------------------------------------------------------------
+
+export type DrinkChoice = 'coffee' | 'lemonade' | 'water' | 'oaks';
+
+export const DRINK_MENU: ReadonlyArray<{ id: DrinkChoice; name: string; what: string }> = [
+  { id: 'coffee', name: 'Coffee', what: 'Hot, fresh and strong.' },
+  { id: 'lemonade', name: 'Lemonade', what: 'Fresh squeezed, nice and cold.' },
+  { id: 'water', name: 'Sparkling water', what: 'Bubbles with a wedge of lime.' },
+  { id: 'oaks', name: 'Seven Oaks Old Fashioned', what: 'The house drink, glowing gold.' },
+];
+
+export function DrinkMenu({ current, holding, houseUnlocked, houseNeed, onPick, onClose }: {
+  current: DrinkChoice;
+  holding: boolean;
+  houseUnlocked: boolean;
+  houseNeed: string;
+  onPick: (d: DrinkChoice) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="so-drinks" role="dialog" aria-label="Order a drink">
+      <div className="so-drinks-head">
+        <span>Bunny&apos;s bar</span>
+        <button type="button" className="so-card-x" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <div className="so-drinks-q">What will we be having to drink today?</div>
+      <div className="so-drinks-list">
+        {DRINK_MENU.map((d) => {
+          const locked = d.id === 'oaks' && !houseUnlocked;
+          const mine = holding && current === d.id;
+          return (
+            <button
+              key={d.id}
+              type="button"
+              className={`so-drink${mine ? ' so-drink-mine' : ''}${locked ? ' so-drink-locked' : ''}${d.id === 'oaks' ? ' so-drink-house' : ''}`}
+              disabled={locked || mine}
+              onClick={() => onPick(d.id)}
+            >
+              <b>{d.name}</b>
+              <small>{locked ? `Earn it: ${houseNeed}` : mine ? 'In your hand' : d.what}</small>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// --- the host's hello on a first visit ------------------------------------------------------
 
 export function Greeting({ username, onTour, onClose }: { username: string; onTour: () => void; onClose: () => void }) {
   return (
     <div className="so-greet" role="dialog" aria-label="Welcome">
       <img src="/seven-oaks/seal-neon.svg" alt="" width={84} height={84} />
       <div>
-        <div className="so-greet-who">Louise, behind the bar</div>
-        <p>Welcome to Seven Oaks, @{username}! Follow the gold lights to find the bar, the stage and the games. Grab a drink and say hi to someone new.</p>
+        <div className="so-greet-who">Your host, at the door</div>
+        <p>Welcome to Seven Oaks, @{username}! Follow the gold lights to find the bar, the stage and the games. Bunny at the bar will fix you a drink, and DJ Neo is on the decks.</p>
         <div className="so-row">
           <button type="button" className="so-btn so-btn-main" onClick={onTour}>Show me around</button>
           <button type="button" className="so-btn" onClick={onClose}>I&apos;ll explore</button>

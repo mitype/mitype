@@ -29,7 +29,7 @@ export interface EventPart {
 export const EVENT_PARTS: readonly EventPart[] = [
   { key: 'trivia', title: 'Trivia night', where: 'On the stage', from: 0, to: 30 },
   { key: 'bowling', title: 'Bowling tournament', where: 'The lanes in the game room', from: 30, to: EVENT_LENGTH },
-  { key: 'dj', title: 'DJ night', where: 'The dance floor', from: 30, to: EVENT_LENGTH },
+  { key: 'dj', title: 'DJ night with DJ Neo', where: 'The dance floor', from: 30, to: EVENT_LENGTH },
 ];
 
 export const EVENT_NAME = 'Friday Night at Seven Oaks';

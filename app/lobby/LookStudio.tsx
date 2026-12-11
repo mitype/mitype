@@ -155,26 +155,8 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
             })}
           </div>
         </div>
-        <div className="lk-row">
-          <span className="lk-label">Drink</span>
-          <div className="lk-swatches" role="radiogroup" aria-label="Your drink">
-            <button type="button" className="lk-tagchip" role="radio" aria-checked={!look.drink} onClick={() => { const next: Look = { ...look }; delete next.drink; onChange(next); }}>
-              Coffee
-            </button>
-            <button
-              type="button"
-              className={`lk-tagchip lk-gold${perks.has('drink') ? '' : ' lk-locked'}`}
-              role="radio"
-              aria-checked={look.drink === 'oaks'}
-              aria-disabled={!perks.has('drink')}
-              title={perks.has('drink') ? 'The Seven Oaks Old Fashioned' : `Earn it: ${needFor('drink')}`}
-              onClick={() => { if (perks.has('drink')) onChange({ ...look, drink: 'oaks' }); }}
-            >
-              {perks.has('drink') ? 'Seven Oaks Old Fashioned' : 'Old Fashioned (locked)'}
-            </button>
-          </div>
-        </div>
         {!perks.has('neon') && <div className="lk-fixed">Neon colours unlock when you {needFor('neon').toLowerCase()}.</div>}
+        <div className="lk-fixed">Order drinks from Bunny at the bar.</div>
       </div>
 
       {error && <div className="lk-error" role="alert">{error}</div>}

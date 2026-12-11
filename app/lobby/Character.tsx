@@ -19,7 +19,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
 import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
-import { makeHouseDrink } from './houseDrink';
+import { makeDrink } from './houseDrink';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
 /** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
@@ -297,6 +297,14 @@ function tintedMaterial(mesh: THREE.Mesh, hex: string): THREE.Material | null {
   return mat;
 }
 
+/** Paints one named part of a model (for the club's staff: skin, shirt, and so on). */
+export function paintPart(model: THREE.Object3D, meshName: string, hex: string) {
+  const mesh = model.getObjectByName(meshName) as THREE.Mesh | undefined;
+  if (!mesh?.isMesh) return;
+  const mat = tintedMaterial(mesh, hex);
+  if (mat) mesh.material = mat;
+}
+
 /** Paints a character's clothes and hair in the look's colours. */
 function applyLook(model: THREE.Object3D, look: Look) {
   const parts = CHARACTER_PARTS[look.c];
@@ -382,7 +390,7 @@ class Rig {
     const hipsBone = this.model.getObjectByName('Hips');
     const unit = hipsBone?.parent ? hipsBone.parent.getWorldScale(this.tmp).y : 1;
     this.sitHipsY = hips ? hips.values[1] * unit : 0.53;
-    this.mug = look?.drink === 'oaks' ? makeHouseDrink() : makeMug();
+    this.mug = look?.drink ? makeDrink(look.drink) : makeMug();
     // The drinking clip lifts the left hand.
     const hand = this.model.getObjectByName('LeftHand');
     if (hand) {

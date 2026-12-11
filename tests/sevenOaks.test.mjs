@@ -176,7 +176,7 @@ test('finished games count for perks and the bowling board', () => {
 test('looks carry earned name tags, neon colours and the house drink', () => {
   const l = look.cleanLook({ c: 'megan', top: '#FF2E8F', tag: 'gold', drink: 'oaks' });
   assert.deepEqual(l, { c: 'megan', top: '#ff2e8f', tag: 'gold', drink: 'oaks' });
-  assert.deepEqual(look.cleanLook({ c: 'megan', tag: 'rainbow', drink: 'water' }), { c: 'megan' });
+  assert.deepEqual(look.cleanLook({ c: 'megan', tag: 'rainbow', drink: 'soda' }), { c: 'megan' });
   assert.notEqual(look.lookKey({ c: 'megan' }), look.lookKey({ c: 'megan', tag: 'green' }));
   assert.ok(look.swatchesFor('top', true).length > look.swatchesFor('top', false).length);
 });

@@ -20,19 +20,18 @@ import { StaticCollider } from 'bvhecctrl';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { ROOM, STALE_MS, seededRandom } from './lobbyMath';
 import {
-  BAR, BARTENDER_SPOT, BAR_STOOLS, BENCHES, BENCH_SIZE, DJ_BOOTH, DJ_GEAR, DJ_SPOT, LOUNGES, PILLARS, PIT_POUFS,
+  BAR, BAR_STOOLS, BENCHES, BENCH_SIZE, DJ_BOOTH, DJ_GEAR, DJ_SPOT, LOUNGES, PILLARS, PIT_POUFS,
   PIT_TABLE, PLANTERS, POUF_SIZE, SCREEN, SOFA_SIZE, STAGE, STEP_DEPTH, floorHeightAt, type Box,
 } from './clubLayout';
 import { disposeAll, leafTexture, reliefFrom, signTexture } from './atriumTextures';
 import { backBarTexture, barFrontTextures, djScreenTexture, floorTilesTexture, marbleTexture, neighbourRoomTexture, slatTexture, weaveTexture, welcomeScreenTexture } from './clubTextures';
-import { Character } from './Character';
-import { RobotDj, type DeckTargets } from './RobotDj';
+import type { DeckTargets } from './RobotDj';
 import { drawNeonSeal } from './sevenOaksLogo';
 import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
 import { BoothSigns, TopicTables } from './ClubExtras';
+import { HOST_SPOT, HOST_RADIUS, Staff } from './ClubStaff';
 import { DART_PANEL } from './games/stations';
 import { GameColliders } from './games/Games';
-import type { FigureState } from './Avatar';
 import type { RemoteSample } from './useLobbyChannel';
 import { music } from './lobbyAudio';
 
@@ -133,6 +132,10 @@ export function ClubColliders() {
             <cylinderGeometry args={[0.24, 0.24, 0.8, 12]} />
           </mesh>
         ))}
+        {/* the host by the door */}
+        <mesh position={[HOST_SPOT.x, 0.9, HOST_SPOT.z]}>
+          <cylinderGeometry args={[HOST_RADIUS, HOST_RADIUS, 1.8, 12]} />
+        </mesh>
         {/* Seven Oaks conversation tables (high tops) */}
         {TOPIC_TABLES.filter((t) => t.high).map((t) => (
           <mesh key={t.id} position={[t.x, HIGH_TABLE.h / 2, t.z]}>
@@ -1311,9 +1314,8 @@ const SEAL_BRIGHT = 1.35;
  * One-off moments the club plays on request: the neon signs flickering on
  * (a member's first visit) and the bartender waving hello.
  */
-export const clubCues = { neonFrom: -1, waveUntil: 0 };
+export const clubCues = { neonFrom: -1 };
 export function flickerNeonOn() { clubCues.neonFrom = performance.now(); }
-export function bartenderWave(ms = 3500) { clubCues.waveUntil = performance.now() + ms; }
 
 /** Brightness while the neon flickers on (0 off, 1 full), t in seconds since the start. */
 function flickerAt(t: number): number {
@@ -1369,7 +1371,7 @@ function NeonSeals({ quality }: { quality: Quality }) {
 }
 
 // ---------------------------------------------------------------------------
-// The DJ and the bartender, so the room never feels empty
+// The staff (DJ Neo, Bunny and the host) live in ClubStaff.tsx
 
 /** The decks, in the robot DJ's own space (it faces +z, feet on the stage). */
 const DJ_DECKS: DeckTargets = (() => {
@@ -1382,23 +1384,6 @@ const DJ_DECKS: DeckTargets = (() => {
     mixer: new THREE.Vector3(x, DJ_BOOTH.h + DJ_GEAR.mixer.h, z),
   };
 })();
-
-function Staff() {
-  const dj = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
-  const bartender = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
-  // waves hello when asked (see bartenderWave)
-  useFrame(() => { bartender.current.g = performance.now() < clubCues.waveUntil ? 1 : 0; });
-  return (
-    <>
-      <group position={[DJ_SPOT.x, STAGE.height, DJ_SPOT.z]} rotation={[0, DJ_SPOT.r, 0]}>
-        <RobotDj decks={DJ_DECKS} pulse={pulseAt} stateRef={dj} />
-      </group>
-      <group position={[BARTENDER_SPOT.x, 0, BARTENDER_SPOT.z]} rotation={[0, BARTENDER_SPOT.r, 0]}>
-        <Character id="staff-bar" name="louise" stateRef={bartender} />
-      </group>
-    </>
-  );
-}
 
 // ---------------------------------------------------------------------------
 
@@ -1422,7 +1407,7 @@ export function Club({ quality, crowd }: { quality: Quality; crowd: Crowd }) {
       <Bar />
       <Seating />
       <FloorLamps quality={quality} />
-      <Staff />
+      <Staff decks={DJ_DECKS} pulse={pulseAt} />
       <Sparkles count={quality === 'high' ? 70 : 30} scale={[13, 4, 5]} position={[0, 2.6, -6]} size={2.2} speed={0.25} opacity={0.5} color="#bfe8ff" />
     </group>
   );

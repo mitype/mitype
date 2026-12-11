@@ -31,9 +31,13 @@ import type { BowlAim } from './games/Bowling3D';
 import { BakedShadows } from './BakedShadows';
 import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
 import { useRouter } from 'next/navigation';
-import { bartenderWave, flickerNeonOn } from './Club';
+import { flickerNeonOn } from './Club';
+import { staffSay, staffWave } from './ClubStaff';
+import { say, setStaffSilent, spoken, startClubVoice } from './clubVoice';
+import { isAtBar } from './clubLayout';
+import { PERKS } from './clubPerks';
 import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
-import { ClubMenu, Greeting, PersonCard, Toasts, type Toast } from './ClubSocial';
+import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, type DrinkChoice, type Toast } from './ClubSocial';
 import { TriviaPanel, useTrivia } from './TriviaGame';
 import {
   EMPTY_BOARD, accountOf, blockMember, ensureConversation, loadBoard, recordGame, recordVisit, reportMember, type Board,
@@ -79,6 +83,16 @@ function welcomedBefore(): boolean {
 /** Seconds between waves (or game invites) to the same person. */
 const NUDGE_GAP_MS = 10000;
 let toastSeq = 0;
+
+/** Asks your character to pick up a drink (read by LocalPlayer on the next frame). */
+function requestDrink(acts: PlayerActions) {
+  acts.drinkRequest = true;
+}
+
+/** At the counter: Bunny says hello, and you can order (the same spot where a drink can be picked up). */
+const nearBar = isAtBar;
+/** Bunny says hello again only after this long. */
+const BUNNY_AGAIN_MS = 45000;
 
 /** Asks your character to walk somewhere (read by LocalPlayer on the next frame). */
 function requestWalk(acts: PlayerActions, place: Place) {
@@ -229,6 +243,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   }, []);
   const onArrive = useCallback((_id: string, name: string) => {
     addToast({ text: `${tagText(name)} entered the club` }, 5000);
+    staffWave('host', 3000);
+    staffSay('host', `Welcome, ${tagText(name)}!`, 5000);
   }, [addToast]);
 
   // People blocked from inside the club, on top of the account's block list.
@@ -383,7 +399,10 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const activeTable = session ? tables[session.stationId] : undefined;
 
   const sitOrStand = () => { actionsRef.current.sitRequest = true; };
-  const toggleDrink = () => { actionsRef.current.drinkRequest = true; };
+  const toggleDrink = () => {
+    if (status.drink) actionsRef.current.drinkRequest = true;
+    else setDrinkMenu(true);
+  };
   // Gestures close the menu so the view is clear; dancing keeps it open for "New move".
   const gesture = (g: number) => { startGesture(actionsRef.current, g); setShowMoves(false); };
   const dance = () => { actionsRef.current.danceRequest = true; };
@@ -469,7 +488,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     setShowMoves(false);
     setShowPeople(false);
     if (document.pointerLockElement) document.exitPointerLock();
-  }, []);
+  }, [setCardFor, setShowMoves, setShowPeople]);
   const lastNudge = useRef(new Map<string, number>());
   const nudge = (to: string, t: 'wave' | 'play'): boolean => {
     const now = Date.now();
@@ -549,6 +568,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const setQuietMode = (on: boolean) => {
     setQuiet(on);
     voice.setQuiet(on);
+    setStaffSilent(on);
     if (on) setBubbles({});
   };
 
@@ -559,8 +579,54 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   useEffect(() => {
     if (!greeting) return;
     flickerNeonOn();
-    bartenderWave(4500);
   }, [greeting]);
+
+  // --- the staff ---
+  useEffect(() => startClubVoice(), []);
+  // The host welcomes you by name every time you come in.
+  const welcomed = useRef(false);
+  const inside = roomReady && !studio;
+  useEffect(() => {
+    if (!inside || welcomed.current) return;
+    welcomed.current = true;
+    staffWave('host', 4500);
+    staffSay('host', `Welcome to Seven Oaks, ${tagText(username)}!`, 8000);
+    say(`Welcome to Seven Oaks, ${spoken(username)}!`, 'host');
+  }, [inside, username]);
+
+  // Bunny greets you when you walk up to the bar, and asks what you are having.
+  const [drinkMenu, setDrinkMenu] = useState(false);
+  const atBarRef = useRef(false);
+  const bunnyLast = useRef(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (studioRef.current) return;
+      const me = selfRef.current;
+      const near = nearBar(me.x, me.z);
+      if (near === atBarRef.current) return;
+      atBarRef.current = near;
+      if (!near) { setDrinkMenu(false); return; }
+      const now = Date.now();
+      if (now - bunnyLast.current < BUNNY_AGAIN_MS) return;
+      bunnyLast.current = now;
+      const who = namesRef.current[userId] ?? username;
+      staffWave('bunny', 3500);
+      staffSay('bunny', `Hola ${tagText(who)}! What will we be having to drink today?`, 9000);
+      say(`Hola ${spoken(who)}! What will we be having to drink today?`, 'bunny');
+      setDrinkMenu(true);
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [userId, username]);
+  const orderDrink = (d: DrinkChoice) => {
+    const next: Look = { ...look };
+    if (d === 'coffee') delete next.drink; else next.drink = d;
+    setLook(next);
+    if (!status.drink) requestDrink(actionsRef.current);
+    setDrinkMenu(false);
+    const name = DRINK_MENU.find((x) => x.id === d)?.name ?? 'Your drink';
+    staffSay('bunny', `${name}, coming right up! Enjoy.`, 5000);
+    say(`${name}, coming right up! Enjoy.`, 'bunny');
+  };
   const endWelcome = (tour: boolean) => {
     setWelcome(false);
     try { window.localStorage.setItem(WELCOMED_KEY, '1'); } catch { /* ignore */ }
@@ -796,6 +862,17 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           onStartTrivia={startTrivia}
           onGo={(where) => { goTo(where); setShowMenu(false); }}
           onClose={() => setShowMenu(false)}
+        />
+      )}
+
+      {drinkMenu && !studio && !session && (
+        <DrinkMenu
+          current={look.drink ?? 'coffee'}
+          holding={status.drink}
+          houseUnlocked={perks.has('drink')}
+          houseNeed={PERKS.find((p) => p.id === 'drink')?.need ?? ''}
+          onPick={orderDrink}
+          onClose={() => setDrinkMenu(false)}
         />
       )}
 

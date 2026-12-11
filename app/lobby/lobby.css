@@ -972,3 +972,29 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   position: sticky; bottom: -12px; z-index: 1; margin: 10px -14px -12px; padding: 10px 14px 12px;
   background: rgba(14, 10, 24, 0.96); border-top: 1px solid rgba(127, 227, 255, 0.15);
 }
+
+/* Bunny's drink menu */
+.so-drinks {
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
+  z-index: 31; width: min(92vw, 400px); padding: 14px 16px 16px; border-radius: 20px;
+  color: #f4f0e6; background: rgba(14, 10, 14, 0.92); border: 1px solid rgba(216, 178, 106, 0.45);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  animation: lb-pop 0.18s ease-out;
+}
+.so-drinks-head { display: flex; align-items: center; justify-content: space-between; color: #9fe6c0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.so-drinks-q { margin-top: 4px; font-size: 16px; font-weight: 800; }
+.so-drinks-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.so-drink {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 64px; padding: 10px 12px;
+  border-radius: 14px; border: 1px solid rgba(216, 178, 106, 0.4); background: rgba(255, 255, 255, 0.06);
+  color: #f4f0e6; text-align: left; cursor: pointer;
+}
+.so-drink b { font-size: 14px; }
+.so-drink small { color: #c9bfae; font-size: 12px; line-height: 1.3; }
+.so-drink:disabled { cursor: default; }
+.so-drink-house { border-color: rgba(255, 201, 77, 0.8); box-shadow: inset 0 0 18px rgba(255, 179, 71, 0.15); }
+.so-drink-house b { color: #ffd28a; }
+.so-drink-mine { background: rgba(58, 168, 108, 0.35); border-color: #3dff9b; }
+.so-drink-locked { opacity: 0.5; }
+.so-drink:focus-visible { outline: 2px solid #7fe3ff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .so-drinks { animation: none; } }

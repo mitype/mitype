@@ -21,8 +21,8 @@ export interface Look {
   hair?: string;
   /** An earned name tag colour (Seven Oaks perks). */
   tag?: 'gold' | 'green';
-  /** The earned house drink. */
-  drink?: 'oaks';
+  /** The drink in hand, ordered from Bunny at the bar (none: the coffee mug). */
+  drink?: 'oaks' | 'lemonade' | 'water';
 }
 
 /** Which mesh in each character file is which part (empty: that part cannot be recoloured). */
@@ -121,7 +121,7 @@ export function cleanLook(raw: unknown): Look | null {
     if (typeof v === 'string' && ALLOWED.has(v.toLowerCase()) && parts[slot]) look[slot] = v.toLowerCase();
   }
   if (r.tag === 'gold' || r.tag === 'green') look.tag = r.tag;
-  if (r.drink === 'oaks') look.drink = 'oaks';
+  if (r.drink === 'oaks' || r.drink === 'lemonade' || r.drink === 'water') look.drink = r.drink;
   return look;
 }
 
