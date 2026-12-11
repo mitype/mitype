@@ -14,7 +14,12 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, 
 const TAG_PX = 96;
 
 /** A neon name tag: glowing @username on a dark glass pill, with a glowing edge. */
-function glowTagTexture(text: string, speaking: boolean): { texture: THREE.CanvasTexture; aspect: number } {
+/** Earned name tag colours (Seven Oaks perks), and the weekly bowling champion's gold. */
+export type TagStyle = 'gold' | 'green' | 'champion' | undefined;
+const TAG_EDGE: Record<string, string> = { gold: '#ffc94d', green: '#3dff9b', champion: '#ffc94d' };
+
+function glowTagTexture(text: string, speaking: boolean, style?: TagStyle): { texture: THREE.CanvasTexture; aspect: number } {
+  if (style === 'champion') text = `\u2605 ${text}`;
   const probe = document.createElement('canvas').getContext('2d');
   const font = `700 ${Math.round(TAG_PX * 0.42)}px ${FONT}`;
   let textW = 200;
@@ -31,7 +36,7 @@ function glowTagTexture(text: string, speaking: boolean): { texture: THREE.Canva
   c.height = h;
   const ctx = c.getContext('2d');
   if (ctx) {
-    const edge = speaking ? '#ff2e8f' : '#38d6ff';
+    const edge = speaking ? '#ff2e8f' : (style && TAG_EDGE[style]) || '#38d6ff';
     const x0 = glow;
     const y0 = glow;
     const pw = w - glow * 2;
@@ -77,8 +82,8 @@ function glowTagTexture(text: string, speaking: boolean): { texture: THREE.Canva
 export const GLOW_TAG_HEIGHT = 0.22;
 const TAG_BRIGHT = new THREE.Color(1.25, 1.25, 1.25);
 
-export function GlowTag({ text, speaking }: { text: string; speaking: boolean }) {
-  const tag = useMemo(() => glowTagTexture(text, speaking), [text, speaking]);
+export function GlowTag({ text, speaking, style }: { text: string; speaking: boolean; style?: TagStyle }) {
+  const tag = useMemo(() => glowTagTexture(text, speaking, style), [text, speaking, style]);
   useEffect(() => () => tag.texture.dispose(), [tag]);
   return (
     <sprite scale={[GLOW_TAG_HEIGHT * tag.aspect, GLOW_TAG_HEIGHT, 1]} renderOrder={10}>

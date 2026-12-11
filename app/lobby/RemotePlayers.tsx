@@ -13,7 +13,7 @@ import type * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { TAG_HEIGHT, type FigureState } from './Avatar';
 import { Character } from './Character';
-import { GlowTag, SpeechBubble } from './Social';
+import { GlowTag, SpeechBubble, type TagStyle } from './Social';
 import type { RemoteSample } from './useLobbyChannel';
 import type { LobbyVoice } from './lobbyVoice';
 import { floorHeightAt } from './clubLayout';
@@ -28,13 +28,15 @@ interface Props {
   bubbles: Record<string, string>;
   /** Each person's chosen look, when they have shared one. */
   looks: Record<string, Look>;
+  /** Name tag colours: earned ones, and the weekly bowling champion. */
+  styles?: Record<string, TagStyle>;
 }
 
-export function RemotePlayers({ peers, names, samples, voice, bubbles, looks }: Props) {
+export function RemotePlayers({ peers, names, samples, voice, bubbles, looks, styles }: Props) {
   return (
     <>
       {peers.map((id) => (
-        <RemoteFigure key={id} id={id} label={tagText(names[id])} samples={samples} voice={voice} bubble={bubbles[id]} look={looks[id]} />
+        <RemoteFigure key={id} id={id} label={tagText(names[id])} samples={samples} voice={voice} bubble={bubbles[id]} look={looks[id]} tagStyle={styles?.[id]} />
       ))}
     </>
   );
@@ -47,8 +49,8 @@ function placeTag(tag: THREE.Group | null, y: number, scale: number) {
   tag.scale.setScalar(scale);
 }
 
-function RemoteFigure({ id, label, samples, voice, bubble, look }: {
-  id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string; look?: Look;
+function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
+  id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string; look?: Look; tagStyle?: TagStyle;
 }) {
   const group = useRef<THREE.Group>(null);
   const tag = useRef<THREE.Group>(null);
@@ -113,7 +115,7 @@ function RemoteFigure({ id, label, samples, voice, bubble, look }: {
     <group ref={group} visible={false} userData={{ noBake: true }}>
       <Character id={id} stateRef={state} look={look} />
       <group ref={tag} position={[0, TAG_HEIGHT, 0]}>
-        <GlowTag text={label} speaking={speaking} />
+        <GlowTag text={label} speaking={speaking} style={tagStyle} />
         {bubble && <SpeechBubble text={bubble} />}
       </group>
     </group>

@@ -27,7 +27,13 @@ function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, look: Look) {
+/** Someone walked in (after you arrived), with their username. */
+export type ArrivalListener = (id: string, username: string) => void;
+
+/** Arrivals are announced once you have been in the room this long (the people already here are not). */
+const ANNOUNCE_AFTER_MS = 3000;
+
+export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, look: Look, onArrive?: ArrivalListener) {
   const [instance, setInstance] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<LobbyStatus>('connecting');
@@ -44,6 +50,12 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
   const liveRef = useRef(false);
   const asked = useRef(new Set<string>());
   const gameListeners = useRef(new Set<GameListener>());
+  // Arrivals: announced only after the first few seconds, once their name is known.
+  const arriveRef = useRef(onArrive);
+  useEffect(() => { arriveRef.current = onArrive; }, [onArrive]);
+  const announceFrom = useRef(Infinity);
+  const waitingForName = useRef(new Set<string>());
+  const knownNames = useRef<Record<string, string>>({});
 
   useEffect(() => {
     const map = samples.current;
@@ -89,6 +101,16 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
       });
     });
 
+    ch.on('presence', { event: 'join' }, ({ key, currentPresences }) => {
+      if (closed || !key || key === userId || blocked.has(key)) return;
+      // Already here (they changed their look, or a second tab): not an arrival.
+      if (Array.isArray(currentPresences) && currentPresences.length > 0) return;
+      if (performance.now() < announceFrom.current) return;
+      const name = knownNames.current[key];
+      if (name) arriveRef.current?.(key, name);
+      else waitingForName.current.add(key);
+    });
+
     ch.on('broadcast', { event: 'pose' }, ({ payload }) => {
       if (closed) return;
       const p = payload as Record<string, unknown> | undefined;
@@ -113,6 +135,7 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
       if (closed) return;
       if (s === 'SUBSCRIBED') {
         liveRef.current = true;
+        announceFrom.current = performance.now() + ANNOUNCE_AFTER_MS;
         setStatus('live');
         void ch.track({ joined_at: stamp, look: lookRef.current });
       } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') {
@@ -157,6 +180,12 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
       .then(({ data }) => {
         if (cancelled || !data) return;
         const byId = new Map((data as Array<{ user_id: string; username: string | null }>).map((r) => [r.user_id, r.username]));
+        for (const id of missing) {
+          const u = byId.get(baseOf(id));
+          if (!u) continue;
+          knownNames.current[id] = u;
+          if (waitingForName.current.delete(id)) arriveRef.current?.(id, u);
+        }
         setNames((prev) => {
           const next = { ...prev };
           for (const id of missing) {

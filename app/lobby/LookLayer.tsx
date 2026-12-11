@@ -16,8 +16,12 @@ import { clamp } from './lobbyMath';
 export interface LookState {
   yaw: number;
   pitch: number;
-  /** A tap waiting to be turned into a walk target (screen coordinates). */
-  tap: { x: number; y: number } | null;
+  /**
+   * A tap waiting to be handled (screen coordinates): a tap on a person opens
+   * their card, anywhere else walks there. `aim` is a click while the mouse
+   * is captured: it only picks the person under the crosshair.
+   */
+  tap: { x: number; y: number; aim?: boolean } | null;
 }
 
 const PITCH_LIMIT = 1.38;
@@ -42,7 +46,15 @@ export function LookLayer({ lookRef, disabled = false }: { lookRef: MutableRefOb
     };
 
     const onDown = (e: PointerEvent) => {
-      if (document.pointerLockElement === node || active) return;
+      if (document.pointerLockElement === node) {
+        // Captured mouse: a click picks whoever is under the crosshair.
+        if (e.button === 0) {
+          const r = node.getBoundingClientRect();
+          lookRef.current.tap = { x: r.left + r.width / 2, y: r.top + r.height / 2, aim: true };
+        }
+        return;
+      }
+      if (active) return;
       active = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, moved: false };
       try { node.setPointerCapture(e.pointerId); } catch { /* not critical */ }
     };

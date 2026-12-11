@@ -30,6 +30,21 @@ import type { DartAim } from './games/Darts3D';
 import type { BowlAim } from './games/Bowling3D';
 import { BakedShadows } from './BakedShadows';
 import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
+import { useRouter } from 'next/navigation';
+import { bartenderWave, flickerNeonOn } from './Club';
+import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
+import { ClubMenu, Greeting, PersonCard, Toasts, type Toast } from './ClubSocial';
+import { TriviaPanel, useTrivia } from './TriviaGame';
+import {
+  EMPTY_BOARD, accountOf, blockMember, ensureConversation, loadBoard, recordGame, recordVisit, reportMember, type Board,
+} from './clubData';
+import { earned, newlyEarned, type ClubStats } from './clubPerks';
+import { eventStatus, startsInText } from './clubEvents';
+import { GUIDE_MS, boothAt, canHear } from './socialMath';
+import { resultFor } from './games/results';
+import { gameOver } from './games/gameStore';
+import { LANE_FOUL_Z, LANE_XS } from './games/stations';
+import type { TagStyle } from './Social';
 import type { RemoteSample } from './useLobbyChannel';
 
 const TOUCH_TIPS = [
@@ -37,6 +52,7 @@ const TOUCH_TIPS = [
   'Use the circle, or tap the floor, to walk.',
   'Tap a seat to go sit there.',
   'Open Moves to wave, cheer or dance.',
+  'Tap someone to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
 ];
 const DESKTOP_TIPS = [
@@ -44,8 +60,30 @@ const DESKTOP_TIPS = [
   'WASD or the arrow keys walk. Hold Shift to run.',
   'E sits on the nearest seat. F grabs a drink at the bar.',
   'Open Moves to wave, cheer or dance (G, C, V and H).',
+  'Aim at someone and click to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
 ];
+
+/** Where the "take me there" buttons walk you. */
+const PLACES = {
+  stage: { x: 0, z: -3.2 },
+  bar: { x: -8.0, z: 0.6 },
+  games: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: LANE_FOUL_Z + 1.5 },
+} as const;
+type Place = keyof typeof PLACES;
+
+const WELCOMED_KEY = 'seven-oaks-welcomed';
+function welcomedBefore(): boolean {
+  try { return window.localStorage.getItem(WELCOMED_KEY) === '1'; } catch { return true; }
+}
+/** Seconds between waves (or game invites) to the same person. */
+const NUDGE_GAP_MS = 10000;
+let toastSeq = 0;
+
+/** Asks your character to walk somewhere (read by LocalPlayer on the next frame). */
+function requestWalk(acts: PlayerActions, place: Place) {
+  acts.walkTo = { ...PLACES[place] };
+}
 
 /** How long each gesture plays (wave, clap, cheer), in ms. */
 const GESTURE_MS = [0, 2600, 3200, 3000, 2600];
@@ -64,10 +102,10 @@ function VoiceDriver({ voice, samples, selfRef }: {
     const tick = () => {
       const now = performance.now();
       const me = selfRef.current;
-      const people: Array<{ id: string; distance: number }> = [];
+      const people: Array<{ id: string; distance: number; hear: boolean }> = [];
       for (const [id, s] of samples.current) {
         if (now - s.at > STALE_MS) continue;
-        people.push({ id, distance: Math.hypot(s.pose.x - me.x, s.pose.z - me.z) });
+        people.push({ id, distance: Math.hypot(s.pose.x - me.x, s.pose.z - me.z), hear: canHear(s.pose.x, s.pose.z, me.x, me.z) });
       }
       voice.update(people);
     };
@@ -181,7 +219,22 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const closeStudio = () => { setDraft(null); setStudio(false); };
   const lookSaved = (l: Look) => { setLook(l); setDraft(null); setStudio(false); setFirstLook(false); };
 
-  const { status: link, peers, names, looks, samples, sendPose, sendGame, onGame, retry } = useLobbyChannel(userId, blocked, look);
+  // --- Seven Oaks: pop-ups ---
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const closeToast = useCallback((key: string) => setToasts((t) => t.filter((x) => x.key !== key)), []);
+  const addToast = useCallback((t: Omit<Toast, 'key'>, ms = 6500) => {
+    const key = `t${++toastSeq}`;
+    setToasts((list) => [...list.slice(-3), { ...t, key }]);
+    window.setTimeout(() => setToasts((list) => list.filter((x) => x.key !== key)), ms);
+  }, []);
+  const onArrive = useCallback((_id: string, name: string) => {
+    addToast({ text: `${tagText(name)} entered the club` }, 5000);
+  }, [addToast]);
+
+  // People blocked from inside the club, on top of the account's block list.
+  const [alsoBlocked, setAlsoBlocked] = useState<ReadonlySet<string>>(() => new Set());
+  const allBlocked = useMemo(() => (alsoBlocked.size ? new Set([...blocked, ...alsoBlocked]) : blocked), [blocked, alsoBlocked]);
+  const { status: link, peers, names, looks, samples, sendPose, sendGame, onGame, retry } = useLobbyChannel(userId, allBlocked, look, onArrive);
   const spawn = useMemo(() => spawnFor(userId), [userId]);
   // Arrive facing the stage and the big screen.
   const lookRef = useRef<LookState>({ yaw: yawToward(spawn[0], spawn[1], 0, -5), pitch: 0.04, tap: null });
@@ -217,6 +270,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // Turn the music down while your mic is on, so it is not sent to others.
   useEffect(() => { music.player?.setDuck(micState === 'on'); }, [micState]);
 
+  const [quiet, setQuiet] = useState(false);
+  const quietRef = useRef(quiet);
+  useEffect(() => { quietRef.current = quiet; }, [quiet]);
   const namesRef = useRef(names);
   useEffect(() => { namesRef.current = names; }, [names]);
   const [chatOpen, setChatOpen] = useState(false);
@@ -249,9 +305,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     const z = Number(msg.z);
     if (!text || !Number.isFinite(x) || !Number.isFinite(z)) return;
     const me = selfRef.current;
-    if (!withinChat(x, z, me.x, me.z)) return;
+    if (!withinChat(x, z, me.x, me.z) || !canHear(x, z, me.x, me.z)) return;
     addLine({ key: `${from}-${Date.now()}`, from, name: tagText(namesRef.current[from]), text, mine: false, at: Date.now() });
-    showBubble(from, text);
+    if (!quietRef.current) showBubble(from, text);
   }), [onGame, addLine, showBubble]);
   const sendChat = (raw: string): boolean => {
     const text = cleanChat(raw);
@@ -264,7 +320,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     startGesture(actionsRef.current, 4);
     return true;
   };
-  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0 });
+  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null });
+  const goTo = (place: Place) => requestWalk(actionsRef.current, place);
   const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
   const { progress } = useProgress();
   // The loading card covers only the first load of the room; people arriving
@@ -336,6 +393,183 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     try { window.localStorage.setItem(TIPS_KEY, '1'); } catch { /* ignore */ }
   };
 
+  // --- Seven Oaks: perks, leaderboard, trivia, cards, events ---
+  const router = useRouter();
+  const [showMenu, setShowMenu] = useState(false);
+  const lookRef2 = useRef(look);
+  useEffect(() => { lookRef2.current = look; }, [look]);
+  const [stats, setStats] = useState<ClubStats | null>(null);
+  const [board, setBoard] = useState<Board>(EMPTY_BOARD);
+  const statsRef = useRef<ClubStats | null>(null);
+  const perks = useMemo(() => (stats ? earned(stats) : new Set<never>()), [stats]);
+  const celebrate = useCallback((next: ClubStats | null) => {
+    if (!next) return;
+    const before = statsRef.current;
+    statsRef.current = next;
+    setStats(next);
+    if (!before) return;
+    for (const perk of newlyEarned(before, next)) {
+      addToast({ text: `You unlocked ${perk.title}!`, tone: 'gold', action: { label: 'Wear it', run: () => { setDraft(lookRef2.current); setStudio(true); } } }, 9000);
+    }
+  }, [addToast]);
+  useEffect(() => {
+    let cancelled = false;
+    void recordVisit().then((s) => { if (!cancelled) celebrate(s); });
+    void loadBoard().then((b) => { if (!cancelled) setBoard(b); });
+    return () => { cancelled = true; };
+  }, [celebrate]);
+
+  // Name tags: earned colours, and a gold star for last week's bowling champion.
+  const tagStyles = useMemo(() => {
+    const out: Record<string, TagStyle> = {};
+    for (const id of peers) {
+      if (board.champion && accountOf(id) === board.champion.userId) out[id] = 'champion';
+      else if (looks[id]?.tag) out[id] = looks[id].tag;
+    }
+    return out;
+  }, [peers, looks, board]);
+
+  // Finished games count toward perks; bowling scores go on the leaderboard.
+  const counted = useRef(new Set<string>());
+  useEffect(() => {
+    for (const t of Object.values(tables)) {
+      if (!t.players.includes(userId)) continue;
+      if (!gameOver(t)) { counted.current.delete(t.id); continue; }
+      if (counted.current.has(t.id)) continue;
+      counted.current.add(t.id);
+      const r = resultFor(t, userId);
+      if (!r) continue;
+      void recordGame(r.won, r.bowling).then((next) => {
+        if (r.won) addToast({ text: 'You won! Nice game.', tone: 'gold' });
+        celebrate(next);
+        if (r.bowling !== null) void loadBoard().then(setBoard);
+      });
+    }
+  }, [tables, userId, celebrate, addToast]);
+
+  // Trivia on the stage.
+  const onTriviaDone = useCallback((won: boolean, winner: string | null) => {
+    void recordGame(won, null).then(celebrate);
+    addToast(won ? { text: 'You won trivia!', tone: 'gold' } : { text: winner ? `${winner} won trivia. Next round soon!` : 'Trivia round over.' });
+  }, [celebrate, addToast]);
+  const trivia = useTrivia({ userId, sendGame, onGame, peers, nameOf, onFinished: onTriviaDone });
+  const [hiddenRound, setHiddenRound] = useState(0);
+  const triviaRound = trivia.round?.start ?? 0;
+  const startTrivia = () => {
+    trivia.start();
+    setShowMenu(false);
+    goTo('stage');
+  };
+
+  // Tap someone: their card.
+  const [cardFor, setCardFor] = useState<string | null>(null);
+  const onTapPerson = useCallback((id: string) => {
+    if (studioRef.current) return;
+    setCardFor(id);
+    setShowMoves(false);
+    setShowPeople(false);
+    if (document.pointerLockElement) document.exitPointerLock();
+  }, []);
+  const lastNudge = useRef(new Map<string, number>());
+  const nudge = (to: string, t: 'wave' | 'play'): boolean => {
+    const now = Date.now();
+    if (now - (lastNudge.current.get(`${t}:${to}`) ?? 0) < NUDGE_GAP_MS) return false;
+    lastNudge.current.set(`${t}:${to}`, now);
+    sendGame({ t, to });
+    return true;
+  };
+  const waveAt = (id: string) => {
+    startGesture(actionsRef.current, 1);
+    nudge(id, 'wave');
+    setCardFor(null);
+  };
+  const invitePlay = (id: string) => {
+    if (nudge(id, 'play')) addToast({ text: `Invite sent to ${tagText(names[id])}. Meet in the game room!`, action: { label: 'Go there', run: () => goTo('games') } });
+    setCardFor(null);
+  };
+  const messageMember = async (personId: string) => {
+    const ok = await ensureConversation(userId, personId);
+    if (ok) router.push(`/messages?user=${accountOf(personId)}`);
+    else addToast({ text: 'Messages could not open. Check your connection and try again.' });
+  };
+  const hide = (id: string) => {
+    setAlsoBlocked((prev) => new Set([...prev, id, accountOf(id)]));
+    setCardFor(null);
+  };
+  // Waves and game invites from others.
+  useEffect(() => onGame((msg, from) => {
+    if (msg.to !== userId || (msg.t !== 'wave' && msg.t !== 'play')) return;
+    const who = tagText(namesRef.current[from]);
+    if (msg.t === 'wave') {
+      addToast({ text: `${who} waved at you`, action: { label: 'Wave back', run: () => { startGesture(actionsRef.current, 1); sendGame({ t: 'wave', to: from }); } } });
+    } else {
+      addToast({ text: `${who} wants to play a game with you`, action: { label: 'Go to the games', run: () => requestWalk(actionsRef.current, 'games') } }, 9000);
+    }
+  }), [onGame, userId, addToast, sendGame]);
+
+  // Friday night: a heads up before it starts, and when each part begins.
+  const announced = useRef('');
+  useEffect(() => {
+    const check = () => {
+      const st = eventStatus(Date.now());
+      const day = new Date().toDateString();
+      let key = '';
+      let toast: Omit<Toast, 'key'> | null = null;
+      if (!st.live && st.startsIn <= 10) {
+        key = `${day}:soon`;
+        toast = { text: `Friday Night at Seven Oaks starts ${startsInText(st.startsIn)}. Trivia is first, on the stage.`, action: { label: 'Take me there', run: () => requestWalk(actionsRef.current, 'stage') } };
+      } else if (st.live && st.parts.some((x) => x.key === 'trivia')) {
+        key = `${day}:trivia`;
+        toast = { text: 'Friday trivia night is on! Answer on your screen.', tone: 'gold', action: { label: 'Go to the stage', run: () => requestWalk(actionsRef.current, 'stage') } };
+      } else if (st.live) {
+        key = `${day}:dj`;
+        toast = { text: 'DJ night and the bowling tournament are on!', tone: 'gold', action: { label: 'Go bowling', run: () => requestWalk(actionsRef.current, 'games') } };
+      }
+      if (toast && key !== announced.current) {
+        announced.current = key;
+        addToast(toast, 10000);
+      }
+    };
+    const first = window.setTimeout(check, 4000);
+    const timer = window.setInterval(check, 30000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, [addToast]);
+
+  // Private booths: a little note while you are inside one.
+  const [booth, setBooth] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const me = selfRef.current;
+      setBooth(boothAt(me.x, me.z));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Quiet mode.
+  const setQuietMode = (on: boolean) => {
+    setQuiet(on);
+    voice.setQuiet(on);
+    if (on) setBubbles({});
+  };
+
+  // First visit: the neon flickers on, the bartender waves, and gold lights show the way.
+  const [welcome, setWelcome] = useState(() => !welcomedBefore());
+  const [guideOn, setGuideOn] = useState(false);
+  const greeting = welcome && roomReady && !studio;
+  useEffect(() => {
+    if (!greeting) return;
+    flickerNeonOn();
+    bartenderWave(4500);
+  }, [greeting]);
+  const endWelcome = (tour: boolean) => {
+    setWelcome(false);
+    try { window.localStorage.setItem(WELCOMED_KEY, '1'); } catch { /* ignore */ }
+    setGuideOn(true);
+    window.setTimeout(() => setGuideOn(false), GUIDE_MS);
+    if (tour) goTo('bar');
+  };
+
+
   // Keyboard: E sits or stands, F grabs or puts down a drink, G waves, C claps,
   // V cheers, H dances, N switches dance moves.
   useEffect(() => {
@@ -379,9 +613,12 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <DevHook />
           <ClubColliders />
           <Effects quality={quality} />
-          <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} />
+          <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
           <GamesScene quality={quality} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
-          <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} />
+          <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} styles={tagStyles} />
+          <Leaderboard board={board} />
+          <TriviaBoard view={trivia.view} />
+          {(greeting || guideOn) && !trivia.view && <FirstVisitGuide from={spawn} selfRef={selfRef} />}
           <VoiceDriver voice={voice} samples={samples} selfRef={selfRef} />
           {bots && <TestBots />}
         </Canvas>
@@ -423,6 +660,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           </button>
         )}
         {link === 'connecting' && <span className="lb-chip">Connecting</span>}
+        {booth && !studio && <span className="lb-chip so-booth">Private booth: only this booth hears you</span>}
         {link === 'error' && (
           <span className="lb-chip">
             Seven Oaks could not connect.
@@ -438,7 +676,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             <li>{tagText(username)} <span className="lb-you">you</span></li>
             {peers.map((id) => (
               <li key={id} className="lb-person">
-                <span>{voice.speaking(id) && <i className="lb-talking" aria-label="talking" />}{tagText(names[id])}</span>
+                <button type="button" className="so-person-link" onClick={() => onTapPerson(id)}>
+                  {voice.speaking(id) && <i className="lb-talking" aria-label="talking" />}{tagText(names[id])}
+                </button>
                 <button
                   type="button"
                   className="lb-mute"
@@ -511,6 +751,56 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         </button>
       </div>
 
+      <Toasts items={toasts} onClose={closeToast} />
+
+      {trivia.phase && trivia.phase.kind !== 'over' && hiddenRound !== triviaRound && !studio && (
+        <TriviaPanel t={trivia} onHide={() => setHiddenRound(triviaRound)} />
+      )}
+      {trivia.phase && trivia.phase.kind !== 'over' && hiddenRound === triviaRound && !studio && (
+        <button type="button" className="lb-chip lb-chip-btn so-trivia-show" onClick={() => setHiddenRound(0)}>Show trivia</button>
+      )}
+
+      {cardFor && !studio && (
+        <PersonCard
+          key={cardFor}
+          personId={cardFor}
+          myId={userId}
+          label={tagText(names[cardFor])}
+          muted={voice.isMuted(cardFor)}
+          onMessage={(id) => void messageMember(id)}
+          onWave={() => waveAt(cardFor)}
+          onInvitePlay={() => invitePlay(cardFor)}
+          onMute={() => voice.setMuted(cardFor, !voice.isMuted(cardFor))}
+          onBlock={async () => {
+            const ok = await blockMember(userId, cardFor);
+            if (ok) { addToast({ text: `${tagText(names[cardFor])} is blocked.` }); hide(cardFor); }
+            return ok;
+          }}
+          onReport={async (reason) => {
+            const ok = await reportMember(userId, cardFor, reason);
+            if (ok) { addToast({ text: 'Thank you. Your report was sent and they are blocked for you.' }); hide(cardFor); }
+            return ok;
+          }}
+          onClose={() => setCardFor(null)}
+        />
+      )}
+
+      {showMenu && !studio && (
+        <ClubMenu
+          myId={userId}
+          stats={stats}
+          board={board}
+          quiet={quiet}
+          onQuiet={setQuietMode}
+          canStartTrivia={!trivia.round}
+          onStartTrivia={startTrivia}
+          onGo={(where) => { goTo(where); setShowMenu(false); }}
+          onClose={() => setShowMenu(false)}
+        />
+      )}
+
+      {greeting && <Greeting username={username} onTour={() => endWelcome(true)} onClose={() => endWelcome(false)} />}
+
       {!roomReady && (
         <div className="lb-loading lb-loading-logo" aria-live="polite">
           <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={200} height={200} />
@@ -519,6 +809,11 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       )}
 
       <div className="lb-corner">
+        {!session && !studio && (
+          <button type="button" className="lb-chip lb-chip-btn so-club-chip" onClick={() => { setShowMenu((v) => !v); setCardFor(null); }} aria-expanded={showMenu}>
+            <img src="/seven-oaks/mark.svg" alt="" width={16} height={16} /> Club
+          </button>
+        )}
         {!session && !studio && (
           <button type="button" className="lb-chip lb-chip-btn" onClick={openStudio} aria-label="Change your look">
             My look
@@ -537,10 +832,11 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           onChange={setDraft}
           onSaved={lookSaved}
           onCancel={closeStudio}
+          perks={perks}
         />
       )}
 
-      {showTips && roomReady && !studio && (
+      {showTips && roomReady && !studio && !greeting && (
         <div className="lb-tips" role="dialog" aria-label="How it works">
           <div className="lb-tips-title">Welcome to Seven Oaks</div>
           <ul>

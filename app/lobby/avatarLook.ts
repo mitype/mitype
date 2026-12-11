@@ -19,6 +19,10 @@ export interface Look {
   bottom?: string;
   shoes?: string;
   hair?: string;
+  /** An earned name tag colour (Seven Oaks perks). */
+  tag?: 'gold' | 'green';
+  /** The earned house drink. */
+  drink?: 'oaks';
 }
 
 /** Which mesh in each character file is which part (empty: that part cannot be recoloured). */
@@ -78,11 +82,21 @@ export const HAIR: readonly Swatch[] = [
   { name: 'Purple', hex: '#8a5cff' },
 ];
 
-export function swatchesFor(slot: LookSlot): readonly Swatch[] {
-  return slot === 'hair' ? HAIR : CLOTHES;
+/** Glowing colours, earned with the Neon colours perk. */
+export const NEON: readonly Swatch[] = [
+  { name: 'Neon pink', hex: '#ff2e8f' },
+  { name: 'Neon green', hex: '#39ff88' },
+  { name: 'Neon blue', hex: '#2ee6ff' },
+  { name: 'Neon gold', hex: '#ffd23f' },
+  { name: 'Neon violet', hex: '#b56bff' },
+];
+
+export function swatchesFor(slot: LookSlot, neon = false): readonly Swatch[] {
+  const base = slot === 'hair' ? HAIR : CLOTHES;
+  return neon ? [...base, ...NEON] : base;
 }
 
-const ALLOWED = new Set([...CLOTHES, ...HAIR].map((s) => s.hex));
+const ALLOWED = new Set([...CLOTHES, ...HAIR, ...NEON].map((s) => s.hex));
 
 /** The look someone has before choosing one: their usual character, original colours. */
 export function defaultLook(id: string): Look {
@@ -106,13 +120,15 @@ export function cleanLook(raw: unknown): Look | null {
     const v = r[slot];
     if (typeof v === 'string' && ALLOWED.has(v.toLowerCase()) && parts[slot]) look[slot] = v.toLowerCase();
   }
+  if (r.tag === 'gold' || r.tag === 'green') look.tag = r.tag;
+  if (r.drink === 'oaks') look.drink = 'oaks';
   return look;
 }
 
 /** A short text that changes whenever the look changes (for caching). */
 export function lookKey(look: Look | null | undefined): string {
   if (!look) return '';
-  return [look.c, look.top ?? '', look.bottom ?? '', look.shoes ?? '', look.hair ?? ''].join('|');
+  return [look.c, look.top ?? '', look.bottom ?? '', look.shoes ?? '', look.hair ?? '', look.tag ?? '', look.drink ?? ''].join('|');
 }
 
 export function sameLook(a: Look | null | undefined, b: Look | null | undefined): boolean {

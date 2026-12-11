@@ -54,6 +54,10 @@ export class LobbyVoice {
   private ctx: AudioContext | null = null;
   private unlocked = false;
   private readonly muted = new Set<string>();
+  /** People my voice is not sent to (they are outside my private booth, or I am outside theirs). */
+  private readonly walledOff = new Set<string>();
+  /** Quiet mode: every voice muted on this device. */
+  private quiet = false;
   private readonly buf = new Uint8Array(256);
   private micLevelValue = 0;
   private closed = false;
@@ -138,7 +142,7 @@ export class LobbyVoice {
       if (this.closed) { stream.getTracks().forEach((t) => t.stop()); return; }
       this.mic = stream;
       const track = stream.getAudioTracks()[0] ?? null;
-      for (const p of this.peers.values()) this.attachMic(p, track);
+      for (const p of this.peers.values()) this.attachMic(p, this.walledOff.has(p.id) ? null : track);
       if (this.ctx) {
         if (this.ctx.state === 'suspended') await this.ctx.resume();
         this.micAnalyser = this.ctx.createAnalyser();
@@ -190,14 +194,35 @@ export class LobbyVoice {
   setMuted(id: string, muted: boolean) {
     if (muted) this.muted.add(id); else this.muted.delete(id);
     const p = this.peers.get(id);
-    if (p) p.audio.muted = muted;
+    if (p) p.audio.muted = this.silenced(id);
     this.onChange?.();
+  }
+
+  isQuiet(): boolean {
+    return this.quiet;
+  }
+
+  /** Quiet mode: mutes every voice on this device (your own mic keeps working). */
+  setQuiet(on: boolean) {
+    this.quiet = on;
+    for (const [id, p] of this.peers) p.audio.muted = this.silenced(id);
+    this.onChange?.();
+  }
+
+  private silenced(id: string): boolean {
+    return this.quiet || this.muted.has(id);
+  }
+
+  /** My mic track for one person: none while a booth wall is between us. */
+  private trackFor(id: string): MediaStreamTrack | null {
+    if (this.walledOff.has(id)) return null;
+    return this.mic?.getAudioTracks()[0] ?? null;
   }
 
   /** True when someone is talking (for their glowing name tag). */
   speaking(id: string): boolean {
     const p = this.peers.get(id);
-    if (!p || !p.analyser || this.muted.has(id)) return false;
+    if (!p || !p.analyser || this.silenced(id) || this.walledOff.has(id)) return false;
     p.level = this.levelOf(p.analyser, p.level);
     return p.level > 0.06;
   }
@@ -226,15 +251,24 @@ export class LobbyVoice {
    * Called a few times a second with everyone in the room and how far away
    * they are. Connects to the nearest, hangs up on the far, sets volumes.
    */
-  update(people: Array<{ id: string; distance: number }>) {
+  update(people: Array<{ id: string; distance: number; hear?: boolean }>) {
     if (this.closed || !this.rtcOk) return;
     const byId = new Map(people.map((p) => [p.id, p.distance]));
+    // Private booths: nobody outside hears in, nobody inside hears out. My
+    // voice is not even sent to people on the other side of a booth wall.
+    for (const person of people) {
+      const walled = person.hear === false;
+      if (walled === this.walledOff.has(person.id)) continue;
+      if (walled) this.walledOff.add(person.id); else this.walledOff.delete(person.id);
+      const peer = this.peers.get(person.id);
+      if (peer) this.attachMic(peer, this.trackFor(person.id));
+    }
     // Hang up on anyone gone or far away.
     for (const [id, p] of this.peers) {
       const d = byId.get(id);
       if (d === undefined || d > VOICE_DROP) this.hangUp(id, true);
       else {
-        p.audio.volume = voiceVolume(d);
+        p.audio.volume = this.walledOff.has(id) ? 0 : voiceVolume(d);
       }
     }
     // Start connections (lower id calls) to the nearest, up to the limit.
@@ -253,7 +287,7 @@ export class LobbyVoice {
     const audio = new Audio();
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
-    audio.muted = this.muted.has(id);
+    audio.muted = this.silenced(id);
     const peer: Peer = { id, pc, polite: this.me > id, makingOffer: false, ignoreOffer: false, audio, stream: null, analyser: null, level: 0, pending: [] };
 
     pc.onicecandidate = ({ candidate }) => {
@@ -293,7 +327,8 @@ export class LobbyVoice {
   private call(id: string) {
     const peer = this.makePeer(id);
     const t = peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
-    if (this.mic) void t.sender.replaceTrack(this.mic.getAudioTracks()[0] ?? null).catch(() => {});
+    const track = this.trackFor(id);
+    if (track) void t.sender.replaceTrack(track).catch(() => {});
   }
 
   private hangUp(id: string, tell: boolean) {
@@ -338,7 +373,7 @@ export class LobbyVoice {
           const t = pc.getTransceivers()[0];
           if (t) {
             t.direction = 'sendrecv';
-            await t.sender.replaceTrack(this.mic?.getAudioTracks()[0] ?? null).catch(() => {});
+            await t.sender.replaceTrack(this.trackFor(from)).catch(() => {});
           }
           await pc.setLocalDescription();
           if (pc.localDescription) this.send({ t: 'rtc', to: from, d: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });

@@ -7,22 +7,24 @@
 // BVHEcctrl keeps one module level status object, so there must only ever
 // be one BVHEcctrl on the page: this one. Other people are plain groups.
 
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import BVHEcctrl, { characterStatus, useJoystickStore, type BVHEcctrlApi } from 'bvhecctrl';
 import { EYE_HEIGHT, PLAYER_CAPSULE, PLAYER_CENTER_Y, SEATED_EYE } from './Avatar';
 import type { LookState } from './LookLayer';
 import type { RemoteSample } from './useLobbyChannel';
-import { SEATS, STAGE, isAtBar, onStage } from './clubLayout';
+import { SEATS, STAGE, floorHeightAt, isAtBar, onStage } from './clubLayout';
+import { personAt, type OnScreen } from './socialMath';
 import type { SelfState } from './Club';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
+import { makeHouseDrink } from './houseDrink';
 import type { FigureState } from './Avatar';
 import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
 import {
-  POSE_HEARTBEAT_MS, POSE_SEND_MS, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
+  POSE_HEARTBEAT_MS, POSE_SEND_MS, STALE_MS, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
   DANCES, fovFor, joystickToward, showCamera, type ShowKind, lerp, nearestFreeSeat, occupiedSeats, poseChanged, wrapAngle, type Pose, type Seat,
 } from './lobbyMath';
 
@@ -39,6 +41,8 @@ export interface PlayerActions {
   /** Current gesture (index into GESTURES) and when it ends. */
   gesture: number;
   gestureUntil: number;
+  /** Walk to this spot (from a "take me there" button). */
+  walkTo: { x: number; z: number } | null;
 }
 
 /** What the buttons should offer right now. */
@@ -55,6 +59,33 @@ export interface PlayerStatus {
 }
 
 const STOP_DISTANCE = 0.3;
+
+// --- tapping a person ---------------------------------------------------------
+const pick = { foot: new THREE.Vector3(), head: new THREE.Vector3() };
+
+/** Who is under a tap at (x, y) on a w by h canvas, if anyone. */
+function personUnder(x: number, y: number, w: number, h: number, cam: THREE.Camera, people: Map<string, RemoteSample>, now: number): string | null {
+  const onScreen: OnScreen[] = [];
+  for (const [id, s] of people) {
+    if (now - s.at > STALE_MS) continue;
+    const { x: px, z: pz, a, h: seatH } = s.pose;
+    const floor = a === 's' ? 0 : floorHeightAt(px, pz);
+    const top = a === 's' ? seatH + 0.85 : floor + 1.85;
+    pick.foot.set(px, a === 's' ? seatH - 0.3 : floor, pz);
+    pick.head.set(px, top, pz);
+    const depth = cam.position.distanceTo(pick.head);
+    if (depth > 25) continue;
+    pick.foot.project(cam);
+    pick.head.project(cam);
+    if (pick.head.z > 1 || pick.foot.z > 1) continue;
+    const footX = ((pick.foot.x + 1) / 2) * w;
+    const footY = ((1 - pick.foot.y) / 2) * h;
+    const headX = ((pick.head.x + 1) / 2) * w;
+    const headY = ((1 - pick.head.y) / 2) * h;
+    onScreen.push({ id, footX, footY, headX, headY, depth, pxPerMetre: Math.abs(footY - headY) / Math.max(0.5, top - (a === 's' ? seatH - 0.3 : floor)) });
+  }
+  return personAt(onScreen, x, y);
+}
 
 const reducedMotion = typeof window !== 'undefined'
   && typeof window.matchMedia === 'function'
@@ -124,9 +155,13 @@ interface Props {
   gameView: MutableRefObject<GameView>;
   onPose: (pose: Pose) => void;
   onStatus: (status: PlayerStatus) => void;
+  /** A tap landed on someone: open their card. */
+  onTapPerson?: (id: string) => void;
 }
 
-export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus }: Props) {
+export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus, onTapPerson }: Props) {
+  const tapPerson = useRef(onTapPerson);
+  useEffect(() => { tapPerson.current = onTapPerson; }, [onTapPerson]);
   const api = useRef<BVHEcctrlApi>(null);
   const target = useRef<WalkTarget | null>(null);
   const steering = useRef(false);
@@ -145,6 +180,14 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
   const gameMode = useRef(false);
   const lastBody = useRef<GameView['body']>(null);
   const lookTarget = useRef(new THREE.Vector3());
+  // The house drink, when earned (Seven Oaks perks), in place of the mug.
+  const houseGlass = useMemo(() => {
+    const g = makeHouseDrink();
+    g.visible = true;
+    g.scale.setScalar(1.05);
+    g.traverse((o) => { o.renderOrder = 20; });
+    return g;
+  }, []);
   const motion = useRef({ x: 0, z: 0, has: false, speed: 0, phase: 0 });
   // your own body, and the camera that steps out to show your moves
   const selfBody = useRef<THREE.Group>(null);
@@ -433,12 +476,15 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       look.tap = null;
       target.current = null;
     }
-    // A tap on the screen becomes a walk target where it meets the floor.
+    // A tap on someone opens their card; anywhere else on the floor walks there.
     if (look.tap) {
       const t = look.tap;
       look.tap = null;
-      if (!sitting) {
-        const rect = state.gl.domElement.getBoundingClientRect();
+      const rect = state.gl.domElement.getBoundingClientRect();
+      const person = tapPerson.current ? personUnder(t.x - rect.left, t.y - rect.top, rect.width, rect.height, cam, samples.current, now) : null;
+      if (person) {
+        tapPerson.current?.(person);
+      } else if (!sitting && !t.aim) {
         scratch.ndc.set(((t.x - rect.left) / rect.width) * 2 - 1, -((t.y - rect.top) / rect.height) * 2 + 1);
         scratch.ray.setFromCamera(scratch.ndc, cam);
         const hit = scratch.ray.ray.intersectPlane(FLOOR, scratch.hit);
@@ -452,6 +498,16 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
             target.current = { x, z, until: now + 8000 };
           }
         }
+      }
+    }
+
+    // "Take me there" buttons.
+    if (acts.walkTo) {
+      const w = acts.walkTo;
+      acts.walkTo = null;
+      if (!sitting && !inStudio) {
+        const [x, z] = clampWalkTarget(w.x, w.z);
+        target.current = { x, z, until: now + 20000 };
       }
     }
 
@@ -538,18 +594,22 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       </mesh>
       {/* your own drink, drawn in front of the camera */}
       <group ref={mug} visible={false}>
-        <mesh renderOrder={20}>
-          <cylinderGeometry args={[0.045, 0.04, 0.1, 20]} />
-          <meshStandardMaterial color="#d9cfc2" roughness={0.45} />
-        </mesh>
-        <mesh position={[0.055, 0, 0]} rotation={[0, 0, Math.PI / 2]} renderOrder={20}>
-          <torusGeometry args={[0.025, 0.008, 8, 16]} />
-          <meshStandardMaterial color="#d9cfc2" roughness={0.45} />
-        </mesh>
-        <mesh position={[0, 0.046, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={20}>
-          <circleGeometry args={[0.04, 18]} />
-          <meshStandardMaterial color="#3a2214" roughness={0.15} />
-        </mesh>
+        {look.drink === 'oaks' ? <primitive object={houseGlass} /> : (
+          <>
+          <mesh renderOrder={20}>
+            <cylinderGeometry args={[0.045, 0.04, 0.1, 20]} />
+            <meshStandardMaterial color="#d9cfc2" roughness={0.45} />
+          </mesh>
+          <mesh position={[0.055, 0, 0]} rotation={[0, 0, Math.PI / 2]} renderOrder={20}>
+            <torusGeometry args={[0.025, 0.008, 8, 16]} />
+            <meshStandardMaterial color="#d9cfc2" roughness={0.45} />
+          </mesh>
+          <mesh position={[0, 0.046, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={20}>
+            <circleGeometry args={[0.04, 18]} />
+            <meshStandardMaterial color="#3a2214" roughness={0.15} />
+          </mesh>
+          </>
+        )}
         <mesh position={[-0.005, -0.07, 0.01]} rotation={[0.3, 0, 0.2]} renderOrder={20}>
           <capsuleGeometry args={[0.035, 0.08, 4, 10]} />
           <meshStandardMaterial color="#c68e68" roughness={0.55} />

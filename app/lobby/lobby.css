@@ -782,3 +782,193 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   background: #0b0809;
 }
 .lb-loading-logo img { width: min(200px, 46vw); height: auto; }
+
+/* ---------- Seven Oaks: social features ---------- */
+.lb-status { flex-wrap: wrap; gap: 6px; }
+.so-booth { background: rgba(40, 18, 64, 0.9); color: #e8dcff; border: 1px solid rgba(181, 107, 255, 0.6); }
+.so-club-chip img { display: block; }
+.so-person-link {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; border: none; background: none;
+  color: inherit; font: inherit; cursor: pointer; text-align: left;
+}
+.so-person-link:hover { text-decoration: underline; }
+
+.so-panel-base, .so-card, .so-menu, .so-greet, .so-trivia {
+  color: #f4f0e6;
+  background: rgba(14, 10, 14, 0.9);
+  border: 1px solid rgba(216, 178, 106, 0.45);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  animation: lb-pop 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .so-card, .so-menu, .so-greet, .so-trivia, .so-toast { animation: none; }
+}
+
+/* buttons and links */
+.so-btn {
+  min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(216, 178, 106, 0.5);
+  background: rgba(255, 255, 255, 0.06); color: #f4f0e6; font-size: 14px; font-weight: 650; cursor: pointer;
+}
+.so-btn:disabled { opacity: 0.5; cursor: default; }
+.so-btn-main { background: linear-gradient(90deg, #c9a25a, #3aa86c); border-color: transparent; color: #0b0809; }
+.so-btn-warn { background: #c8283f; border-color: transparent; color: #fff; }
+.so-btn-small { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.so-btn:focus-visible, .so-link:focus-visible, .so-tab:focus-visible, .so-opt:focus-visible { outline: 2px solid #7fe3ff; outline-offset: 2px; }
+.so-link {
+  padding: 4px 0; border: none; background: none; color: #d8b26a; font-size: 13px; font-weight: 600;
+  cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.so-link-warn { color: #ff8a9a; }
+.so-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.so-muted { margin: 6px 0; color: #c9bfae; font-size: 13px; line-height: 1.4; }
+.so-note { margin-top: 8px; color: #ffd28a; font-size: 13px; }
+.so-divider { height: 1px; margin: 14px 0 10px; background: rgba(216, 178, 106, 0.25); }
+
+/* pop-ups */
+.so-toasts {
+  position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 104px); transform: translateX(-50%);
+  z-index: 29; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: min(92vw, 440px); pointer-events: none;
+}
+.so-toast {
+  display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 8px 8px 14px; border-radius: 14px;
+  background: rgba(14, 10, 14, 0.9); color: #f4f0e6; font-size: 14px; font-weight: 600;
+  border: 1px solid rgba(127, 227, 255, 0.35); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  pointer-events: auto; animation: lb-pop 0.2s ease-out;
+}
+.so-toast-gold { border-color: rgba(255, 201, 77, 0.8); box-shadow: 0 0 18px rgba(255, 201, 77, 0.35); }
+.so-toast-btn {
+  flex: none; min-height: 32px; padding: 0 12px; border-radius: 10px; border: none;
+  background: #d8b26a; color: #0b0809; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.so-toast-x, .so-card-x {
+  flex: none; width: 30px; height: 30px; border: none; border-radius: 999px; background: rgba(255, 255, 255, 0.08);
+  color: #f4f0e6; font-size: 18px; line-height: 1; cursor: pointer;
+}
+
+/* the card you see when you tap someone */
+.so-card {
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
+  z-index: 32; width: min(92vw, 380px); padding: 16px; border-radius: 20px;
+}
+.so-card .so-card-x { position: absolute; top: 10px; right: 10px; }
+.so-card-head { display: flex; align-items: center; gap: 12px; padding-right: 34px; }
+.so-avatar { width: 64px; height: 64px; border-radius: 999px; object-fit: cover; border: 2px solid #d8b26a; flex: none; }
+.so-avatar-blank { display: grid; place-items: center; background: #2a1d10; color: #d8b26a; font-size: 26px; font-weight: 800; }
+.so-card-name { font-size: 18px; font-weight: 800; }
+.so-card-sub { margin-top: 2px; color: #9fe6c0; font-size: 12px; }
+.so-card-bio { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: #e9e2d4; }
+.so-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.so-tag { padding: 3px 9px; border-radius: 999px; background: rgba(216, 178, 106, 0.14); color: #f0dcae; font-size: 12px; }
+.so-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.so-card-actions .so-btn { flex: 1 1 0; min-width: 0; padding: 0 8px; white-space: nowrap; }
+.so-card-actions .so-btn-main:first-child:not(:last-child) { flex-basis: 100%; }
+.so-card-confirm .so-card-actions .so-btn { flex-basis: 0; }
+.so-card-more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; margin-top: 10px; }
+.so-card-confirm p { margin: 12px 0 0; font-size: 14px; line-height: 1.45; }
+.so-textarea {
+  width: 100%; margin-top: 10px; padding: 10px; border-radius: 12px; border: 1px solid rgba(216, 178, 106, 0.4);
+  background: rgba(255, 255, 255, 0.06); color: #f4f0e6; font: inherit; font-size: 16px; resize: vertical;
+}
+
+/* the Club menu */
+.so-menu {
+  position: absolute; top: calc(env(safe-area-inset-top) + 64px); right: calc(env(safe-area-inset-right) + 14px);
+  z-index: 33; width: min(92vw, 380px); max-height: calc(100% - env(safe-area-inset-top) - 84px);
+  overflow: auto; padding: 14px 16px 16px; border-radius: 20px; overscroll-behavior: contain;
+}
+.so-menu-head { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 800; color: #d8b26a; }
+.so-menu-head .so-card-x { margin-left: auto; }
+.so-tabs { display: flex; gap: 4px; margin: 12px 0 10px; padding: 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.so-tab {
+  flex: 1; min-height: 34px; border: none; border-radius: 9px; background: none; color: #c9bfae;
+  font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.so-tab[aria-selected='true'] { background: #d8b26a; color: #0b0809; }
+.so-event-title { font-size: 17px; font-weight: 800; color: #ffd28a; }
+.so-event-title.so-small { font-size: 15px; }
+.so-event-when { margin-top: 2px; font-size: 13px; color: #9fe6c0; }
+.so-event-parts { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.so-event-parts li { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); font-size: 14px; }
+.so-event-parts span { color: #c9bfae; font-size: 12px; }
+.so-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.so-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.so-perks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.so-perks li { padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+.so-perks small { display: block; margin-top: 3px; color: #c9bfae; font-size: 12px; line-height: 1.35; }
+.so-perk-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.so-perk-top span { color: #c9bfae; font-size: 12px; white-space: nowrap; }
+.so-perk-done { border: 1px solid rgba(255, 201, 77, 0.6); }
+.so-perk-done .so-perk-top span { color: #ffd28a; }
+.so-bar { height: 5px; margin-top: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.so-bar i { display: block; height: 100%; background: linear-gradient(90deg, #d8b26a, #3aa86c); }
+.so-leaders { margin: 8px 0; padding-left: 22px; display: grid; gap: 4px; font-size: 14px; }
+.so-leaders li span { display: inline-block; min-width: 70%; }
+.so-quiet {
+  display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid rgba(216, 178, 106, 0.25); cursor: pointer;
+}
+.so-quiet input { width: 20px; height: 20px; margin-top: 2px; accent-color: #3aa86c; flex: none; }
+.so-quiet b { display: block; font-size: 14px; }
+.so-quiet small { display: block; color: #c9bfae; font-size: 12px; line-height: 1.35; }
+
+/* the bartender's hello */
+.so-greet {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30;
+  display: flex; gap: 14px; align-items: flex-start; width: min(92vw, 440px); padding: 18px; border-radius: 22px;
+  animation-name: lb-pop-centre;
+}
+.so-greet img { flex: none; }
+.so-greet-who { color: #9fe6c0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.so-greet p { margin: 6px 0 0; font-size: 15px; line-height: 1.45; }
+
+/* trivia answers */
+.so-trivia {
+  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); transform: translateX(-50%);
+  z-index: 24; width: min(50vw, 480px); padding: 12px 14px 14px; border-radius: 18px;
+}
+.so-trivia-head { display: flex; justify-content: space-between; align-items: center; color: #9fe6c0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.so-trivia-q { margin-top: 6px; font-size: 15px; font-weight: 700; line-height: 1.35; }
+.so-trivia-meta { margin-top: 6px; color: #c9bfae; font-size: 12px; }
+.so-trivia-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.so-opt {
+  min-height: 40px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(216, 178, 106, 0.45);
+  background: rgba(255, 255, 255, 0.06); color: #f4f0e6; font-size: 13px; text-align: left; cursor: pointer;
+}
+.so-opt b { color: #d8b26a; margin-right: 4px; }
+.so-opt:disabled { cursor: default; }
+.so-opt-picked { background: rgba(216, 178, 106, 0.3); border-color: #ffd28a; }
+.so-opt-right { background: rgba(58, 168, 108, 0.55); border-color: #3dff9b; }
+.so-opt-wrong { background: rgba(200, 40, 63, 0.45); border-color: #ff8a9a; }
+.so-trivia-show { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 22px); transform: translateX(-50%); z-index: 24; border: none; cursor: pointer; }
+
+/* phones: trivia sits up top beside the corner buttons; pop-ups move lower */
+@media (max-width: 640px) {
+  .so-trivia {
+    left: calc(env(safe-area-inset-left) + 10px); right: 112px; top: calc(env(safe-area-inset-top) + 104px);
+    bottom: auto; transform: none; width: auto; padding: 10px 12px 12px;
+  }
+  .so-trivia-options { grid-template-columns: 1fr; }
+  .so-opt { min-height: 36px; }
+  .so-toasts { top: auto; bottom: calc(env(safe-area-inset-bottom) + 300px); }
+  .so-greet { flex-direction: column; align-items: center; text-align: center; }
+  .so-greet .so-row { justify-content: center; }
+}
+
+/* look studio: earned name tags and the house drink */
+.lk-perks { margin-top: 6px; }
+.lk-tagchip {
+  flex: none; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 2px solid #38d6ff;
+  background: rgba(10, 8, 20, 0.6); color: #f4f6ff; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.lk-tagchip[aria-checked='true'] { box-shadow: 0 0 0 2px #ffffff, 0 0 14px currentColor; }
+.lk-tagchip.lk-gold { border-color: #ffc94d; color: #ffc94d; }
+.lk-tagchip.lk-locked { opacity: 0.45; cursor: not-allowed; }
+
+/* keep Save in view when the look studio scrolls */
+.lk-studio .lk-actions {
+  position: sticky; bottom: -12px; z-index: 1; margin: 10px -14px -12px; padding: 10px 14px 12px;
+  background: rgba(14, 10, 24, 0.96); border-top: 1px solid rgba(127, 227, 255, 0.15);
+}

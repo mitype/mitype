@@ -28,6 +28,8 @@ import { backBarTexture, barFrontTextures, djScreenTexture, floorTilesTexture, m
 import { Character } from './Character';
 import { RobotDj, type DeckTargets } from './RobotDj';
 import { drawNeonSeal } from './sevenOaksLogo';
+import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
+import { BoothSigns, TopicTables } from './ClubExtras';
 import { DART_PANEL } from './games/stations';
 import { GameColliders } from './games/Games';
 import type { FigureState } from './Avatar';
@@ -129,6 +131,12 @@ export function ClubColliders() {
         {BAR_STOOLS.map((s, i) => (
           <mesh key={`st${i}`} position={[s.x, 0.4, s.z]}>
             <cylinderGeometry args={[0.24, 0.24, 0.8, 12]} />
+          </mesh>
+        ))}
+        {/* Seven Oaks conversation tables (high tops) */}
+        {TOPIC_TABLES.filter((t) => t.high).map((t) => (
+          <mesh key={t.id} position={[t.x, HIGH_TABLE.h / 2, t.z]}>
+            <cylinderGeometry args={[HIGH_TABLE.r, HIGH_TABLE.r, HIGH_TABLE.h, 16]} />
           </mesh>
         ))}
         {/* lounges */}
@@ -1297,6 +1305,28 @@ function FloorLamps({ quality }: { quality: Quality }) {
 // LED wall, so it is the first thing you see as you walk in.
 
 const SEAL_SIZE = 2.3;
+const SEAL_BRIGHT = 1.35;
+
+/**
+ * One-off moments the club plays on request: the neon signs flickering on
+ * (a member's first visit) and the bartender waving hello.
+ */
+export const clubCues = { neonFrom: -1, waveUntil: 0 };
+export function flickerNeonOn() { clubCues.neonFrom = performance.now(); }
+export function bartenderWave(ms = 3500) { clubCues.waveUntil = performance.now() + ms; }
+
+/** Brightness while the neon flickers on (0 off, 1 full), t in seconds since the start. */
+function flickerAt(t: number): number {
+  if (t < 0) return 1;
+  if (t < 0.35) return 0;
+  if (t < 0.45) return 1;
+  if (t < 0.7) return 0.08;
+  if (t < 0.82) return 0.9;
+  if (t < 1.05) return 0.15;
+  if (t < 1.8) return Math.min(1, 0.3 + (t - 1.05));
+  return 1;
+}
+function setBrightness(m: THREE.MeshBasicMaterial, v: number) { m.color.setScalar(SEAL_BRIGHT * v); }
 const SEAL_SPOTS: Array<[number, number]> = [[-10.25, 3.3], [10.25, 3.3]];
 
 function NeonSeals({ quality }: { quality: Quality }) {
@@ -1311,9 +1341,17 @@ function NeonSeals({ quality }: { quality: Quality }) {
   // Added light, a little over full brightness, so the glow blooms like real neon.
   const mat = useMemo(() => new THREE.MeshBasicMaterial({
     map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    toneMapped: false, color: new THREE.Color(1.35, 1.35, 1.35),
+    toneMapped: false, color: new THREE.Color(SEAL_BRIGHT, SEAL_BRIGHT, SEAL_BRIGHT),
   }), [tex]);
   useEffect(() => () => { tex.dispose(); mat.dispose(); }, [tex, mat]);
+  const lastLevel = useRef(1);
+  useFrame(() => {
+    const from = clubCues.neonFrom;
+    const level = from < 0 ? 1 : flickerAt((performance.now() - from) / 1000);
+    if (level === lastLevel.current) return;
+    lastLevel.current = level;
+    setBrightness(mat, level);
+  });
   return (
     <group>
       {SEAL_SPOTS.map(([x, y]) => (
@@ -1348,6 +1386,8 @@ const DJ_DECKS: DeckTargets = (() => {
 function Staff() {
   const dj = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
   const bartender = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
+  // waves hello when asked (see bartenderWave)
+  useFrame(() => { bartender.current.g = performance.now() < clubCues.waveUntil ? 1 : 0; });
   return (
     <>
       <group position={[DJ_SPOT.x, STAGE.height, DJ_SPOT.z]} rotation={[0, DJ_SPOT.r, 0]}>
@@ -1374,6 +1414,8 @@ export function Club({ quality, crowd }: { quality: Quality; crowd: Crowd }) {
       <EndWalls />
       <ScreenWall quality={quality} crowd={crowd} />
       <NeonSeals quality={quality} />
+      <TopicTables />
+      <BoothSigns />
       <Stage />
       <StageBeams />
       <DjBooth />

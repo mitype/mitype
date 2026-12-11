@@ -19,6 +19,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
 import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
+import { makeHouseDrink } from './houseDrink';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
 /** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
@@ -381,7 +382,7 @@ class Rig {
     const hipsBone = this.model.getObjectByName('Hips');
     const unit = hipsBone?.parent ? hipsBone.parent.getWorldScale(this.tmp).y : 1;
     this.sitHipsY = hips ? hips.values[1] * unit : 0.53;
-    this.mug = makeMug();
+    this.mug = look?.drink === 'oaks' ? makeHouseDrink() : makeMug();
     // The drinking clip lifts the left hand.
     const hand = this.model.getObjectByName('LeftHand');
     if (hand) {
