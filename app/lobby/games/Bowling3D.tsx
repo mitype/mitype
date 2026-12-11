@@ -126,7 +126,11 @@ interface LaneProps {
   aim: MutableRefObject<BowlAim> | null;
   canBowl: boolean;
   onRolling: (lane: string, rolling: boolean) => void;
+  quality: 'high' | 'low';
 }
+
+/** Warm white of the pin lights. */
+const PIN_LIGHT = new THREE.Color('#fff1dc');
 
 function setPins(pins: Array<THREE.Group | null>, frame: ArrayLike<number> | null, standing: boolean[], x0: number) {
   for (let i = 0; i < 10; i++) {
@@ -162,7 +166,7 @@ function setBall(ball: THREE.Mesh | null, frame: ArrayLike<number> | null, x0: n
   }
 }
 
-function Lane({ station, table, names, aim, canBowl, onRolling }: LaneProps) {
+function Lane({ station, table, names, aim, canBowl, onRolling, quality }: LaneProps) {
   const x0 = station.x;
   const tex = useMemo(() => laneTexture(), []);
   const pinGeo = useMemo(() => pinGeometry(), []);
@@ -177,11 +181,13 @@ function Lane({ station, table, names, aim, canBowl, onRolling }: LaneProps) {
   const mats = useMemo(() => ({
     lane: new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 }),
     gutter: new THREE.MeshStandardMaterial({ color: '#1c1a22', metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide }),
-    pin: new THREE.MeshPhysicalMaterial({ color: '#f7f5f0', roughness: 0.2, clearcoat: 1 }),
+    // lit from the pin light above: a little glow of their own so they read bright on every phone
+    pin: new THREE.MeshPhysicalMaterial({ color: '#f7f5f0', roughness: 0.2, clearcoat: 1, emissive: PIN_LIGHT, emissiveIntensity: 0.42 }),
     stripe: new THREE.MeshStandardMaterial({ color: '#c8283f' }),
     ball: new THREE.MeshPhysicalMaterial({ color: station.id === 'lane-1' ? '#6b2fd1' : '#d12f7a', roughness: 0.1, clearcoat: 1, metalness: 0.2 }),
     masking: new THREE.MeshStandardMaterial({ color: '#100c16', roughness: 0.6 }),
-    deck: new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.4 }),
+    deck: new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.4, emissive: PIN_LIGHT, emissiveIntensity: 0.5 }),
+    pinLight: new THREE.MeshBasicMaterial({ color: PIN_LIGHT.clone().multiplyScalar(3.2), toneMapped: false }),
     glow: new THREE.MeshBasicMaterial({ color: new THREE.Color('#38d6ff').multiplyScalar(2.6), toneMapped: false }),
     screen: new THREE.MeshBasicMaterial({ map: board.t, toneMapped: false }),
   }), [tex, board, station.id]);
@@ -258,6 +264,17 @@ function Lane({ station, table, names, aim, canBowl, onRolling }: LaneProps) {
       <mesh position={[x0, 0.004, worldZ(-laneLen + 0.5)]} rotation={[-Math.PI / 2, 0, 0]} material={mats.deck}>
         <planeGeometry args={[LANE.width, 1.2]} />
       </mesh>
+      {/* the pin light: a dark hood hanging just in front of the pins, with a
+          bright strip on its underside shining down on them, like a real alley */}
+      <mesh position={[x0, 1.0, worldZ(-laneLen + 1.18)]} material={mats.masking}>
+        <boxGeometry args={[LANE_TOTAL_WIDTH, 0.3, 0.08]} />
+      </mesh>
+      <mesh position={[x0, 0.855, worldZ(-laneLen + 1.12)]} material={mats.pinLight}>
+        <boxGeometry args={[LANE_TOTAL_WIDTH - 0.12, 0.02, 0.05]} />
+      </mesh>
+      {quality === 'high' && (
+        <pointLight position={[x0, 0.82, worldZ(-laneLen + 0.75)]} intensity={2.6} distance={2.6} decay={2} color={PIN_LIGHT} />
+      )}
       {/* masking unit above the pins, with the scoreboard */}
       <mesh position={[x0, 1.9, worldZ(-laneLen - 0.35)]} material={mats.masking}>
         <boxGeometry args={[LANE_TOTAL_WIDTH, 2.6, 0.5]} />
@@ -299,9 +316,10 @@ interface Props {
   myTurn: boolean;
   aim: MutableRefObject<BowlAim>;
   onRolling: (lane: string, rolling: boolean) => void;
+  quality: 'high' | 'low';
 }
 
-export function Bowling3D({ stations, tables, namesFor, myStation, myTurn, aim, onRolling }: Props) {
+export function Bowling3D({ stations, tables, namesFor, myStation, myTurn, aim, onRolling, quality }: Props) {
   return (
     <>
       {stations.map((st) => (
@@ -313,6 +331,7 @@ export function Bowling3D({ stations, tables, namesFor, myStation, myTurn, aim, 
           aim={st.id === myStation ? aim : null}
           canBowl={st.id === myStation && myTurn}
           onRolling={onRolling}
+          quality={quality}
         />
       ))}
     </>

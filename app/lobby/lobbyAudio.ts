@@ -9,6 +9,7 @@
 // player starts on the first interaction when music is switched on.
 
 import { HOUSE_TRACKS, shuffledOrder, type Track } from '../lib/musicLibrary';
+import { setAudioSession, wakeContext } from './audioUnlock';
 
 export interface MusicPrefs { on: boolean; volume: number; muted: boolean }
 
@@ -53,6 +54,10 @@ export class LobbyMusic {
   private kick = 0;
   private ducked = false;
   private pausedByHide = false;
+  /** Tracks that failed to load in a row (stops skipping forever if none load). */
+  private failures = 0;
+  /** True while the mic is on: the iPhone audio session must allow recording. */
+  private recording = false;
   onTrack: ((track: Track) => void) | null = null;
 
   constructor(prefs: MusicPrefs) {
@@ -61,8 +66,13 @@ export class LobbyMusic {
     this.audio = new Audio();
     this.audio.preload = 'none';
     this.audio.crossOrigin = 'anonymous';
-    this.audio.addEventListener('ended', () => this.next());
-    this.audio.addEventListener('error', () => this.next());
+    this.audio.setAttribute('playsinline', '');
+    this.audio.addEventListener('ended', () => { this.failures = 0; this.next(); });
+    this.audio.addEventListener('playing', () => { this.failures = 0; });
+    this.audio.addEventListener('error', () => {
+      this.failures++;
+      if (this.failures < HOUSE_TRACKS.length) this.next();
+    });
   }
 
   get track(): Track {
@@ -73,13 +83,22 @@ export class LobbyMusic {
     return !this.audio.paused;
   }
 
-  /** Call from a tap or key press: sets up the audio graph and starts playing. */
-  async start() {
+  /**
+   * Call from a tap or key press: sets up the audio graph and starts playing.
+   * Everything that needs the gesture happens right away, before any wait,
+   * because phones only allow sound to start inside the gesture itself.
+   */
+  start() {
     if (!this.prefs.on) return;
+    if (!this.recording) setAudioSession('playback');
     if (!this.ctx) {
-      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return;
-      this.ctx = new Ctx();
+      this.ctx = wakeContext(null);
+      if (!this.ctx) {
+        // No Web Audio: play the plain audio element (no equaliser).
+        if (!this.audio.src) this.load();
+        this.audio.play().then(() => this.onTrack?.(this.track)).catch(() => {});
+        return;
+      }
       const source = this.ctx.createMediaElementSource(this.audio);
       this.gain = this.ctx.createGain();
       this.analyser = this.ctx.createAnalyser();
@@ -91,14 +110,12 @@ export class LobbyMusic {
       this.gain.connect(this.ctx.destination);
       this.applyVolume();
     }
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    wakeContext(this.ctx);
     if (!this.audio.src) this.load();
-    try {
-      await this.audio.play();
-      this.onTrack?.(this.track);
-    } catch {
+    if (!this.audio.paused) return;
+    this.audio.play().then(() => this.onTrack?.(this.track)).catch(() => {
       // Not allowed yet (no tap); the next tap tries again.
-    }
+    });
   }
 
   pause() {
@@ -108,12 +125,13 @@ export class LobbyMusic {
   next() {
     this.index = (this.index + 1) % this.order.length;
     this.load();
-    if (this.prefs.on) void this.start();
+    if (this.prefs.on) this.start();
   }
 
   /** Quieter while your mic is on, so the music is not sent along with your voice. */
   setDuck(on: boolean) {
     this.ducked = on;
+    this.recording = on;
     this.applyVolume();
   }
 
@@ -123,7 +141,7 @@ export class LobbyMusic {
       if (!this.audio.paused) { this.pausedByHide = true; this.audio.pause(); }
     } else if (this.pausedByHide) {
       this.pausedByHide = false;
-      if (this.prefs.on) void this.start();
+      if (this.prefs.on) this.start();
     }
   }
 
@@ -132,7 +150,7 @@ export class LobbyMusic {
     this.prefs = p;
     this.applyVolume();
     if (!p.on) this.pause();
-    else if (!wasOn) void this.start();
+    else if (!wasOn) this.start();
   }
 
   /**

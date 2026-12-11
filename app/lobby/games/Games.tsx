@@ -307,6 +307,7 @@ export function GamesScene({ quality, store, session, gameView, aims, namesFor, 
         myTurn={!!playingAt && myTurnAt(playingAt)}
         aim={aims.bowl}
         onRolling={onRolling}
+        quality={quality}
       />
     </group>
   );

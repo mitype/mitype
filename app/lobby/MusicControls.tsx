@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LobbyMusic, music, readMusicPrefs, saveMusicPrefs, type MusicPrefs } from './lobbyAudio';
 import type { Track } from '../lib/musicLibrary';
+import { onUserGesture } from './audioUnlock';
 
 export function MusicControls() {
   const [prefs, setPrefs] = useState<MusicPrefs>(readMusicPrefs);
@@ -20,16 +21,14 @@ export function MusicControls() {
     p.onTrack = (t) => { setTrack(t); setPlaying(true); };
     player.current = p;
     music.player = p;
-    // Start on the first tap or key press anywhere (browsers need one).
-    const kick = () => { void p.start(); };
-    window.addEventListener('pointerdown', kick, { capture: true });
-    window.addEventListener('keydown', kick, { capture: true });
+    // Start on a tap or key press anywhere (browsers need one; on phones the
+    // tap counts when the finger lifts). Every tap tries again until it plays.
+    const stopListening = onUserGesture(() => p.start());
     const onVisibility = () => p.setHidden(document.visibilityState === 'hidden');
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pointerdown', kick, { capture: true });
-      window.removeEventListener('keydown', kick, { capture: true });
+      stopListening();
       if (music.player === p) music.player = null;
       p.dispose();
       player.current = null;

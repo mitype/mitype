@@ -12,6 +12,7 @@
 // blocked each other never connect (the channel drops their messages).
 
 import { supabase } from '../lib/supabaseClient';
+import { setAudioSession, wakeContext } from './audioUnlock';
 import { clamp } from './lobbyMath';
 
 /** Connect to people this close (metres). */
@@ -92,13 +93,16 @@ export class LobbyVoice {
   }
 
   /** Call from a tap or key press: lets voices play (browsers need a gesture first). */
+  /**
+   * Call on every tap or key press: wakes the audio and starts any voice
+   * that the phone has not let play yet. Cheap once everything plays.
+   */
   unlock() {
-    if (this.unlocked || this.closed) return;
+    if (this.closed) return;
     this.unlocked = true;
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctx) this.ctx = new Ctx();
+    this.ctx = wakeContext(this.ctx);
     for (const p of this.peers.values()) {
-      void p.audio.play().catch(() => {});
+      if (p.audio.paused && p.audio.srcObject) void p.audio.play().catch(() => {});
       if (p.stream && !p.analyser) this.listenTo(p);
     }
   }
@@ -124,6 +128,7 @@ export class LobbyVoice {
       return;
     }
     this.unlock();
+    setAudioSession('play-and-record');
     this.setMic('starting');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -143,6 +148,7 @@ export class LobbyVoice {
       track?.addEventListener('ended', () => this.stopMic());
       this.setMic('on');
     } catch {
+      setAudioSession('playback');
       this.setMic('blocked');
     }
   }
@@ -153,6 +159,7 @@ export class LobbyVoice {
     this.micAnalyser = null;
     for (const p of this.peers.values()) this.attachMic(p, null);
     mic?.getTracks().forEach((t) => t.stop());
+    if (mic) setAudioSession('playback');
     if (this.micState === 'on' || this.micState === 'starting') this.setMic('off');
   }
 

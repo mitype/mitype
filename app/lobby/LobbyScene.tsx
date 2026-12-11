@@ -18,6 +18,7 @@ import { MusicControls } from './MusicControls';
 import { ChatBar, ChatLog, MicButton, type ChatLine } from './Social';
 import { LobbyVoice, type MicState } from './lobbyVoice';
 import { music } from './lobbyAudio';
+import { onUserGesture } from './audioUnlock';
 import { GamesScene, useGameStore, useHouse, useTables, type GameSession, type GameView } from './games/Games';
 import { GameHud } from './games/GameHud';
 import { GAME_NAMES } from './games/stations';
@@ -189,13 +190,10 @@ export default function LobbyScene({ userId, username, blocked }: Props) {
     // Local testing only: lets a test check voice connections from the console.
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __lobbyVoice: voice });
     // Voices can only play after a tap or key press.
-    const unlock = () => voice.unlock();
-    window.addEventListener('pointerdown', unlock, { capture: true });
-    window.addEventListener('keydown', unlock, { capture: true });
+    const stopUnlock = onUserGesture(() => voice.unlock());
     return () => {
       off();
-      window.removeEventListener('pointerdown', unlock, { capture: true });
-      window.removeEventListener('keydown', unlock, { capture: true });
+      stopUnlock();
       voice.setListener(null);
       voice.dispose();
     };
