@@ -23,7 +23,7 @@ import { AmazonMasterclassAnnouncementModal } from '../components/AmazonMastercl
 import { CottageBakeryAnnouncementModal } from '../components/CottageBakeryAnnouncementModal';
 import { MomentsAnnouncementModal } from '../components/MomentsAnnouncementModal';
 import { BannerAnnouncementModal } from '../components/BannerAnnouncementModal';
-import { MOMENTS_LIVE, BANNERS_LIVE, TOP_FRIENDS_LIVE, BOOK_CLUB_LIVE } from '../lib/momentsFlags';
+import { MOMENTS_LIVE, BANNERS_LIVE, TOP_FRIENDS_LIVE, BOOK_CLUB_LIVE, LOBBY_LIVE } from '../lib/momentsFlags';
 import { TopFriendsAnnouncementModal } from '../components/TopFriendsAnnouncementModal';
 import { BookClubAnnouncementModal } from '../components/BookClubAnnouncementModal';
 import { PushAnnouncementModal } from '../components/PushAnnouncementModal';
@@ -469,6 +469,10 @@ export default function Dashboard() {
               : []),
             ...((BOOK_CLUB_LIVE || isAdmin)
               ? [{ label: 'The Book Club', desc: 'Browse books by Mitype authors and share your own.', href: '/book-club', tone: 'personal' as ActionTone }]
+              : []),
+            // The Lobby: admins only until LOBBY_LIVE is turned on.
+            ...((LOBBY_LIVE || isAdmin)
+              ? [{ label: 'The Lobby', desc: 'A 3D hangout. Walk around, play games and talk live.', href: '/lobby', tone: 'personal' as ActionTone }]
               : []),
             { label: 'The Wave Feed',     desc: 'Scrolling video feed. Watch, like, and post your own.', href: '/wave',         tone: 'wave',    pulse: waveHasNew },
             { label: 'The Current',       desc: 'Text drops, replies, and rich entity embeds.',          href: '/currents',     tone: 'current', pulse: currentHasNew },

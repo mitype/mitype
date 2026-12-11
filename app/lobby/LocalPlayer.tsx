@@ -1,0 +1,539 @@
+'use client';
+// The member in first person. BVHEcctrl handles walking and collisions; the
+// camera sits at eye height inside the (invisible) body and turns with the
+// look layer. This component also handles sitting down, holding a drink
+// (a mug appears in view, lower right) and waving, and sends the pose.
+//
+// BVHEcctrl keeps one module level status object, so there must only ever
+// be one BVHEcctrl on the page: this one. Other people are plain groups.
+
+import { useRef, useState, type MutableRefObject } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import BVHEcctrl, { characterStatus, useJoystickStore, type BVHEcctrlApi } from 'bvhecctrl';
+import { EYE_HEIGHT, PLAYER_CAPSULE, PLAYER_CENTER_Y, SEATED_EYE } from './Avatar';
+import type { LookState } from './LookLayer';
+import type { RemoteSample } from './useLobbyChannel';
+import { SEATS, STAGE, isAtBar, onStage } from './clubLayout';
+import type { SelfState } from './Club';
+import { stationNear } from './games/stations';
+import { Character, type FigureExtras } from './Character';
+import type { FigureState } from './Avatar';
+import type { GameView } from './games/Games';
+import {
+  POSE_HEARTBEAT_MS, POSE_SEND_MS, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
+  DANCES, fovFor, joystickToward, showCamera, type ShowKind, lerp, nearestFreeSeat, occupiedSeats, poseChanged, wrapAngle, type Pose, type Seat,
+} from './lobbyMath';
+
+/** Where a tap sent us. With a seat, we sit down on arrival. */
+interface WalkTarget { x: number; z: number; until: number; seat?: Seat }
+
+/** Requests from the buttons and keys, read and cleared every frame. */
+export interface PlayerActions {
+  sitRequest: boolean;
+  drinkRequest: boolean;
+  danceRequest: boolean;
+  /** Switch to the next dance move (and start dancing if not already). */
+  nextDanceRequest: boolean;
+  /** Current gesture (index into GESTURES) and when it ends. */
+  gesture: number;
+  gestureUntil: number;
+}
+
+/** What the buttons should offer right now. */
+export interface PlayerStatus {
+  canSit: boolean;
+  seated: boolean;
+  atBar: boolean;
+  drink: boolean;
+  dancing: boolean;
+  /** Which dance move is playing (index into DANCES). */
+  danceStyle: number;
+  /** The game you are standing next to, if any (station id). */
+  station: string | null;
+}
+
+const STOP_DISTANCE = 0.3;
+
+const reducedMotion = typeof window !== 'undefined'
+  && typeof window.matchMedia === 'function'
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Eases the camera's field of view toward `target` degrees. */
+function setFov(cam: THREE.Camera, extra: number, dt: number) {
+  const pc = cam as THREE.PerspectiveCamera;
+  if (!pc.isPerspectiveCamera) return;
+  const target = fovFor(pc.aspect, extra);
+  const next = pc.fov + (target - pc.fov) * damp(reducedMotion ? 30 : 4, dt);
+  if (Math.abs(next - pc.fov) < 0.01) return;
+  pc.fov = next;
+  pc.updateProjectionMatrix();
+}
+// --- your own body -------------------------------------------------------------
+// You see the same character everyone else sees. Its head is hidden while the
+// camera is inside it (first person), so looking down shows your chest, legs
+// and feet, and shown again when the camera steps out to show you a move.
+const selfView = { head: false };
+const headOf = new WeakMap<THREE.Object3D, THREE.Object3D | null>();
+const SELF_EXTRAS: FigureExtras = {
+  after(model) {
+    let head = headOf.get(model);
+    if (head === undefined) {
+      head = model.getObjectByName('Head') ?? null;
+      headOf.set(model, head);
+    }
+    if (head) head.scale.setScalar(selfView.head ? 1 : 0.001);
+  },
+};
+/** How far in front of the body's centre your eyes are. */
+const EYE_FORWARD = 0.18;
+
+/** Turns a towards b by fraction k, the short way round. */
+function turnToward(a: number, b: number, k: number): number {
+  return wrapAngle(a + wrapAngle(b - a) * k);
+}
+
+const SEAT_RING_COLOR = new THREE.Color('#7fe3ff').multiplyScalar(2.2);
+const FLOOR = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const MUG_OFFSET = new THREE.Vector3(0.2, -0.2, -0.42);
+
+// Scratch objects reused every frame (only touched inside useFrame).
+const scratch = {
+  fwd: new THREE.Vector3(),
+  hit: new THREE.Vector3(),
+  ndc: new THREE.Vector2(),
+  ray: new THREE.Raycaster(),
+  mug: new THREE.Vector3(),
+};
+
+interface Props {
+  /** Your member id: picks the same character everyone else sees for you. */
+  userId: string;
+  spawn: [number, number];
+  lookRef: MutableRefObject<LookState>;
+  actionsRef: MutableRefObject<PlayerActions>;
+  samples: MutableRefObject<Map<string, RemoteSample>>;
+  /** Where we are and what we are doing, for the screen wall. */
+  selfRef: MutableRefObject<SelfState>;
+  /** Set while playing or watching a game: the camera's view and where the body is. */
+  gameView: MutableRefObject<GameView>;
+  onPose: (pose: Pose) => void;
+  onStatus: (status: PlayerStatus) => void;
+}
+
+export function LocalPlayer({ userId, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus }: Props) {
+  const api = useRef<BVHEcctrlApi>(null);
+  const target = useRef<WalkTarget | null>(null);
+  const steering = useRef(false);
+  const eye = useRef<THREE.Vector3 | null>(null);
+  const sent = useRef<{ pose: Pose | null; at: number }>({ pose: null, at: 0 });
+  const seat = useRef<Seat | null>(null);
+  const drink = useRef(false);
+  const dancing = useRef(false);
+  const danceStyle = useRef(0);
+  const occupied = useRef<{ ids: Set<string>; at: number }>({ ids: new Set(), at: 0 });
+  const status = useRef<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
+  const mug = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const [seated, setSeated] = useState(false);
+  const [inGame, setInGame] = useState(false);
+  const gameMode = useRef(false);
+  const lastBody = useRef<GameView['body']>(null);
+  const lookTarget = useRef(new THREE.Vector3());
+  const motion = useRef({ x: 0, z: 0, has: false, speed: 0, phase: 0 });
+  // your own body, and the camera that steps out to show your moves
+  const selfBody = useRef<THREE.Group>(null);
+  const selfFig = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
+  const bodyYaw = useRef<number | null>(null);
+  const show = useRef<{ k: number; kind: ShowKind; until: number; danceYaw: number; danceLook: number; wasDancing: boolean }>({ k: 0, kind: 'gesture', until: 0, danceYaw: 0, danceLook: 0, wasDancing: false });
+
+  useFrame((state, dt) => {
+    const ctl = api.current;
+    const group = ctl?.group;
+    if (!ctl || !group) return;
+    const pos = group.position;
+    const cam = state.camera;
+    const look = lookRef.current;
+    const acts = actionsRef.current;
+    const now = performance.now();
+
+    // Safety net: if anything ever drops the player through the floor, put them back.
+    if (pos.y < -4) {
+      ctl.resetLinVel();
+      pos.set(spawn[0], PLAYER_CENTER_Y + 0.3, spawn[1]);
+    }
+
+    // At a game: the camera glides to the game's view and the body stays at its spot.
+    const gv = gameView.current;
+    if (gv.view) {
+      if (!gameMode.current) {
+        gameMode.current = true;
+        setInGame(true);
+        target.current = null;
+        if (steering.current) { ctl.setMovement({ joystick: { x: 0, y: 0 } }); steering.current = false; }
+        ctl.resetLinVel();
+        seat.current = null;
+        setSeated(false);
+        dancing.current = false;
+        lookTarget.current.set(gv.view.tx, gv.view.ty, gv.view.tz);
+      }
+      if (gv.body) lastBody.current = gv.body;
+      // Keys pressed during a game should not fire afterwards.
+      acts.sitRequest = false;
+      acts.drinkRequest = false;
+      acts.danceRequest = false;
+      acts.nextDanceRequest = false;
+      look.tap = null;
+      const v = gv.view;
+      const k = damp(4, dt);
+      if (!eye.current) eye.current = cam.position.clone();
+      eye.current.set(lerp(eye.current.x, v.px, k), lerp(eye.current.y, v.py, k), lerp(eye.current.z, v.pz, k));
+      const lt = lookTarget.current;
+      lt.set(lerp(lt.x, v.tx, k), lerp(lt.y, v.ty, k), lerp(lt.z, v.tz, k));
+      cam.position.copy(eye.current);
+      cam.lookAt(lt);
+      setFov(cam, 0, dt);
+      cam.updateMatrixWorld();
+      if (mug.current) mug.current.visible = false;
+      if (ring.current) ring.current.visible = false;
+      // Your own body is not drawn at a game: the game camera sits where your head is.
+      if (selfBody.current) selfBody.current.visible = false;
+      show.current.k = 0;
+      selfView.head = false;
+      const st0 = status.current;
+      if (st0.station !== null || st0.canSit || st0.dancing) {
+        status.current = { ...st0, canSit: false, dancing: false, station: null };
+        onStatus(status.current);
+      }
+      const body = gv.body;
+      const me0 = selfRef.current;
+      me0.x = body ? body.x : pos.x;
+      me0.z = body ? body.z : pos.z;
+      me0.dancing = false;
+      me0.gesture = 0;
+      if (now - sent.current.at >= POSE_SEND_MS) {
+        const pose = body
+          ? (body.seat !== null
+            ? encodePose(body.x, body.z, body.r, 's', { seatHeight: body.seat })
+            : encodePose(body.x, body.z, body.r, 'i'))
+          : encodePose(pos.x, pos.z, bodyYawFromCamera(look.yaw), 'i');
+        if (poseChanged(sent.current.pose, pose) || now - sent.current.at > POSE_HEARTBEAT_MS) {
+          onPose(pose);
+          sent.current = { pose, at: now };
+        }
+      }
+      return;
+    }
+    if (gameMode.current) {
+      // Back from a game: stand up beside it, facing it.
+      gameMode.current = false;
+      setInGame(false);
+      const b = lastBody.current;
+      lastBody.current = null;
+      if (b) {
+        const back = b.seat !== null ? 0.55 : 0;
+        pos.set(b.x - Math.sin(b.r) * back, PLAYER_CENTER_Y + 0.05, b.z - Math.cos(b.r) * back);
+        ctl.resetLinVel();
+        look.yaw = wrapAngle(b.r - Math.PI);
+        look.pitch = 0;
+      }
+      eye.current = null;
+    }
+
+    // Who is sitting where (checked a few times a second).
+    if (now - occupied.current.at > 300) {
+      occupied.current = {
+        ids: occupiedSeats(SEATS, [...samples.current.values()].map((s) => s.pose)),
+        at: now,
+      };
+    }
+
+    const stopSteering = () => {
+      target.current = null;
+      if (steering.current) {
+        ctl.setMovement({ joystick: { x: 0, y: 0 } });
+        steering.current = false;
+      }
+    };
+
+    const sitOn = (s: Seat) => {
+      seat.current = s;
+      stopSteering();
+      ctl.resetLinVel();
+      // Look the way the seat faces.
+      look.yaw = wrapAngle(s.r - Math.PI);
+      look.pitch = 0;
+      setSeated(true);
+    };
+
+    // Sit down, or stand up.
+    if (acts.sitRequest) {
+      acts.sitRequest = false;
+      const current = seat.current;
+      if (current) {
+        seat.current = null;
+        ctl.resetLinVel();
+        const floor = onStage(current.exitX, current.exitZ) ? STAGE.height : 0;
+        pos.set(current.exitX, floor + PLAYER_CENTER_Y + 0.05, current.exitZ);
+        setSeated(false);
+      } else {
+        const s = nearestFreeSeat(SEATS, pos.x, pos.z, occupied.current.ids);
+        if (s) sitOn(s);
+      }
+    }
+    const sitting = seat.current;
+
+    // Grab a drink at the bar, or put it down anywhere.
+    const atBar = !sitting && isAtBar(pos.x, pos.z);
+    if (acts.drinkRequest) {
+      acts.drinkRequest = false;
+      if (drink.current) drink.current = false;
+      else if (atBar) drink.current = true;
+    }
+    const gesture = now < acts.gestureUntil ? acts.gesture : 0;
+    // Dance on the spot; walking off or sitting down stops it.
+    const anim = characterStatus.animationStatus;
+    const walking = anim === 'WALK' || anim === 'RUN';
+    const running = anim === 'RUN';
+    if (acts.danceRequest) {
+      acts.danceRequest = false;
+      dancing.current = !dancing.current && !sitting;
+    }
+    if (acts.nextDanceRequest) {
+      acts.nextDanceRequest = false;
+      if (!sitting) {
+        if (dancing.current) danceStyle.current = (danceStyle.current + 1) % DANCES.length;
+        dancing.current = true;
+      }
+    }
+    if (dancing.current && (walking || sitting)) dancing.current = false;
+
+    // Which way your body faces: the seat's way, frozen while dancing (so you
+    // can drag the view around yourself), otherwise turning with the view.
+    const sh = show.current;
+    if (dancing.current && !sh.wasDancing) {
+      sh.danceYaw = bodyYaw.current ?? bodyYawFromCamera(look.yaw);
+      sh.danceLook = look.yaw;
+    }
+    sh.wasDancing = dancing.current;
+    const wantYaw = sitting ? sitting.r : dancing.current ? sh.danceYaw : bodyYawFromCamera(look.yaw);
+    bodyYaw.current = bodyYaw.current === null ? wantYaw : turnToward(bodyYaw.current, wantYaw, damp(14, dt));
+    const yaw = bodyYaw.current;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const floorY = pos.y - PLAYER_CENTER_Y;
+
+    // First-person camera: eye height (lower when seated), a little in front of
+    // the body's centre (where eyes are), turned by the look layer.
+    const wantX = (sitting ? sitting.x : pos.x) + fwdX * EYE_FORWARD;
+    const wantZ = (sitting ? sitting.z : pos.z) + fwdZ * EYE_FORWARD;
+    const wantY = sitting ? sitting.height + SEATED_EYE : pos.y - PLAYER_CENTER_Y + EYE_HEIGHT;
+    if (!eye.current) eye.current = new THREE.Vector3(wantX, wantY, wantZ);
+    const ek = damp(sitting || seated ? 7 : 14, dt);
+    eye.current.set(lerp(eye.current.x, wantX, ek), lerp(eye.current.y, wantY, ek), lerp(eye.current.z, wantZ, ek));
+    // While walking, follow the body exactly sideways (only smooth the height).
+    if (!sitting && !seated) eye.current.set(wantX, eye.current.y, wantZ);
+    cam.rotation.order = 'YXZ';
+    cam.rotation.set(look.pitch, look.yaw, 0);
+    cam.position.copy(eye.current);
+
+    // A gentle head bob while walking, and a slightly wider view when running.
+    const mv = motion.current;
+    const speed = dt > 0 && mv.has ? Math.hypot(pos.x - mv.x, pos.z - mv.z) / dt : 0;
+    mv.x = pos.x;
+    mv.z = pos.z;
+    mv.has = true;
+    mv.speed += (Math.min(speed, 6) - mv.speed) * damp(8, dt);
+    if (!sitting && !seated && !reducedMotion) {
+      mv.phase += mv.speed * dt * 4.4;
+      const amount = Math.min(mv.speed / 1.7, 1.4);
+      cam.position.y += Math.sin(mv.phase * 2) * 0.022 * amount;
+      cam.rotation.z = Math.sin(mv.phase) * 0.006 * amount;
+    }
+    setFov(cam, mv.speed > 2.6 ? 5 : 0, dt);
+
+    // Showing your move: wave, clap or cheer step the camera out over your
+    // shoulder (or in front of your seat); dancing swings it round to face you.
+    let kind: ShowKind | null = null;
+    if (dancing.current) kind = 'dance';
+    else if (gesture >= 1 && gesture <= 3) kind = sitting ? 'seated' : 'gesture';
+    // Hold the view a moment after a gesture ends, so you see it finish.
+    if (kind) {
+      sh.kind = kind;
+      sh.until = now + (kind === 'dance' ? 0 : 700);
+    } else if (now < sh.until) {
+      kind = sh.kind;
+    }
+    sh.k += ((kind ? 1 : 0) - sh.k) * damp(kind ? 3.2 : 4.2, dt);
+    if (sh.k < 0.001) sh.k = 0;
+    const out = sh.k * sh.k * (3 - 2 * sh.k);
+    selfView.head = out > 0.2;
+    if (out > 0) {
+      const bx = sitting ? sitting.x : pos.x;
+      const bz = sitting ? sitting.z : pos.z;
+      const by = sitting ? 0 : floorY;
+      const v = showCamera(sh.kind, bx, by, bz, yaw, wrapAngle(look.yaw - sh.danceLook), sitting ? sitting.height : 0);
+      cam.updateMatrixWorld();
+      cam.getWorldDirection(scratch.fwd);
+      const fx = cam.position.x + scratch.fwd.x * 4;
+      const fy = cam.position.y + scratch.fwd.y * 4;
+      const fz = cam.position.z + scratch.fwd.z * 4;
+      cam.position.set(lerp(cam.position.x, v[0], out), lerp(cam.position.y, v[1], out), lerp(cam.position.z, v[2], out));
+      cam.lookAt(lerp(fx, v[3], out), lerp(fy, v[4], out), lerp(fz, v[5], out));
+    }
+    cam.updateMatrixWorld();
+
+    // Your body: where you stand (or sit), doing what everyone else sees.
+    const sb = selfBody.current;
+    if (sb) {
+      sb.visible = true;
+      if (sitting) sb.position.set(sitting.x, 0, sitting.z);
+      else sb.position.set(pos.x, floorY, pos.z);
+      sb.rotation.set(0, yaw, 0);
+    }
+    const fig = selfFig.current;
+    fig.a = sitting ? 's' : running ? 'r' : walking ? 'w' : 'i';
+    fig.h = sitting ? sitting.height : 0;
+    fig.g = gesture;
+    fig.e = gesture === 1;
+    fig.m = dancing.current;
+    fig.k = danceStyle.current;
+    // In first person the drink is drawn in front of the camera; once the
+    // camera steps out, your character holds it instead.
+    fig.d = drink.current && out > 0.5;
+
+    // The drink in hand, lower right of the view.
+    if (mug.current) {
+      mug.current.visible = drink.current && out < 0.5;
+      if (drink.current) {
+        scratch.mug.copy(MUG_OFFSET).applyQuaternion(cam.quaternion).add(cam.position);
+        mug.current.position.copy(scratch.mug);
+        mug.current.quaternion.copy(cam.quaternion);
+      }
+    }
+
+    // A tap on the screen becomes a walk target where it meets the floor.
+    if (look.tap) {
+      const t = look.tap;
+      look.tap = null;
+      if (!sitting) {
+        const rect = state.gl.domElement.getBoundingClientRect();
+        scratch.ndc.set(((t.x - rect.left) / rect.width) * 2 - 1, -((t.y - rect.top) / rect.height) * 2 + 1);
+        scratch.ray.setFromCamera(scratch.ndc, cam);
+        const hit = scratch.ray.ray.intersectPlane(FLOOR, scratch.hit);
+        if (hit && hit.distanceTo(cam.position) < 30) {
+          // Tapped a free seat? Walk to it and sit down when there.
+          const chosen = nearestFreeSeat(SEATS, hit.x, hit.z, occupied.current.ids, 0.75);
+          if (chosen) {
+            target.current = { x: chosen.exitX, z: chosen.exitZ, until: now + 12000, seat: chosen };
+          } else {
+            const [x, z] = clampWalkTarget(hit.x, hit.z);
+            target.current = { x, z, until: now + 8000 };
+          }
+        }
+      }
+    }
+
+    // Steer toward the target with a virtual joystick until close enough.
+    const goal = target.current;
+    if (goal && !sitting) {
+      const dx = goal.x - pos.x;
+      const dz = goal.z - pos.z;
+      const toSeat = goal.seat ? Math.hypot(goal.seat.x - pos.x, goal.seat.z - pos.z) : Infinity;
+      if (goal.seat && (Math.hypot(dx, dz) < 0.45 || toSeat < 1.05) && !occupied.current.ids.has(goal.seat.id)) {
+        sitOn(goal.seat);
+      } else if (useJoystickStore.getState().joystickActive || now > goal.until || Math.hypot(dx, dz) < STOP_DISTANCE) {
+        stopSteering();
+      } else {
+        cam.getWorldDirection(scratch.fwd);
+        ctl.setMovement({ joystick: joystickToward(dx, dz, scratch.fwd.x, scratch.fwd.z) });
+        steering.current = true;
+      }
+    } else if (steering.current) {
+      stopSteering();
+    }
+
+    // Tell the buttons what to offer, only when something changes.
+    const nearSeat = sitting ? null : nearestFreeSeat(SEATS, pos.x, pos.z, occupied.current.ids);
+    const canSit = !!nearSeat;
+    const near = sitting ? null : stationNear(pos.x, pos.z)?.id ?? null;
+
+    // A soft ring marks the seat that Sit (or E) would take.
+    const r = ring.current;
+    if (r) {
+      r.visible = !!nearSeat;
+      if (nearSeat) {
+        r.position.set(nearSeat.x, nearSeat.height + 0.03, nearSeat.z);
+        const pulse = 1 + Math.sin(now / 260) * 0.06;
+        r.scale.set(pulse, pulse, pulse);
+      }
+    }
+
+    // Tell the screen wall where we are.
+    const me = selfRef.current;
+    me.x = sitting ? sitting.x : pos.x;
+    me.z = sitting ? sitting.z : pos.z;
+    me.dancing = dancing.current;
+    me.gesture = gesture;
+    const st = status.current;
+    if (st.canSit !== canSit || st.seated !== !!sitting || st.atBar !== atBar || st.drink !== drink.current || st.dancing !== dancing.current || st.danceStyle !== danceStyle.current || st.station !== near) {
+      status.current = { canSit, seated: !!sitting, atBar, drink: drink.current, dancing: dancing.current, danceStyle: danceStyle.current, station: near };
+      onStatus(status.current);
+    }
+
+    // Send the pose a few times a second while moving, and a heartbeat when still.
+    if (now - sent.current.at < POSE_SEND_MS) return;
+    const pose = sitting
+      ? encodePose(sitting.x, sitting.z, sitting.r, 's', { drink: drink.current, gesture, seatHeight: sitting.height })
+      : encodePose(pos.x, pos.z, bodyYawFromCamera(look.yaw), running ? 'r' : walking ? 'w' : 'i', {
+        drink: drink.current, gesture, dance: dancing.current, danceStyle: danceStyle.current,
+      });
+    if (poseChanged(sent.current.pose, pose) || now - sent.current.at > POSE_HEARTBEAT_MS) {
+      onPose(pose);
+      sent.current = { pose, at: now };
+    }
+  });
+
+  return (
+    <>
+      <BVHEcctrl
+        ref={api}
+        position={[spawn[0], PLAYER_CENTER_Y + 0.3, spawn[1]]}
+        colliderCapsuleArgs={PLAYER_CAPSULE}
+        delay={0.3}
+        maxWalkSpeed={1.7}
+        maxRunSpeed={4}
+        jumpVel={0}
+        paused={seated || inGame}
+      />
+      {/* your own body (its head hidden while you look out through it) */}
+      <group ref={selfBody} visible={false}>
+        <Character id={userId} stateRef={selfFig} extras={SELF_EXTRAS} />
+      </group>
+      {/* marks the seat you would sit on */}
+      <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={10}>
+        <ringGeometry args={[0.36, 0.42, 40]} />
+        <meshBasicMaterial color={SEAT_RING_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
+      </mesh>
+      {/* your own drink, drawn in front of the camera */}
+      <group ref={mug} visible={false}>
+        <mesh renderOrder={20}>
+          <cylinderGeometry args={[0.045, 0.04, 0.1, 20]} />
+          <meshStandardMaterial color="#d9cfc2" roughness={0.45} />
+        </mesh>
+        <mesh position={[0.055, 0, 0]} rotation={[0, 0, Math.PI / 2]} renderOrder={20}>
+          <torusGeometry args={[0.025, 0.008, 8, 16]} />
+          <meshStandardMaterial color="#d9cfc2" roughness={0.45} />
+        </mesh>
+        <mesh position={[0, 0.046, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={20}>
+          <circleGeometry args={[0.04, 18]} />
+          <meshStandardMaterial color="#3a2214" roughness={0.15} />
+        </mesh>
+        <mesh position={[-0.005, -0.07, 0.01]} rotation={[0.3, 0, 0.2]} renderOrder={20}>
+          <capsuleGeometry args={[0.035, 0.08, 4, 10]} />
+          <meshStandardMaterial color="#c68e68" roughness={0.55} />
+        </mesh>
+      </group>
+    </>
+  );
+}

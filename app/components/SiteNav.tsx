@@ -22,7 +22,7 @@ import { NotificationBell } from './NotificationBell';
 import { UnreadBadge } from './UnreadBadge';
 import { useUnreadCounts } from '../lib/useUnreadCounts';
 import { supabase } from '../lib/supabaseClient';
-import { MOMENTS_LIVE, BOOK_CLUB_LIVE } from '../lib/momentsFlags';
+import { MOMENTS_LIVE, BOOK_CLUB_LIVE, LOBBY_LIVE } from '../lib/momentsFlags';
 import { isActingAsOfficial, switchToOfficial, switchBackFromOfficial, clearOfficialReturn } from '../lib/officialProfile';
 import { toast } from '../lib/toast';
 import { PushNotificationsToggle } from './PushNotificationsToggle';
@@ -368,8 +368,12 @@ export function SiteNav({
               <NavLink href="/businesses"  label="Small Businesses" accent="var(--brand-business)" />
             </>
           ))}
-          {renderGroup('community', 'Community', ['/meetups', '/projects'], (
+          {renderGroup('community', 'Community', ['/meetups', '/projects', '/lobby'], (
             <>
+              {/* The Lobby: admins only until LOBBY_LIVE is turned on. */}
+              {(LOBBY_LIVE || isAdmin) && (
+                <NavLink href="/lobby" label="The Lobby" accent="var(--brand-personal)" />
+              )}
               <NavLink href="/meetups"  label="Local Meetups" accent="var(--brand-market)" />
               <NavLink href="/projects" label="Project Rooms" accent="var(--brand-personal)" />
             </>

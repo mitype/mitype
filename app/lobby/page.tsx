@@ -1,0 +1,90 @@
+'use client';
+// /lobby: the virtual hangout lobby (under construction).
+//
+// A 3D cafe where members walk around as avatars with their username above
+// their head. Phase 1: empty room, capsule avatars, joystick and tap to
+// walk, everyone in the room sees each other move.
+//
+// Access: active or trialing members only, and while LOBBY_LIVE is false,
+// admins only. The 3D code is loaded lazily, after the check passes, so
+// nobody else ever downloads it.
+
+import './lobby.css';
+import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import { supabase } from '../lib/supabaseClient';
+import { hasActiveAccess } from '../lib/access';
+import { LOBBY_LIVE } from '../lib/momentsFlags';
+
+const LobbyScene = dynamic(() => import('./LobbyScene'), {
+  ssr: false,
+  loading: () => <div className="lb-center">Setting up the room</div>,
+});
+
+interface Me { id: string; username: string; blocked: ReadonlySet<string> }
+
+// Local testing only: /lobby?seat=2 in a second tab joins as a second person,
+// so movement sync can be checked with one account. Ignored in production.
+function testSeatKey(userId: string): string {
+  if (process.env.NODE_ENV === 'production') return userId;
+  const seat = new URLSearchParams(window.location.search).get('seat');
+  return seat && /^[0-9]{1,2}$/.test(seat) ? `${userId}~${seat}` : userId;
+}
+
+export default function LobbyPage() {
+  const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (cancelled) return;
+        if (!user) { router.replace('/login'); return; }
+
+        const [{ data: sub }, { data: profile }] = await Promise.all([
+          supabase.from('subscriptions').select('status').eq('user_id', user.id).maybeSingle(),
+          supabase.from('profiles').select('is_admin, username').eq('user_id', user.id).maybeSingle(),
+        ]);
+        if (cancelled) return;
+        if (!hasActiveAccess(sub?.status)) { router.replace('/subscription'); return; }
+        if (!LOBBY_LIVE && !profile?.is_admin) { router.replace('/dashboard'); return; }
+
+        // People this member has blocked never appear in their lobby.
+        // The table may not exist in every environment, so a failure here
+        // just means an empty list.
+        const blocked = new Set<string>();
+        const { data: rows } = await supabase
+          .from('blocked_users')
+          .select('blocked_user_id')
+          .eq('user_id', user.id);
+        for (const r of (rows ?? []) as Array<{ blocked_user_id: string }>) blocked.add(r.blocked_user_id);
+        if (cancelled) return;
+
+        setMe({ id: testSeatKey(user.id), username: profile?.username ?? '', blocked });
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [router]);
+
+  return (
+    <div className="lb-root" data-no-swipe-back="true">
+      <header className="lb-header">
+        <button type="button" className="lb-close" onClick={() => router.push('/dashboard')} aria-label="Leave the lobby">
+          <span aria-hidden="true">×</span>
+        </button>
+        <h1 className="lb-title">The Lobby</h1>
+        {!LOBBY_LIVE && <span className="lb-badge">Owner preview</span>}
+      </header>
+
+      {failed && <div className="lb-center">Something went wrong. Please reload the page.</div>}
+      {!failed && !me && <div className="lb-center">Checking your access</div>}
+      {me && <LobbyScene userId={me.id} username={me.username} blocked={me.blocked} />}
+    </div>
+  );
+}

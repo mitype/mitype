@@ -15,3 +15,8 @@ export const TOP_FRIENDS_LIVE = true;
 // before members see it. Live now: run supabase-book-club.sql and
 // supabase-book-club-announcement.sql before pushing.
 export const BOOK_CLUB_LIVE = true;
+
+// Release switch for The Lobby (/lobby, the 3D hangout). While false, only
+// admins can open it or see its entry points (the Community menu and the
+// dashboard's Explore list). Keep this false until the owner says it is ready.
+export const LOBBY_LIVE = false;

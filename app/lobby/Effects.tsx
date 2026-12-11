@@ -1,0 +1,52 @@
+'use client';
+// Camera effects that make the room read as real and the club glow.
+//
+// Computers: soft shadow where things meet (ambient occlusion), bloom on
+// everything bright, a touch of lens colour fringing at the edges, fine film
+// grain, a little extra contrast and colour, a vignette and filmic tone
+// mapping. Phones: bloom, colour, vignette and tone mapping, with SMAA to
+// smooth jagged edges (cheaper than the multisampling computers use).
+
+import {
+  Bloom, BrightnessContrast, ChromaticAberration, EffectComposer, HueSaturation, N8AO, Noise, SMAA, ToneMapping, Vignette,
+} from '@react-three/postprocessing';
+import { BlendFunction, ToneMappingMode } from 'postprocessing';
+import { Vector2 } from 'three';
+import type { Quality } from './Club';
+
+const FRINGE = new Vector2(0.0005, 0.0004);
+
+export function Effects({ quality }: { quality: Quality }) {
+  const bloom = <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.2} intensity={1.15} radius={0.72} />;
+  const grade = (
+    <>
+      <HueSaturation saturation={0.08} />
+      <BrightnessContrast contrast={0.06} />
+    </>
+  );
+  const vignette = <Vignette offset={0.3} darkness={0.55} />;
+  const tone = <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />;
+
+  if (quality === 'high') {
+    return (
+      <EffectComposer multisampling={4}>
+        <N8AO halfRes aoRadius={1.1} intensity={2.6} distanceFalloff={1.2} quality="medium" />
+        {bloom}
+        <ChromaticAberration offset={FRINGE} radialModulation modulationOffset={0.45} />
+        {grade}
+        {vignette}
+        {tone}
+        <Noise premultiply blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.32} />
+      </EffectComposer>
+    );
+  }
+  return (
+    <EffectComposer multisampling={0}>
+      {bloom}
+      {grade}
+      {vignette}
+      {tone}
+      <SMAA />
+    </EffectComposer>
+  );
+}

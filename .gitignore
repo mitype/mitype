@@ -50,3 +50,6 @@ marketing/videos/
 /marketing/videos/
 .env*
 !.env.example
+
+# lobby raw art downloads and backups (not for the repo)
+/lobby-assets/

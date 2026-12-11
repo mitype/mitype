@@ -1,0 +1,504 @@
+'use client';
+// Other members as Mixamo characters (public/lobby/characters), animated with
+// Mixamo motion clips (public/lobby/anims). Every character shares one rig
+// layout, so the same clips drive all ten.
+//
+// Full body moves (idle, walk, run, sit, the dances, and gestures or a drink
+// while standing still) crossfade into each other. Gestures while sitting or
+// walking, and holding a drink, are layered on the upper body only, so a
+// seated person can wave without standing up.
+//
+// While a character or the clips are loading, or if they fail to load, the
+// simple jointed figure from Avatar.tsx stands in.
+
+import { Component, Suspense, useEffect, useMemo, type MutableRefObject, type ReactNode } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { HumanFigure, type FigureState } from './Avatar';
+import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
+
+const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
+/** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
+const UPPER_ONLY: ReadonlySet<string> = new Set(['talk']);
+const CLIP_NAMES = ['idle', 'walk', 'run', 'sit', ...DANCES, ...FULL_GESTURES, 'drink'] as const;
+const ANIM_URLS = CLIP_NAMES.map((n) => `/lobby/anims/${n}.glb`);
+const characterUrl = (name: string) => `/lobby/characters/${name}.glb`;
+
+/** Bones above the waist, for upper body layers. */
+const UPPER_BODY = /^(Spine|Neck|Head|LeftShoulder|LeftArm|LeftForeArm|LeftHand|RightShoulder|RightArm|RightForeArm|RightHand)/;
+/** How far the hips bone sits above a seat cushion. */
+const HIPS_ABOVE_SEAT = 0.1;
+/** Natural speeds of the walk and run clips, metres a second, to match steps to movement. */
+const WALK_SPEED = 1.45;
+const RUN_SPEED = 3.6;
+const FADE = 0.3;
+
+interface ClipSet {
+  /** Full body clips by name. */
+  full: Map<string, THREE.AnimationClip>;
+  /** Upper body additive layers by name (wave, clap, cheer, drink). */
+  layers: Map<string, THREE.AnimationClip>;
+  /**
+   * For gestures made while sitting: the arm (or arms) that actually move in
+   * the clip, taken as they are (not added on top of the seated pose, which
+   * would swing a raised hand in front of the face).
+   */
+  arms: Map<string, THREE.QuaternionKeyframeTrack[]>;
+}
+
+/** Gestures that use the clip's own arm movement while seated. */
+const SEATED_ARMS = ['wave', 'clap', 'cheer'] as const;
+const ARM_BONES = /^(Left|Right)(Shoulder|Arm|ForeArm|Hand)/;
+
+/** Largest angle (radians) a quaternion track turns away from a reference rotation. */
+function maxTurn(track: THREE.KeyframeTrack | undefined, ref: THREE.Quaternion): number {
+  if (!track) return 0;
+  const q = new THREE.Quaternion();
+  let most = 0;
+  for (let i = 0; i < track.values.length; i += 4) {
+    q.fromArray(track.values, i);
+    most = Math.max(most, q.angleTo(ref));
+  }
+  return most;
+}
+
+/** The arm tracks of a gesture, keeping only the arms that really move (a wave moves one). */
+function movingArms(clip: THREE.AnimationClip, rest: THREE.AnimationClip): THREE.QuaternionKeyframeTrack[] {
+  const out: THREE.QuaternionKeyframeTrack[] = [];
+  for (const side of ['Left', 'Right']) {
+    const restOf = (bone: string) => {
+      const t = rest.tracks.find((tr) => tr.name === `${bone}.quaternion`);
+      return t ? new THREE.Quaternion().fromArray(t.values, 0) : new THREE.Quaternion();
+    };
+    const find = (bone: string) => clip.tracks.find((tr) => tr.name === `${bone}.quaternion`);
+    const turn = Math.max(maxTurn(find(`${side}Arm`), restOf(`${side}Arm`)), maxTurn(find(`${side}ForeArm`), restOf(`${side}ForeArm`)));
+    if (turn < 0.6) continue; // about 35 degrees: this arm stays down
+    for (const tr of clip.tracks) {
+      const bone = tr.name.split('.')[0];
+      if (tr.name.endsWith('.quaternion') && ARM_BONES.test(bone) && bone.startsWith(side)) out.push(tr as THREE.QuaternionKeyframeTrack);
+    }
+  }
+  return out;
+}
+
+/** Height of the Hips bone in a scene's rest pose. */
+function restHipsY(scene: THREE.Object3D): number {
+  const hips = scene.getObjectByName('Hips');
+  return hips ? hips.position.y : 0.94;
+}
+
+/**
+ * Removes travel from the hips (dances drift around the floor) while keeping
+ * the sway, and scales hip height to this character's leg length.
+ */
+function fitHips(clip: THREE.AnimationClip, scale: number): THREE.AnimationClip {
+  const out = clip.clone();
+  for (const track of out.tracks) {
+    if (track.name !== 'Hips.position') continue;
+    track.values = track.values.slice();
+    const v = track.values;
+    const n = v.length / 3;
+    if (n < 1) continue;
+    const t = track.times;
+    const span = t[n - 1] - t[0] || 1;
+    const dx = v[(n - 1) * 3] - v[0];
+    const dz = v[(n - 1) * 3 + 2] - v[2];
+    for (let i = 0; i < n; i++) {
+      const f = (t[i] - t[0]) / span;
+      v[i * 3] = (v[i * 3] - v[0] - dx * f) * scale;
+      v[i * 3 + 1] *= scale;
+      v[i * 3 + 2] = (v[i * 3 + 2] - v[2] - dz * f) * scale;
+    }
+  }
+  return out;
+}
+
+function upperBody(clip: THREE.AnimationClip, name: string): THREE.AnimationClip {
+  const tracks = clip.tracks.filter((tr) => UPPER_BODY.test(tr.name) && tr.name.endsWith('.quaternion'));
+  return new THREE.AnimationClip(name, clip.duration, tracks.map((tr) => tr.clone()));
+}
+
+/**
+ * An upper body layer that adds its motion on top of whatever the legs are
+ * doing. Measured against the relaxed idle pose (arms down), because some
+ * gestures start with the arm already raised.
+ */
+function upperBodyLayer(clip: THREE.AnimationClip, rest: THREE.AnimationClip): THREE.AnimationClip {
+  return THREE.AnimationUtils.makeClipAdditive(upperBody(clip, `${clip.name}-layer`), 0, upperBody(rest, 'rest'), 0);
+}
+
+function buildClips(anims: ReadonlyArray<{ animations: THREE.AnimationClip[]; scene: THREE.Object3D }>, character: THREE.Object3D): ClipSet {
+  const scale = restHipsY(character) / restHipsY(anims[0].scene);
+  const full = new Map<string, THREE.AnimationClip>();
+  const layers = new Map<string, THREE.AnimationClip>();
+  CLIP_NAMES.forEach((name, i) => {
+    const src = anims[i]?.animations[0];
+    if (!src) return;
+    const fitted = fitHips(src, scale);
+    fitted.name = name;
+    full.set(name, fitted);
+  });
+  const rest = anims[0]?.animations[0];
+  if (rest) {
+    for (const name of ['drink', ...FULL_GESTURES]) {
+      const src = anims[CLIP_NAMES.indexOf(name as (typeof CLIP_NAMES)[number])]?.animations[0];
+      if (src) layers.set(name, upperBodyLayer(src, rest));
+    }
+  }
+  const arms = new Map<string, THREE.QuaternionKeyframeTrack[]>();
+  if (rest) {
+    for (const name of SEATED_ARMS) {
+      const src = anims[CLIP_NAMES.indexOf(name)]?.animations[0];
+      if (src) arms.set(name, movingArms(src, rest));
+    }
+  }
+  return { full, layers, arms };
+}
+
+const scratchPos = new THREE.Vector3();
+
+const clipCache = new WeakMap<THREE.Object3D, ClipSet>();
+
+/** Clips fitted to one character, built once and shared by everyone who looks like them. */
+function clipsFor(character: THREE.Object3D, anims: ReadonlyArray<{ animations: THREE.AnimationClip[]; scene: THREE.Object3D }>): ClipSet {
+  let set = clipCache.get(character);
+  if (!set) {
+    set = buildClips(anims, character);
+    clipCache.set(character, set);
+  }
+  return set;
+}
+
+/** Hair and lashes with cut out edges draw cleanly without sorting problems. */
+function tidyMaterials(scene: THREE.Object3D) {
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.frustumCulled = false;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of list) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.transparent) {
+        std.transparent = false;
+        std.alphaTest = 0.45;
+        std.depthWrite = true;
+      }
+      if ('metalness' in std) std.metalness = Math.min(std.metalness, 0.1);
+      std.needsUpdate = true;
+    }
+  });
+}
+
+function makeMug(): THREE.Group {
+  const g = new THREE.Group();
+  const cup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.036, 0.1, 18),
+    new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.3 }),
+  );
+  const coffee = new THREE.Mesh(
+    new THREE.CircleGeometry(0.038, 18),
+    new THREE.MeshStandardMaterial({ color: '#3a2214', roughness: 0.2 }),
+  );
+  coffee.rotation.x = -Math.PI / 2;
+  coffee.position.y = 0.045;
+  g.add(cup, coffee);
+  g.visible = false;
+  return g;
+}
+
+/** Optional changes for a special figure (the robot DJ). */
+export interface FigureExtras {
+  /** Changes the figure's own copy of the model once, in its rest pose. */
+  dress?: (model: THREE.Object3D) => void;
+  /** Runs after each animation step, to adjust the pose (aim hands, nod). */
+  after?: (model: THREE.Object3D, dt: number, time: number) => void;
+}
+
+/** One animated character: its own copy of the model, mixer and actions. */
+class Rig {
+  readonly root: THREE.Group;
+  private readonly model: THREE.Object3D;
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly full = new Map<string, THREE.AnimationAction>();
+  private readonly layers = new Map<string, THREE.AnimationAction>();
+  private readonly mug: THREE.Group;
+  private readonly sitHipsY: number;
+  private current = '';
+  private lastPos = new THREE.Vector3();
+  private hasLast = false;
+  private speed = 0;
+  private lift = 0;
+  private readonly tmp = new THREE.Vector3();
+
+  private readonly after: FigureExtras['after'];
+  private time = 0;
+  /** Seated gestures: each moving arm bone with a sampler for its clip track. */
+  private readonly arms = new Map<string, Array<{ bone: THREE.Object3D; sample: THREE.Interpolant }>>();
+  private readonly armWeight = new Map<string, number>();
+  private readonly lastWant = new Map<string, number>();
+  private readonly tmpQ = new THREE.Quaternion();
+
+  constructor(source: THREE.Object3D, clips: ClipSet, extras?: FigureExtras) {
+    this.model = cloneSkinned(source);
+    this.after = extras?.after;
+    if (extras?.dress) {
+      this.model.updateMatrixWorld(true);
+      extras.dress(this.model);
+    }
+    this.root = new THREE.Group();
+    this.root.add(this.model);
+    this.mixer = new THREE.AnimationMixer(this.model);
+    for (const [name, clip] of clips.full) {
+      this.full.set(name, this.mixer.clipAction(clip));
+    }
+    for (const [name, clip] of clips.layers) {
+      const a = this.mixer.clipAction(clip);
+      a.blendMode = THREE.AdditiveAnimationBlendMode;
+      a.setEffectiveWeight(0);
+      a.play();
+      this.layers.set(name, a);
+    }
+    for (const [name, tracks] of clips.arms) {
+      const list: Array<{ bone: THREE.Object3D; sample: THREE.Interpolant }> = [];
+      for (const tr of tracks) {
+        const bone = this.model.getObjectByName(tr.name.split('.')[0]);
+        if (bone) list.push({ bone, sample: new THREE.QuaternionLinearInterpolant(tr.times, tr.values, 4, new Float32Array(4)) });
+      }
+      if (list.length) {
+        this.arms.set(name, list);
+        this.armWeight.set(name, 0);
+      }
+    }
+    const sit = clips.full.get('sit');
+    const hips = sit?.tracks.find((t) => t.name === 'Hips.position');
+    // The clip is in the file's own units; a file may scale its whole rig (remy does).
+    this.model.updateMatrixWorld(true);
+    const hipsBone = this.model.getObjectByName('Hips');
+    const unit = hipsBone?.parent ? hipsBone.parent.getWorldScale(this.tmp).y : 1;
+    this.sitHipsY = hips ? hips.values[1] * unit : 0.53;
+    this.mug = makeMug();
+    // The drinking clip lifts the left hand.
+    const hand = this.model.getObjectByName('LeftHand');
+    if (hand) {
+      // Upright in the grip: the cup's axis runs across the hand, not along the fingers.
+      this.mug.position.set(0.03 / unit, 0.08 / unit, 0.04 / unit);
+      this.mug.rotation.set(0, 0, Math.PI / 2);
+      this.mug.scale.setScalar(1 / unit);
+      hand.add(this.mug);
+    }
+    this.play('idle', 0);
+  }
+
+  private play(name: string, fade: number) {
+    if (name === this.current) return;
+    const next = this.full.get(name) ?? this.full.get('idle');
+    if (!next) return;
+    const prev = this.full.get(this.current);
+    next.reset();
+    next.setEffectiveTimeScale(1);
+    next.setEffectiveWeight(1);
+    next.play();
+    if (prev && fade > 0) {
+      next.crossFadeFrom(prev, fade, false);
+    } else if (prev) {
+      prev.stop();
+    }
+    this.current = name;
+  }
+
+  private pending = 0;
+  private frame = 0;
+
+  /**
+   * Advances the figure. Far away figures (or very many of them) animate at
+   * half rate, which is hard to notice and saves work on phones.
+   */
+  update(dt: number, s: FigureState, distance: number) {
+    this.frame++;
+    this.pending += dt;
+    if (distance > 11 && this.frame % 2 === 1) return;
+    dt = this.pending;
+    this.pending = 0;
+    // How fast this person is really moving, to pace their steps.
+    const parent = this.root.parent;
+    if (parent) {
+      parent.getWorldPosition(this.tmp);
+      if (this.hasLast && dt > 0) {
+        const v = Math.hypot(this.tmp.x - this.lastPos.x, this.tmp.z - this.lastPos.z) / dt;
+        this.speed += (Math.min(v, 8) - this.speed) * damp(6, dt);
+      }
+      this.lastPos.copy(this.tmp);
+      this.hasLast = true;
+    }
+
+    const sitting = s.a === 's';
+    const moving = s.a === 'w' || s.a === 'r';
+    const gesture = GESTURES[s.g] ?? 'none';
+    let base = 'idle';
+    if (sitting) base = 'sit';
+    else if (s.a === 'r') base = 'run';
+    else if (s.a === 'w') base = 'walk';
+    else if (s.m) base = DANCES[s.k] ?? DANCES[0];
+    // The talking clip was recorded sitting down, so it only ever moves the
+    // upper body; standing talkers keep their legs in the idle pose.
+    else if (gesture !== 'none' && !UPPER_ONLY.has(gesture)) base = gesture;
+    else if (s.d) base = 'drink';
+    this.play(base, FADE);
+
+    // Match step rate to speed so feet do not slide.
+    const action = this.full.get(this.current);
+    if (action && moving) {
+      const natural = s.a === 'r' ? RUN_SPEED : WALK_SPEED;
+      action.setEffectiveTimeScale(THREE.MathUtils.clamp(this.speed / natural, 0.6, 1.6));
+    }
+
+    // Upper body layers: gestures while sitting or walking, and the drink.
+    // Seated waves, claps and cheers use the clip's own arm instead (below).
+    const k = damp(8, dt);
+    for (const [name, layer] of this.layers) {
+      let want = 0;
+      if (name === 'drink') want = s.d && (sitting || moving) ? 1 : 0;
+      else if (name === gesture && (sitting || moving || UPPER_ONLY.has(name))) want = 1;
+      // Start a gesture from its beginning, not wherever its loop happens to be.
+      if (want > 0 && (this.lastWant.get(name) ?? 0) === 0) layer.time = 0;
+      this.lastWant.set(name, want);
+      const seatedArm = sitting && this.arms.has(name);
+      const aw = this.armWeight.get(name);
+      if (aw !== undefined) this.armWeight.set(name, aw + ((seatedArm ? want : 0) - aw) * k);
+      const target = seatedArm ? 0 : want;
+      const w = layer.getEffectiveWeight();
+      layer.setEffectiveWeight(w + (target - w) * k);
+    }
+    this.mug.visible = s.d;
+
+    // Lift or lower the whole body so the hips land on the seat.
+    const lift = sitting ? s.h + HIPS_ABOVE_SEAT - this.sitHipsY : 0;
+    this.lift += (lift - this.lift) * damp(8, dt);
+    this.model.position.y = this.lift;
+
+    this.mixer.update(dt);
+    // Seated gestures: turn the moving arm towards the clip's own pose.
+    for (const [name, list] of this.arms) {
+      const w = this.armWeight.get(name) ?? 0;
+      if (w < 0.002) continue;
+      const t = this.layers.get(name)?.time ?? 0;
+      for (const { bone, sample } of list) {
+        this.tmpQ.fromArray(sample.evaluate(t) as unknown as number[]);
+        bone.quaternion.slerp(this.tmpQ, w);
+      }
+    }
+    this.time += dt;
+    this.after?.(this.model, dt, this.time);
+  }
+
+  /** (Re)starts the moves; React may stop and start a figure again during development. */
+  start() {
+    const name = this.current || 'idle';
+    this.current = '';
+    this.play(name, 0);
+    for (const layer of this.layers.values()) {
+      layer.setEffectiveWeight(0);
+      layer.play();
+    }
+  }
+
+  /** Stops the moves and frees the mug. The shared model and clips stay cached for others. */
+  stop() {
+    this.mixer.stopAllAction();
+    this.mug.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    });
+  }
+}
+
+function MixamoFigure({ name, stateRef, extras }: { name: string; stateRef: MutableRefObject<FigureState>; extras?: FigureExtras }) {
+  const character = useGLTF(characterUrl(name));
+  const anims = useGLTF(ANIM_URLS);
+  // useGLTF hands back a new list on every render, but the loaded files inside
+  // it are cached, so the first one identifies the set.
+  const firstAnim = anims[0];
+  const rig = useMemo(() => {
+    tidyMaterials(character.scene);
+    return new Rig(character.scene, clipsFor(character.scene, anims), extras);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [character, firstAnim, extras]);
+  useEffect(() => {
+    rig.start();
+    return () => rig.stop();
+  }, [rig]);
+  useFrame(({ camera }, dt) => {
+    rig.root.getWorldPosition(scratchPos);
+    rig.update(Math.min(dt, 0.1), stateRef.current, scratchPos.distanceTo(camera.position));
+  });
+  return <primitive object={rig.root} />;
+}
+
+class FallbackOnError extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+// A soft round shadow under each person, so they sit on the floor instead of floating.
+let shadowTexture: THREE.CanvasTexture | null = null;
+function blobShadow(): THREE.CanvasTexture {
+  if (shadowTexture) return shadowTexture;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    g.addColorStop(0, 'rgba(0,0,0,0.62)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.3)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  shadowTexture = new THREE.CanvasTexture(c);
+  return shadowTexture;
+}
+
+function FootShadow() {
+  const map = useMemo(() => blobShadow(), []);
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} renderOrder={1}>
+      <planeGeometry args={[0.95, 0.95]} />
+      <meshBasicMaterial map={map} transparent depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+/** Someone in the room: their Mixamo character, or the simple figure while it loads. */
+export function Character({ id, stateRef, name: chosen, extras, shadow = true }: {
+  id: string; stateRef: MutableRefObject<FigureState>; name?: string;
+  /** Keep this object stable (module level): a new one rebuilds the figure. */
+  extras?: FigureExtras;
+  shadow?: boolean;
+}) {
+  const name = useMemo(() => chosen ?? characterFor(id), [chosen, id]);
+  const fallback = <HumanFigure id={id} stateRef={stateRef} />;
+  return (
+    <>
+      {shadow && <FootShadow />}
+      <FallbackOnError fallback={fallback}>
+        <Suspense fallback={fallback}>
+          <MixamoFigure name={name} stateRef={stateRef} extras={extras} />
+        </Suspense>
+      </FallbackOnError>
+    </>
+  );
+}
+
+// Start fetching the shared clips as soon as the lobby loads, so the first
+// person to arrive animates sooner.
+useGLTF.preload(ANIM_URLS);

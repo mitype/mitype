@@ -1,0 +1,198 @@
+// Background music for the lobby.
+//
+// Plays the house playlist through the Web Audio API: an <audio> element feeds
+// a gain node (volume and mute, which also works on iPhones, where the audio
+// element's own volume is fixed) and an analyser, so the screen, the DJ's
+// equaliser and the stage lights can move with the actual music.
+//
+// Browsers only allow sound after the person taps or presses a key, so the
+// player starts on the first interaction when music is switched on.
+
+import { HOUSE_TRACKS, shuffledOrder, type Track } from '../lib/musicLibrary';
+
+export interface MusicPrefs { on: boolean; volume: number; muted: boolean }
+
+const PREFS_KEY = 'mitype-lobby-music';
+export const DEFAULT_PREFS: MusicPrefs = { on: true, volume: 0.35, muted: false };
+
+export function readMusicPrefs(): MusicPrefs {
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const p = JSON.parse(raw) as Partial<MusicPrefs>;
+    return {
+      on: typeof p.on === 'boolean' ? p.on : DEFAULT_PREFS.on,
+      volume: typeof p.volume === 'number' && p.volume >= 0 && p.volume <= 1 ? p.volume : DEFAULT_PREFS.volume,
+      muted: typeof p.muted === 'boolean' ? p.muted : DEFAULT_PREFS.muted,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function saveMusicPrefs(p: MusicPrefs) {
+  try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
+}
+
+/** Gentle curve so the slider feels even (ears hear loudness logarithmically). */
+function gainFor(volume: number, muted: boolean): number {
+  return muted ? 0 : volume * volume;
+}
+
+export class LobbyMusic {
+  private readonly audio: HTMLAudioElement;
+  private ctx: AudioContext | null = null;
+  private gain: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private bins: Uint8Array<ArrayBuffer> | null = null;
+  private readonly order: number[];
+  private index = 0;
+  private prefs: MusicPrefs;
+  private level = 0;
+  private average = 0;
+  private kick = 0;
+  private ducked = false;
+  private pausedByHide = false;
+  onTrack: ((track: Track) => void) | null = null;
+
+  constructor(prefs: MusicPrefs) {
+    this.prefs = prefs;
+    this.order = shuffledOrder(HOUSE_TRACKS.length);
+    this.audio = new Audio();
+    this.audio.preload = 'none';
+    this.audio.crossOrigin = 'anonymous';
+    this.audio.addEventListener('ended', () => this.next());
+    this.audio.addEventListener('error', () => this.next());
+  }
+
+  get track(): Track {
+    return HOUSE_TRACKS[this.order[this.index]];
+  }
+
+  get playing(): boolean {
+    return !this.audio.paused;
+  }
+
+  /** Call from a tap or key press: sets up the audio graph and starts playing. */
+  async start() {
+    if (!this.prefs.on) return;
+    if (!this.ctx) {
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      this.ctx = new Ctx();
+      const source = this.ctx.createMediaElementSource(this.audio);
+      this.gain = this.ctx.createGain();
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.6;
+      this.bins = new Uint8Array(this.analyser.frequencyBinCount);
+      source.connect(this.analyser);
+      this.analyser.connect(this.gain);
+      this.gain.connect(this.ctx.destination);
+      this.applyVolume();
+    }
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (!this.audio.src) this.load();
+    try {
+      await this.audio.play();
+      this.onTrack?.(this.track);
+    } catch {
+      // Not allowed yet (no tap); the next tap tries again.
+    }
+  }
+
+  pause() {
+    this.audio.pause();
+  }
+
+  next() {
+    this.index = (this.index + 1) % this.order.length;
+    this.load();
+    if (this.prefs.on) void this.start();
+  }
+
+  /** Quieter while your mic is on, so the music is not sent along with your voice. */
+  setDuck(on: boolean) {
+    this.ducked = on;
+    this.applyVolume();
+  }
+
+  /** Pauses while the app is hidden (another tab, or the phone locked), and picks up after. */
+  setHidden(hidden: boolean) {
+    if (hidden) {
+      if (!this.audio.paused) { this.pausedByHide = true; this.audio.pause(); }
+    } else if (this.pausedByHide) {
+      this.pausedByHide = false;
+      if (this.prefs.on) void this.start();
+    }
+  }
+
+  setPrefs(p: MusicPrefs) {
+    const wasOn = this.prefs.on;
+    this.prefs = p;
+    this.applyVolume();
+    if (!p.on) this.pause();
+    else if (!wasOn) void this.start();
+  }
+
+  /**
+   * How hard the music is hitting right now, 0 to 1, with a jump on each kick
+   * drum. Read once a frame by the room.
+   */
+  pulse(): number {
+    if (!this.analyser || !this.bins || this.audio.paused) return -1;
+    this.analyser.getByteFrequencyData(this.bins);
+    // Bass: the lowest few bins (roughly 40 to 200 Hz).
+    let sum = 0;
+    for (let i = 1; i < 6; i++) sum += this.bins[i];
+    const bass = sum / (5 * 255);
+    this.average += (bass - this.average) * 0.05;
+    // A kick is bass clearly above its recent average.
+    if (bass > this.average * 1.18 && bass > 0.35) this.kick = 1;
+    this.kick *= 0.88;
+    this.level += (bass - this.level) * 0.3;
+    return Math.min(1, Math.max(this.kick, this.level * 0.6));
+  }
+
+  /** Loudness in `count` bands, 0 to 1, for the DJ's equaliser. */
+  bands(out: Float32Array): boolean {
+    if (!this.analyser || !this.bins || this.audio.paused) return false;
+    this.analyser.getByteFrequencyData(this.bins);
+    const usable = Math.floor(this.bins.length * 0.7);
+    for (let i = 0; i < out.length; i++) {
+      // Spread bands on a rising curve so the bass does not take every bar.
+      const from = Math.floor(Math.pow(i / out.length, 1.6) * usable);
+      const to = Math.max(from + 1, Math.floor(Math.pow((i + 1) / out.length, 1.6) * usable));
+      let peak = 0;
+      for (let b = from; b < to; b++) peak = Math.max(peak, this.bins[b]);
+      out[i] = peak / 255;
+    }
+    return true;
+  }
+
+  dispose() {
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+
+  private load() {
+    this.audio.src = this.track.src;
+    this.audio.load();
+  }
+
+  private applyVolume() {
+    if (this.gain && this.ctx) {
+      const duck = this.ducked ? 0.35 : 1;
+      this.gain.gain.setTargetAtTime(gainFor(this.prefs.volume, this.prefs.muted) * duck, this.ctx.currentTime, 0.05);
+    }
+  }
+}
+
+/**
+ * The player the 3D room listens to. Set by the music controls while the
+ * lobby is open; read every frame by the screen, the equaliser and the lights.
+ */
+export const music: { player: LobbyMusic | null } = { player: null };

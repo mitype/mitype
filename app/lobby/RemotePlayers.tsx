@@ -1,0 +1,118 @@
+'use client';
+// Everyone else in the room. Poses arrive a few times a second; each figure
+// is drawn a fifth of a second behind real time, gliding between the last two
+// poses, so movement looks smooth even on a slow connection. Limbs follow what
+// the person is doing (walking, sitting, waving, holding a drink, talking).
+//
+// Above each head: a glowing @username tag (pink while they talk on voice),
+// and a speech bubble when they send a chat message.
+
+import { useRef, useState, type MutableRefObject } from 'react';
+import type * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { TAG_HEIGHT, type FigureState } from './Avatar';
+import { Character } from './Character';
+import { GlowTag, SpeechBubble } from './Social';
+import type { RemoteSample } from './useLobbyChannel';
+import type { LobbyVoice } from './lobbyVoice';
+import { floorHeightAt } from './clubLayout';
+import { INTERP_DELAY_MS, STALE_MS, clamp, damp, interpolateXZ, lerp, lerpAngle, tagText } from './lobbyMath';
+
+interface Props {
+  peers: string[];
+  names: Record<string, string>;
+  samples: MutableRefObject<Map<string, RemoteSample>>;
+  voice: LobbyVoice | null;
+  /** Current chat bubble text by person. */
+  bubbles: Record<string, string>;
+}
+
+export function RemotePlayers({ peers, names, samples, voice, bubbles }: Props) {
+  return (
+    <>
+      {peers.map((id) => (
+        <RemoteFigure key={id} id={id} label={tagText(names[id])} samples={samples} voice={voice} bubble={bubbles[id]} />
+      ))}
+    </>
+  );
+}
+
+/** Sets the tag group's height and size (bigger with distance, so names stay readable). */
+function placeTag(tag: THREE.Group | null, y: number, scale: number) {
+  if (!tag) return;
+  tag.position.y = y;
+  tag.scale.setScalar(scale);
+}
+
+function RemoteFigure({ id, label, samples, voice, bubble }: {
+  id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const tag = useRef<THREE.Group>(null);
+  const placed = useRef(false);
+  const tagY = useRef(TAG_HEIGHT);
+  const talking = useRef(false);
+  const [speaking, setSpeaking] = useState(false);
+  const state = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
+
+  useFrame(({ camera }, dt) => {
+    const g = group.current;
+    if (!g) return;
+    const s = samples.current.get(id);
+    const now = performance.now();
+    const fresh = !!s && now - s.at < STALE_MS;
+    g.visible = fresh;
+    if (!s || !fresh) {
+      placed.current = false;
+      return;
+    }
+    const { x, z, r, a, d, e, m, h, g: gesture, k: move } = s.pose;
+
+    // Talking on voice lights the tag and plays a talking gesture when idle.
+    const voiceOn = !!voice && voice.speaking(id);
+    if (voiceOn !== talking.current) {
+      talking.current = voiceOn;
+      setSpeaking(voiceOn);
+    }
+    state.current.a = a;
+    state.current.d = d;
+    state.current.e = e;
+    state.current.m = m;
+    state.current.h = h;
+    state.current.g = gesture || (voiceOn ? 4 : 0);
+    state.current.k = move;
+
+    const [ix, iz] = interpolateXZ(s.prev, { x, z, at: s.at }, now - INTERP_DELAY_MS);
+    // Sitting heights are absolute (seat height); standing follows the floor (the stage is raised).
+    const floorY = a === 's' ? 0 : floorHeightAt(ix, iz);
+    const jump = Math.hypot(g.position.x - x, g.position.z - z) > 4;
+    if (!placed.current || jump) {
+      g.position.set(x, floorY, z);
+      g.rotation.y = r;
+      placed.current = true;
+    } else {
+      // A light smoothing on top hides any small corrections.
+      const k = damp(a === 's' ? 14 : 18, dt);
+      g.position.x = lerp(g.position.x, ix, k);
+      g.position.z = lerp(g.position.z, iz, k);
+      g.position.y = lerp(g.position.y, floorY, damp(10, dt));
+      g.rotation.y = lerpAngle(g.rotation.y, r, damp(10, dt));
+    }
+
+    // Name tag: lower when seated; larger when far away so it stays readable.
+    const wantY = a === 's' ? h + 1.32 : TAG_HEIGHT;
+    tagY.current += (wantY - tagY.current) * damp(8, dt);
+    const dist = Math.hypot(camera.position.x - g.position.x, camera.position.z - g.position.z);
+    placeTag(tag.current, tagY.current, clamp(dist / 6, 1, 2.6));
+  });
+
+  return (
+    <group ref={group} visible={false} userData={{ noBake: true }}>
+      <Character id={id} stateRef={state} />
+      <group ref={tag} position={[0, TAG_HEIGHT, 0]}>
+        <GlowTag text={label} speaking={speaking} />
+        {bubble && <SpeechBubble text={bubble} />}
+      </group>
+    </group>
+  );
+}

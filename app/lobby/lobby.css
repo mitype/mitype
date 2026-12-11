@@ -1,0 +1,681 @@
+/* The Lobby (/lobby). Styles live in classes, not inline styles, because the
+   Signal theme rewrites inline colors by pattern; the lobby keeps the same
+   warm cream look in both themes. */
+
+.lb-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #f5f0e8;
+  overscroll-behavior: none;
+  color: #1a1208;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lb-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 14px) 10px calc(env(safe-area-inset-left) + 14px);
+  background: linear-gradient(rgba(245, 240, 232, 0.95), rgba(245, 240, 232, 0));
+  pointer-events: none;
+}
+
+.lb-close {
+  pointer-events: auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 122, 77, 0.35);
+  background: rgba(255, 248, 236, 0.95);
+  color: #1a1208;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lb-close:focus-visible,
+.lb-retry:focus-visible {
+  outline: 2px solid #a07a4d;
+  outline-offset: 2px;
+}
+
+/* Two classes so this beats the Signal theme's gradient heading rule
+   (html[data-theme="signal"] h1), which also forces color with !important. */
+.lb-root .lb-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: #1a1208;
+  color: #1a1208 !important;
+}
+
+.lb-badge {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7a5a35;
+  background: rgba(255, 248, 236, 0.92);
+  border: 1px solid rgba(160, 122, 77, 0.35);
+}
+
+.lb-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: #6b5744;
+  font-size: 15px;
+}
+
+.lb-stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.lb-status {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 64px);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.lb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 248, 236, 0.94);
+  color: #1a1208;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(26, 18, 8, 0.12);
+}
+
+.lb-retry {
+  pointer-events: auto;
+  border: none;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: #a07a4d;
+  color: #fff8ec;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lb-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 168px);
+  max-width: min(86vw, 360px);
+  text-align: center;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* First-person look layer: covers the 3D view, under the joystick and buttons. */
+.lb-look {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+  cursor: grab;
+}
+.lb-look:active { cursor: grabbing; }
+.lb-look.locked { cursor: none; }
+
+.lb-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 999px;
+  background: rgba(255, 248, 236, 0.9);
+  box-shadow: 0 0 0 1px rgba(26, 18, 8, 0.45);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.lb-toggle {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 64px);
+  right: calc(env(safe-area-inset-right) + 14px);
+  z-index: 25;
+  border: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.lb-toggle:focus-visible {
+  outline: 2px solid #a07a4d;
+  outline-offset: 2px;
+}
+
+/* Action buttons (Sit, Grab a drink, Wave): right thumb area, above the home bar. */
+.lb-actions {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 14px);
+  bottom: calc(env(safe-area-inset-bottom) + 22px);
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.lb-action {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 120, 190, 0.55);
+  background: rgba(14, 10, 24, 0.66);
+  color: #fff8ec;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.lb-action:active { transform: scale(0.97); }
+.lb-action:focus-visible {
+  outline: 2px solid #7fe3ff;
+  outline-offset: 2px;
+}
+
+.lb-loading {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 45%;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 26;
+}
+
+/* The site-wide "Install Mitype" banner would sit on top of the lobby
+   controls. Hide it only while the lobby is on screen (the :has() guard keeps
+   this from ever applying on other pages, even after navigating away). */
+body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
+  display: none !important;
+}
+
+.lb-chip-btn {
+  border: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.lb-chip-btn:focus-visible {
+  outline: 2px solid #a07a4d;
+  outline-offset: 2px;
+}
+
+/* Who is in the room */
+.lb-people {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 104px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 27;
+  width: min(84vw, 300px);
+  max-height: 50vh;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(26, 18, 8, 0.82);
+  color: #fff8ec;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+}
+.lb-people-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffcf96;
+  margin-bottom: 8px;
+}
+.lb-people ul {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.lb-people li {
+  padding: 6px 0;
+  font-size: 15px;
+  border-bottom: 1px solid rgba(255, 248, 236, 0.1);
+}
+.lb-you {
+  margin-left: 6px;
+  font-size: 12px;
+  color: #ffcf96;
+}
+
+/* Moves: one button that opens a small grid of gestures and dances. */
+.lb-moves-btn[aria-expanded="true"] {
+  background: rgba(255, 46, 143, 0.85);
+  border-color: rgba(255, 190, 225, 0.9);
+}
+.lb-moves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(104px, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 20px;
+  background: rgba(14, 10, 24, 0.78);
+  border: 1px solid rgba(127, 227, 255, 0.35);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  animation: lb-pop 160ms ease-out;
+}
+.lb-move {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f6ff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lb-move:active { transform: scale(0.97); }
+.lb-move[aria-checked="true"] {
+  background: rgba(255, 46, 143, 0.8);
+  border-color: rgba(255, 190, 225, 0.9);
+}
+.lb-move:focus-visible {
+  outline: 2px solid #7fe3ff;
+  outline-offset: 2px;
+}
+.lb-move-wide { grid-column: 1 / -1; }
+
+/* First visit tips. */
+.lb-tips {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  width: min(88vw, 340px);
+  padding: 20px 20px 16px;
+  border-radius: 22px;
+  background: rgba(14, 10, 24, 0.86);
+  border: 1px solid rgba(127, 227, 255, 0.35);
+  color: #f4f6ff;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  animation: lb-pop 200ms ease-out;
+}
+.lb-tips-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  color: #ffffff;
+}
+.lb-tips ul {
+  margin: 0 0 16px;
+  padding-left: 18px;
+}
+.lb-tips li {
+  font-size: 15px;
+  line-height: 1.45;
+  margin: 4px 0;
+  color: #dfe4ff;
+}
+.lb-tips-ok {
+  width: 100%;
+  min-height: 46px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #ff2e8f, #8a5cff);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lb-tips-ok:focus-visible {
+  outline: 2px solid #7fe3ff;
+  outline-offset: 2px;
+}
+@keyframes lb-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.lb-tips { animation-name: lb-pop-centre; }
+@keyframes lb-pop-centre {
+  from { opacity: 0; transform: translate(-50%, -48%) scale(0.98); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-moves, .lb-tips { animation: none; }
+}
+
+/* Top right corner: Help and Music. */
+.lb-corner {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 64px);
+  right: calc(env(safe-area-inset-right) + 14px);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.lb-corner .lb-chip { border: none; cursor: pointer; }
+.lb-music-btn { gap: 8px; }
+/* Three little bars that bounce while music plays. */
+.lb-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.lb-eq i { display: block; width: 3px; height: 4px; border-radius: 1px; background: #ff2e8f; }
+.lb-eq-on i { animation: lb-eq-bounce 0.9s ease-in-out infinite; }
+.lb-eq-on i:nth-child(2) { animation-delay: 0.2s; }
+.lb-eq-on i:nth-child(3) { animation-delay: 0.45s; }
+@keyframes lb-eq-bounce {
+  0%, 100% { height: 4px; }
+  50% { height: 12px; }
+}
+.lb-music {
+  width: min(84vw, 290px);
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(14, 10, 24, 0.86);
+  border: 1px solid rgba(127, 227, 255, 0.35);
+  color: #f4f6ff;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  animation: lb-pop 160ms ease-out;
+}
+.lb-music-now { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; min-height: 38px; }
+.lb-music-title { font-size: 15px; font-weight: 700; color: #ffffff; }
+.lb-music-artist { font-size: 13px; color: #b9c2ff; }
+.lb-music-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lb-music-row .lb-move { min-height: 40px; padding: 0 8px; font-size: 14px; }
+.lb-move:disabled { opacity: 0.45; cursor: default; }
+.lb-move[aria-pressed="true"] { background: rgba(255, 46, 143, 0.8); border-color: rgba(255, 190, 225, 0.9); }
+.lb-music-volume { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: #dfe4ff; }
+.lb-music-volume input { flex: 1; accent-color: #ff2e8f; min-height: 32px; }
+.lb-music-note { margin-top: 8px; font-size: 11px; color: #8f98d6; }
+@media (prefers-reduced-motion: reduce) {
+  .lb-eq-on i { animation: none; height: 8px; }
+}
+
+/* Games: the button by a game, and the panel while playing or watching. */
+.lb-action-game {
+  background: linear-gradient(90deg, rgba(255, 46, 143, 0.9), rgba(138, 92, 255, 0.9));
+  border-color: rgba(255, 190, 225, 0.9);
+}
+.lb-actions[hidden] { display: none; }
+.lg-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  touch-action: none;
+  cursor: grab;
+}
+.lg-hud {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(94vw, 420px);
+  padding: 14px 16px;
+  border-radius: 22px;
+  background: rgba(14, 10, 24, 0.84);
+  border: 1px solid rgba(127, 227, 255, 0.35);
+  color: #f4f6ff;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  animation: lb-pop 160ms ease-out;
+}
+.lg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.lg-title { font-size: 17px; font-weight: 700; color: #ffffff; }
+.lg-mode { font-size: 12px; font-weight: 600; color: #7fe3ff; text-transform: uppercase; letter-spacing: 0.06em; }
+.lg-players { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.lg-player {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #dfe4ff;
+}
+.lg-turn { background: rgba(255, 46, 143, 0.85); color: #ffffff; font-weight: 700; }
+.lg-status { font-size: 15px; font-weight: 600; min-height: 20px; }
+.lg-scores { margin-top: 4px; font-size: 13px; color: #b9c2ff; }
+.lg-hint { margin-top: 6px; font-size: 13px; color: #b9c2ff; }
+.lg-controls { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.lg-power {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.lg-power i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #38d6ff, #ff2e8f);
+}
+.lg-go {
+  min-height: 48px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #ff2e8f, #8a5cff);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.lg-go:active { transform: scale(0.98); }
+.lg-go:focus-visible { outline: 2px solid #7fe3ff; outline-offset: 2px; }
+.lg-slider { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #dfe4ff; }
+.lg-slider span { width: 64px; }
+.lg-slider input { flex: 1; accent-color: #ff2e8f; min-height: 30px; }
+.lg-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.lg-buttons .lb-move { min-height: 40px; font-size: 14px; flex: 1 1 auto; }
+
+/* Talking: mic and chat buttons above the joystick. */
+.lb-talk {
+  position: absolute;
+  left: calc(env(safe-area-inset-left) + 14px);
+  bottom: calc(env(safe-area-inset-bottom) + 166px);
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.lb-mic, .lb-chatbtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 227, 255, 0.45);
+  background: rgba(14, 10, 24, 0.7);
+  color: #f4f6ff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+.lb-chatbtn { padding: 0 18px; }
+.lb-mic:disabled { opacity: 0.5; cursor: default; }
+.lb-mic svg { position: relative; z-index: 1; }
+.lb-mic-label { position: relative; z-index: 1; }
+.lb-mic-ring {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin-top: -17px;
+  border-radius: 50%;
+  background: transparent;
+  transition: transform 80ms linear;
+}
+.lb-mic-on {
+  background: linear-gradient(90deg, rgba(255, 46, 143, 0.92), rgba(138, 92, 255, 0.92));
+  border-color: rgba(255, 190, 225, 0.95);
+}
+.lb-mic-on .lb-mic-ring { background: rgba(255, 255, 255, 0.28); }
+.lb-mic:focus-visible, .lb-chatbtn:focus-visible { outline: 2px solid #7fe3ff; outline-offset: 2px; }
+
+/* Recent chat from people nearby. */
+.lb-chatlog {
+  position: absolute;
+  left: calc(env(safe-area-inset-left) + 14px);
+  bottom: calc(env(safe-area-inset-bottom) + 286px);
+  z-index: 21;
+  width: min(72vw, 340px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+}
+.lb-chatlog li {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(14, 10, 24, 0.66);
+  color: #f4f6ff;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  transition: opacity 600ms ease;
+}
+.lb-chatlog b { color: #7fe3ff; margin-right: 4px; }
+.lb-chatlog .lb-chat-mine b { color: #ff7ab8; }
+
+/* The chat box. */
+.lb-chatbar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(94vw, 520px);
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(14, 10, 24, 0.9);
+  border: 1px solid rgba(127, 227, 255, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.lb-chatinput {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  /* 16px stops iPhones zooming in when the box gets focus */
+  font-size: 16px;
+  outline: none;
+}
+.lb-chatinput::placeholder { color: #9aa3d6; }
+.lb-chatsend {
+  min-height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff2e8f, #8a5cff);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.lb-chatsend:disabled { opacity: 0.45; cursor: default; }
+.lb-chatclose {
+  width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+/* People list: who is talking, and mute buttons. */
+.lb-person { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lb-mute {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff8ec;
+  font-size: 12px;
+  cursor: pointer;
+}
+.lb-mute[aria-pressed="true"] { background: rgba(255, 46, 143, 0.7); }
+.lb-talking {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #ff2e8f;
+  box-shadow: 0 0 8px #ff2e8f;
+}
+
+/* Landscape phones: short screens. Keep panels compact and out of the middle. */
+@media (max-height: 520px) {
+  .lb-talk { flex-direction: row; bottom: calc(env(safe-area-inset-bottom) + 14px); left: calc(env(safe-area-inset-left) + 160px); }
+  .lb-mic-label { display: none; }
+  .lb-mic { padding: 0 12px; }
+  .lb-chatlog { bottom: calc(env(safe-area-inset-bottom) + 70px); left: calc(env(safe-area-inset-left) + 160px); width: min(44vw, 320px); }
+  .lb-chatlog li:nth-last-child(n + 4) { display: none; }
+  .lg-hud { left: auto; right: calc(env(safe-area-inset-right) + 10px); transform: none; width: min(46vw, 380px); padding: 10px 12px; max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
+  .lg-players { margin: 6px 0 4px; }
+  .lg-go { min-height: 42px; }
+  .lb-tips { max-height: 86vh; overflow: auto; }
+  .lb-corner { top: calc(env(safe-area-inset-top) + 56px); }
+  .lb-music { max-height: 70vh; overflow: auto; }
+}
+
+/* Big screens: a little more room for the game panel. */
+@media (min-width: 1200px) {
+  .lg-hud { width: 440px; }
+}
+
+/* While playing a game, the panel owns the bottom of the screen: talking moves to the top left. */
+.lb-talk.lb-talk-game { top: calc(env(safe-area-inset-top) + 60px); bottom: auto; flex-direction: row; }
+.lb-chatlog-game .lb-chatlog { top: calc(env(safe-area-inset-top) + 116px); bottom: auto; }
+.lb-chatlog-game .lb-chatlog li:nth-last-child(n + 4) { display: none; }
