@@ -49,3 +49,9 @@ tsc: no errors. eslint app/lobby: 0 errors (only the expected img warnings). npm
 
 ## Still to test by hand after the push
 Bowling and chess with two players, darts, Bunny's drinks and cups, sitting, private booth voice walls with real microphones, Message, Block and Report, perks and leaderboard after games, and how the new plant bed lighting looks.
+
+## Official Mitype host (added)
+- The @mitype avatar now walks Seven Oaks at all times (`mitypeNpc.ts`, `ClubMitype.tsx`). Its route comes from the clock, so everyone sees it in the same place. It is not a real session: no network traffic, no voice, and it is skipped by the voice driver.
+- Set lines only (no AI): replies to nearby chat by keyword, welcomes people who walk up, joins your dance, toasts when you hold a drink, answers waves and play invites. Message on its card goes to the real @mitype account. Mute, Block and Report are hidden for it.
+- Hidden for the @mitype account itself, and for anyone who blocked it.
+- Not yet seen in a browser: check the walk path clears the furniture, the card opens on tap, and replies show in chat.

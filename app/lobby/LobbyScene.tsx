@@ -11,6 +11,8 @@ import { Club, ClubColliders, type Quality, type SelfState } from './Club';
 import { Effects } from './Effects';
 import { LocalPlayer, type PlayerActions, type PlayerStatus } from './LocalPlayer';
 import { RemotePlayers } from './RemotePlayers';
+import { MitypeHost, mitypeHear, mitypeInvited, mitypeWaved } from './ClubMitype';
+import { isMitypeId, mitypeId } from './mitypeNpc';
 import { TestBots, testBotsWanted } from './TestBots';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
@@ -42,7 +44,7 @@ import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
 import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, type DrinkChoice, type Toast } from './ClubSocial';
 import { TriviaPanel, useTrivia } from './TriviaGame';
 import {
-  EMPTY_BOARD, accountOf, blockMember, ensureConversation, loadBoard, recordGame, recordVisit, reportMember, type Board,
+  EMPTY_BOARD, accountOf, blockMember, ensureConversation, loadBoard, loadMitypeId, recordGame, recordVisit, reportMember, type Board,
 } from './clubData';
 import { earned, newlyEarned, type ClubStats } from './clubPerks';
 import { eventStatus, startsInText } from './clubEvents';
@@ -128,7 +130,7 @@ function VoiceDriver({ voice, samples, selfRef }: {
       const me = selfRef.current;
       const people: Array<{ id: string; distance: number; hear: boolean }> = [];
       for (const [id, s] of samples.current) {
-        if (now - s.at > STALE_MS) continue;
+        if (now - s.at > STALE_MS || isMitypeId(id)) continue;
         people.push({ id, distance: Math.hypot(s.pose.x - me.x, s.pose.z - me.z), hear: canHear(s.pose.x, s.pose.z, me.x, me.z) });
       }
       voice.update(people);
@@ -346,6 +348,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     sendGame({ t: 'chat', text, x: Math.round(me.x * 100) / 100, z: Math.round(me.z * 100) / 100 });
     addLine({ key: `me-${now}`, from: userId, name: tagText(username), text, mine: true, at: now });
     startGesture(actionsRef.current, 4);
+    mitypeHear(text, me.x, me.z);
     return true;
   };
   const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null });
@@ -375,6 +378,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     if (!id) return 'Open seat';
     if (id === userId) return tagText(username);
     if (id === HOUSE) return 'Practice partner';
+    if (isMitypeId(id)) return '@mitype';
     return tagText(names[id]);
   }, [userId, username, names]);
   const namesFor = useCallback((t: TableState | undefined) => (t ? t.players.map((p) => (p ? nameOf(p) : '')) : []), [nameOf]);
@@ -495,6 +499,18 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     goTo('stage');
   };
 
+  // The official Mitype host, always in the club.
+  const [mitypeAccount, setMitypeAccount] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadMitypeId().then((id) => { if (live) setMitypeAccount(id); });
+    return () => { live = false; };
+  }, []);
+  const mitypeSays = useCallback((text: string) => {
+    if (!mitypeAccount) return;
+    addLine({ key: `mitype-${Date.now()}`, from: mitypeId(mitypeAccount), name: '@mitype', text, mine: false, at: Date.now() });
+  }, [mitypeAccount, addLine]);
+
   // Tap someone: their card.
   const [cardFor, setCardFor] = useState<string | null>(null);
   const onTapPerson = useCallback((id: string) => {
@@ -514,10 +530,11 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   };
   const waveAt = (id: string) => {
     startGesture(actionsRef.current, 1);
-    nudge(id, 'wave');
+    if (isMitypeId(id)) mitypeWaved(); else nudge(id, 'wave');
     setCardFor(null);
   };
   const invitePlay = (id: string) => {
+    if (isMitypeId(id)) { mitypeInvited(); setCardFor(null); return; }
     if (nudge(id, 'play')) addToast({ text: `Invite sent to ${tagText(names[id])}. Meet in the game room!`, action: { label: 'Go there', run: () => goTo('games') } });
     setCardFor(null);
   };
@@ -731,6 +748,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
           <GamesScene quality={quality} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
           <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} styles={tagStyles} />
+          {mitypeAccount && !allBlocked.has(mitypeAccount) && accountOf(userId) !== mitypeAccount && !studio && (
+            <MitypeHost accountId={mitypeAccount} myName={tagText(username)} samples={samples} selfRef={selfRef} drinking={status.drink} onSay={mitypeSays} />
+          )}
           <Leaderboard board={board} />
           <CupsLayer mine={myCups} others={cupsOf} />
           <TriviaBoard view={trivia.view} />
@@ -882,7 +902,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           key={cardFor}
           personId={cardFor}
           myId={userId}
-          label={tagText(names[cardFor])}
+          label={isMitypeId(cardFor) ? '@mitype' : tagText(names[cardFor])}
           muted={voice.isMuted(cardFor)}
           onMessage={(id) => void messageMember(id)}
           onWave={() => waveAt(cardFor)}

@@ -224,3 +224,14 @@ export async function reportMember(myId: string, personId: string, reason: strin
     return false;
   }
 }
+
+/** The official Mitype account's id (the club host), or null if it cannot be found. */
+export async function loadMitypeId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.from('profiles').select('user_id').eq('username', 'mitype').maybeSingle();
+    const id = (data as { user_id?: unknown } | null)?.user_id;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}

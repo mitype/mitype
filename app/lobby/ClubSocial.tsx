@@ -117,9 +117,13 @@ export function PersonCard({ personId, myId, label, muted, onMessage, onWave, on
           </div>
           <div className="so-card-more">
             <a className="so-link" href={`/profile/${encodeURIComponent(username)}`} target="_blank" rel="noopener noreferrer">View full profile</a>
-            <button type="button" className="so-link" onClick={onMute}>{muted ? 'Unmute' : 'Mute'}</button>
-            <button type="button" className="so-link" onClick={() => setMode('block')}>Block</button>
-            <button type="button" className="so-link so-link-warn" onClick={() => setMode('report')}>Report</button>
+            {!personId.endsWith('~npc') && (
+              <>
+                <button type="button" className="so-link" onClick={onMute}>{muted ? 'Unmute' : 'Mute'}</button>
+                <button type="button" className="so-link" onClick={() => setMode('block')}>Block</button>
+                <button type="button" className="so-link so-link-warn" onClick={() => setMode('report')}>Report</button>
+              </>
+            )}
           </div>
         </>
       )}
