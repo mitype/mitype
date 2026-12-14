@@ -57,11 +57,11 @@ export function mitypeAt(ms: number): PlaceAt {
 }
 
 /** How close someone has to be to talk with Mitype. */
-export const TALK_RANGE = 6;
+export const TALK_RANGE = 10;
 /** How close for Mitype to notice a dance or a drink and join in. */
-export const JOIN_RANGE = 4.5;
+export const JOIN_RANGE = 6;
 /** How close for Mitype to welcome someone who walks up. */
-export const GREET_RANGE = 3.2;
+export const GREET_RANGE = 4;
 
 // --- what Mitype says ---------------------------------------------------------------------
 
@@ -114,3 +114,6 @@ export const isMitypeId = (id: string) => id.endsWith(`~${MITYPE_TAB}`);
 
 /** The official account's username. */
 export const MITYPE_USERNAME = 'mitype';
+
+/** How long Mitype stays put (on your screen) after you talk to it, wave, or tap it. */
+export const HOLD_MS = 12000;

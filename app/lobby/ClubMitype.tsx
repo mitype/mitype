@@ -17,14 +17,14 @@ import type { RemoteSample } from './useLobbyChannel';
 import { floorHeightAt } from './clubLayout';
 import { clamp, damp, lerpAngle } from './lobbyMath';
 import {
-  DANCE_LINE, GREET_RANGE, INVITE_REPLY, JOIN_RANGE, TALK_RANGE, TOAST_LINE, WAVE_BACK,
+  DANCE_LINE, GREET_RANGE, HOLD_MS, INVITE_REPLY, JOIN_RANGE, TALK_RANGE, TOAST_LINE, WAVE_BACK,
   mitypeAt, mitypeId, mitypeReply, mitypeWelcome,
 } from './mitypeNpc';
 
 /** Mitype's look: copper jacket, dark trousers, cream shoes. */
 const MITYPE_LOOK: Look = { c: 'remy', top: '#b9743a', bottom: '#1b1620', shoes: '#f4efe6', hair: '#16110e' };
 
-type Cue = { kind: 'hear'; text: string; x: number; z: number } | { kind: 'wave' } | { kind: 'invite' };
+type Cue = { kind: 'hear'; text: string; x: number; z: number } | { kind: 'wave' } | { kind: 'invite' } | { kind: 'hold' };
 const queue: Cue[] = [];
 
 /** Something you said in chat: Mitype answers if you are close enough. */
@@ -33,6 +33,8 @@ export function mitypeHear(text: string, x: number, z: number) { queue.push({ ki
 export function mitypeWaved() { queue.push({ kind: 'wave' }); }
 /** You invited Mitype to play from the person card. */
 export function mitypeInvited() { queue.push({ kind: 'invite' }); }
+/** You tapped Mitype: it stays put while you talk. */
+export function mitypeHold() { queue.push({ kind: 'hold' }); }
 
 const GREET_GAP_MS = 180000;
 const TOAST_GAP_MS = 45000;
@@ -74,7 +76,7 @@ export function MitypeHost({ accountId, myName, samples, selfRef, drinking, onSa
 
   const memo = useRef({
     greetedAt: -Infinity, toastAt: -Infinity, danceAt: -Infinity,
-    gestureUntil: 0, gesture: 0, drinkUntil: 0, replyAt: 0, replyText: '', speakingUntil: 0,
+    gestureUntil: 0, gesture: 0, drinkUntil: 0, replyAt: 0, replyText: '', holdUntil: 0, holdX: 0, holdZ: 0,
   });
 
   function speak(text: string, now: number, gesture = 0) {
@@ -92,12 +94,19 @@ export function MitypeHost({ accountId, myName, samples, selfRef, drinking, onSa
     const now = performance.now();
     const me = selfRef.current;
     const m = memo.current;
-    const place = mitypeAt(Date.now());
+    const clock = mitypeAt(Date.now());
+    // While you talk to Mitype it stays where it is (on your screen only).
+    const place = now < m.holdUntil ? { x: m.holdX, z: m.holdZ, r: g.rotation.y, moving: false } : clock;
     const dist = Math.hypot(place.x - me.x, place.z - me.z);
 
     // What you did since the last frame.
     while (queue.length) {
       const cue = queue.shift()!;
+      if (cue.kind !== 'hear' || Math.hypot(place.x - cue.x, place.z - cue.z) <= TALK_RANGE) {
+        if (now >= m.holdUntil) { m.holdX = place.x; m.holdZ = place.z; }
+        m.holdUntil = now + HOLD_MS;
+      }
+      if (cue.kind === 'hold') continue;
       if (cue.kind === 'hear') {
         if (Math.hypot(place.x - cue.x, place.z - cue.z) <= TALK_RANGE) {
           m.replyAt = now + REPLY_DELAY_MS;
@@ -145,14 +154,15 @@ export function MitypeHost({ accountId, myName, samples, selfRef, drinking, onSa
     s.g = gesture;
     s.k = 0;
 
-    const floorY = floorHeightAt(place.x, place.z);
+    const floorY = floorHeightAt(g.position.x, g.position.z);
     if (!placed.current) {
       g.position.set(place.x, floorY, place.z);
       g.rotation.y = facing;
       placed.current = true;
     } else {
-      g.position.x = place.x;
-      g.position.z = place.z;
+      const k = damp(6, dt);
+      g.position.x += (place.x - g.position.x) * k;
+      g.position.z += (place.z - g.position.z) * k;
       g.position.y += (floorY - g.position.y) * damp(10, dt);
       g.rotation.y = lerpAngle(g.rotation.y, facing, damp(place.moving ? 12 : 6, dt));
     }

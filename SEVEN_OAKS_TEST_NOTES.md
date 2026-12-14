@@ -55,3 +55,6 @@ Bowling and chess with two players, darts, Bunny's drinks and cups, sitting, pri
 - Set lines only (no AI): replies to nearby chat by keyword, welcomes people who walk up, joins your dance, toasts when you hold a drink, answers waves and play invites. Message on its card goes to the real @mitype account. Mute, Block and Report are hidden for it.
 - Hidden for the @mitype account itself, and for anyone who blocked it.
 - Not yet seen in a browser: check the walk path clears the furniture, the card opens on tap, and replies show in chat.
+
+### Mitype host live test (from @yasom)
+Worked: appears and walks, greets and waves, keyword replies in chat, card (Mute/Block/Report hidden), Wave reply, Invite reply. Fixed after the test: reply range raised from 6 m to 10 m, join/greet ranges raised, and Mitype now stays put for 12 s on your screen after you tap, wave, invite or chat to it. Dance join and drink toast not yet seen live.

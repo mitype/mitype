@@ -11,7 +11,7 @@ import { Club, ClubColliders, type Quality, type SelfState } from './Club';
 import { Effects } from './Effects';
 import { LocalPlayer, type PlayerActions, type PlayerStatus } from './LocalPlayer';
 import { RemotePlayers } from './RemotePlayers';
-import { MitypeHost, mitypeHear, mitypeInvited, mitypeWaved } from './ClubMitype';
+import { MitypeHost, mitypeHear, mitypeHold, mitypeInvited, mitypeWaved } from './ClubMitype';
 import { isMitypeId, mitypeId } from './mitypeNpc';
 import { TestBots, testBotsWanted } from './TestBots';
 import { LookLayer, type LookState } from './LookLayer';
@@ -515,6 +515,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [cardFor, setCardFor] = useState<string | null>(null);
   const onTapPerson = useCallback((id: string) => {
     if (studioRef.current) return;
+    if (isMitypeId(id)) mitypeHold();
     setCardFor(id);
     setShowMoves(false);
     setShowPeople(false);
