@@ -19,8 +19,8 @@ import { BARTENDER_SPOT, DJ_SPOT, STAGE, type Spot } from './clubLayout';
 
 export type StaffMember = 'host' | 'bunny';
 
-/** Just inside the door, to the right as you walk in, turned toward the doorway. */
-export const HOST_SPOT: Spot = { x: 2.3, z: 18.7, r: Math.atan2(-2.3, 0.9) };
+/** A few steps inside the door, a little to the right, so you see him as you walk in; he faces the doorway. */
+export const HOST_SPOT: Spot = { x: 2.3, z: 16.5, r: Math.atan2(-2.3, 3.0) };
 export const HOST_RADIUS = 0.35;
 
 // --- cues: waves and lines, asked for from anywhere ------------------------------------
@@ -199,33 +199,49 @@ function hairTexture(): THREE.CanvasTexture {
 }
 
 /**
- * A curtain of long hair from the crown down past the shoulder blades,
- * wrapped around the back and sides of the head. Built in the figure's own
- * space around its current hair, then hung on the head bone so it moves with
- * the head. `top`, `back` and `half` come from the figure's own short hair.
+ * Long hair: a rounded crown over the top and back of the head that flows
+ * into a curtain falling past the shoulder blades. Built in the figure's own
+ * space around its short hair, then hung on the head bone so it moves with
+ * the head. `top` is the top of the head, `half` its half width.
  */
 function longHairMesh(cx: number, top: number, cz: number, half: number, length: number): THREE.Mesh {
-  const cols = 28;
-  const rows = 22;
-  const span = Math.PI * 1.25; // around the back and both sides
+  const cols = 32;
+  const capRows = 10;
+  const fallRows = 20;
+  const R = half * 1.06;
+  // the centre of the head: the crown sits one radius above it
+  const cy = top - R;
   const positions: number[] = [];
   const uvs: number[] = [];
   const index: number[] = [];
-  for (let r = 0; r <= rows; r++) {
-    const v = r / rows;
-    const y = top - v * length;
-    // close to the scalp at the top, fuller over the shoulders, then falling straight
-    const scalp = half * (1.02 + 0.12 * Math.sin(Math.min(v * 3, 1) * Math.PI * 0.5));
-    const radius = v < 0.3 ? scalp : scalp * (1 + 0.38 * Math.min(1, (v - 0.3) / 0.25));
+  const capShare = 0.18; // of the texture's height
+  const fall = length - R; // from the middle of the head down to the ends
+
+  const ring = (v: number, y: number, radius: number, span: number, depth: number) => {
     for (let col = 0; col <= cols; col++) {
       const u = col / cols;
       const a = Math.PI + (u - 0.5) * span; // a = PI is straight behind the head
-      // the front edges sit just behind the face and narrow toward the ends
-      const flat = 1 - 0.25 * v * Math.abs(Math.cos(a));
-      positions.push(cx + Math.sin(a) * radius, y, cz + Math.cos(a) * radius * 0.92 * flat);
+      positions.push(cx + Math.sin(a) * radius, y, cz + Math.cos(a) * radius * depth);
       uvs.push(u * 2, 1 - v);
     }
+  };
+  // the crown: from the top of the head to its middle, covering all but the face
+  for (let r = 0; r <= capRows; r++) {
+    const t = r / capRows;
+    const polar = t * Math.PI * 0.5;
+    const span = Math.PI * (1.9 - 0.65 * t); // nearly all the way round on top, opening for the face
+    ring(t * capShare, cy + Math.cos(polar) * R, Math.sin(polar) * R + 0.002, span, 0.95);
   }
+  // the fall: down the back and over the shoulders
+  for (let r = 1; r <= fallRows; r++) {
+    const t = r / fallRows;
+    const y = cy - t * fall;
+    // fuller over the shoulders, then falling straight
+    const radius = R * (1 + 0.38 * Math.min(1, Math.max(0, (t - 0.12) / 0.3)));
+    const span = Math.PI * 1.25 * (1 - 0.1 * t);
+    ring(capShare + t * (1 - capShare), y, radius, span, 0.92 * (1 - 0.15 * t));
+  }
+  const rows = capRows + fallRows;
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
       const a = r * (cols + 1) + col;
@@ -272,7 +288,7 @@ function addLongHair(model: THREE.Object3D) {
   const cz = (box.min.z + box.max.z) / 2 - half * 0.08;
   // about 55 cm of hair: a head is roughly 1.3 times its hair cap's height
   const length = height * 2.6;
-  const mesh = longHairMesh(cx, box.max.y - height * 0.05, cz, half, length);
+  const mesh = longHairMesh(cx, box.max.y + height * 0.02, cz, half, length);
   // hang it on the head, keeping its place: head space = head^-1 * model space
   const toHead = new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(model.matrixWorld);
   toHead.decompose(mesh.position, mesh.quaternion, mesh.scale);
@@ -309,7 +325,6 @@ const HOST_EXTRAS: FigureExtras = {
 
 /** Sets the wave gesture on a figure (a module function, so components never write to refs they were given). */
 function setGesture(fig: FigureState, g: number) { fig.g = g; }
-function setHolding(fig: FigureState, d: boolean) { fig.d = d; }
 
 function StaffMemberFigure({ who, id, name, label, spot, extras }: {
   who: StaffMember; id: string; name: string; label: string; spot: Spot; extras: FigureExtras;
@@ -322,7 +337,8 @@ function StaffMemberFigure({ who, id, name, label, spot, extras }: {
     const c = cues[who];
     const now = performance.now();
     setGesture(fig.current, now < c.waveUntil ? 1 : 0);
-    setHolding(fig.current, now < c.serveUntil);
+    // pouring: she talks with her hands (no mug, whatever the drink)
+    if (now < c.serveUntil && now >= c.waveUntil) setGesture(fig.current, 4);
     const on = now < c.lineUntil;
     if (on !== shown.current.on || (on && c.seq !== shown.current.seq)) {
       shown.current = { seq: c.seq, on };
@@ -340,6 +356,24 @@ function StaffMemberFigure({ who, id, name, label, spot, extras }: {
   );
 }
 
+// DJ Neo's name tag steps aside while the trivia board is up (it would sit in front of it).
+const djTag = { hidden: false };
+
+function DjTag() {
+  const [hidden, setHidden] = useState(false);
+  useFrame(() => { if (djTag.hidden !== hidden) setHidden(djTag.hidden); });
+  return hidden ? null : <GlowTag text="DJ Neo" speaking={false} style="green" />;
+}
+
+/** Hides DJ Neo's tag while `hidden` (rendered inside the scene). */
+export function DjTagSwitch({ hidden }: { hidden: boolean }) {
+  useEffect(() => {
+    djTag.hidden = hidden;
+    return () => { djTag.hidden = false; };
+  }, [hidden]);
+  return null;
+}
+
 export function Staff({ decks, pulse }: { decks: DeckTargets; pulse: (t: number) => number }) {
   const dj = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
   return (
@@ -347,7 +381,7 @@ export function Staff({ decks, pulse }: { decks: DeckTargets; pulse: (t: number)
       <group position={[DJ_SPOT.x, STAGE.height, DJ_SPOT.z]} rotation={[0, DJ_SPOT.r, 0]}>
         <RobotDj decks={decks} pulse={pulse} stateRef={dj} />
         <group position={[0, 2.45, 0]}>
-          <GlowTag text="DJ Neo" speaking={false} style="green" />
+          <DjTag />
         </group>
       </group>
       <StaffMemberFigure who="bunny" id="staff-bar" name="louise" label="Bunny" spot={BARTENDER_SPOT} extras={BUNNY_EXTRAS} />

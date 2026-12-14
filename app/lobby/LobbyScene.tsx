@@ -32,7 +32,7 @@ import { BakedShadows } from './BakedShadows';
 import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
 import { useRouter } from 'next/navigation';
 import { flickerNeonOn } from './Club';
-import { staffSay, staffServe, staffWave } from './ClubStaff';
+import { DjTagSwitch, staffSay, staffServe, staffWave } from './ClubStaff';
 import { CupsLayer } from './CupsLayer';
 import { cupNear, placeCup, servedSpot, withCup, type Cup, type CupKind } from './clubCups';
 import { say, setStaffSilent, spoken, startClubVoice } from './clubVoice';
@@ -56,7 +56,7 @@ import type { RemoteSample } from './useLobbyChannel';
 const TOUCH_TIPS = [
   'Drag anywhere to look around.',
   'Use the circle, or tap the floor, to walk.',
-  'Tap a seat to go sit there.',
+  'Tap a seat to go sit there. Walk up to the bar to order a drink from Bunny.',
   'Open Moves to wave, cheer or dance.',
   'Tap someone to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
@@ -64,7 +64,7 @@ const TOUCH_TIPS = [
 const DESKTOP_TIPS = [
   'Click to look around. Esc lets go of the mouse.',
   'WASD or the arrow keys walk. Hold Shift to run.',
-  'E sits on the nearest seat. F grabs a drink at the bar.',
+  'E sits on the nearest seat. F orders a drink at the bar, or puts it down and picks it up.',
   'Open Moves to wave, cheer or dance (G, C, V and H).',
   'Aim at someone and click to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
@@ -72,9 +72,12 @@ const DESKTOP_TIPS = [
 
 /** Where the "take me there" buttons walk you. */
 const PLACES = {
-  stage: { x: 0, z: -3.2 },
-  bar: { x: -8.0, z: 0.6 },
-  games: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: LANE_FOUL_Z + 1.5 },
+  // in front of the stage, far enough back to read the big screen
+  stage: { x: 0, z: -0.6, face: { x: 0, z: -8.8 }, pitch: 0.16 },
+  // at the counter, facing Bunny
+  bar: { x: -8.0, z: 0.6, face: { x: -10.9, z: 0.6 }, pitch: 0.02 },
+  // at the lanes, looking down them
+  games: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: LANE_FOUL_Z + 1.5, face: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: 9 }, pitch: 0 },
 } as const;
 type Place = keyof typeof PLACES;
 
@@ -102,7 +105,8 @@ const BUNNY_AGAIN_MS = 45000;
 
 /** Asks your character to walk somewhere (read by LocalPlayer on the next frame). */
 function requestWalk(acts: PlayerActions, place: Place) {
-  acts.walkTo = { ...PLACES[place] };
+  const p = PLACES[place];
+  acts.walkTo = { x: p.x, z: p.z, face: p.face, pitch: p.pitch };
 }
 
 /** How long each gesture plays (wave, clap, cheer), in ms. */
@@ -476,9 +480,11 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   }, [tables, userId, celebrate, addToast]);
 
   // Trivia on the stage.
-  const onTriviaDone = useCallback((won: boolean, winner: string | null) => {
+  const onTriviaDone = useCallback((won: boolean, winner: string | null, points: number, players: number) => {
     void recordGame(won, null).then(celebrate);
-    addToast(won ? { text: 'You won trivia!', tone: 'gold' } : { text: winner ? `${winner} won trivia. Next round soon!` : 'Trivia round over.' });
+    if (won) addToast({ text: 'You won trivia!', tone: 'gold' });
+    else if (players <= 1) addToast({ text: `Round over. You scored ${points} points. Invite friends to play the next round!` });
+    else addToast({ text: winner ? `${winner} won trivia. Next round soon!` : 'Trivia round over. Next round soon!' });
   }, [celebrate, addToast]);
   const trivia = useTrivia({ userId, sendGame, onGame, peers, nameOf, onFinished: onTriviaDone });
   const [hiddenRound, setHiddenRound] = useState(0);
@@ -728,6 +734,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <Leaderboard board={board} />
           <CupsLayer mine={myCups} others={cupsOf} />
           <TriviaBoard view={trivia.view} />
+          <DjTagSwitch hidden={!!trivia.view} />
           {(greeting || guideOn) && !trivia.view && <FirstVisitGuide from={spawn} selfRef={selfRef} />}
           <VoiceDriver voice={voice} samples={samples} selfRef={selfRef} />
           {bots && <TestBots />}
@@ -864,10 +871,10 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       <Toasts items={toasts} onClose={closeToast} />
 
       {trivia.phase && trivia.phase.kind !== 'over' && hiddenRound !== triviaRound && !studio && (
-        <TriviaPanel t={trivia} onHide={() => setHiddenRound(triviaRound)} />
+        <TriviaPanel t={trivia} onHide={() => setHiddenRound(triviaRound)} up={!!session || chatOpen} />
       )}
       {trivia.phase && trivia.phase.kind !== 'over' && hiddenRound === triviaRound && !studio && (
-        <button type="button" className="lb-chip lb-chip-btn so-trivia-show" onClick={() => setHiddenRound(0)}>Show trivia</button>
+        <button type="button" className={`lb-chip lb-chip-btn so-trivia-show${session || chatOpen ? ' so-trivia-up' : ''}`} onClick={() => setHiddenRound(0)}>Show trivia</button>
       )}
 
       {cardFor && !studio && (

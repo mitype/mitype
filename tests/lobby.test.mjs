@@ -327,7 +327,7 @@ test('the look studio camera shows you whole, from in front', async () => {
   // in front of you (you face +z), at a full length distance, looking at you
   assert.ok(v[2] > 5);
   const dist = Math.hypot(v[0], v[2] - 5);
-  assert.ok(dist > 2.2 && dist < 3.2);
+  assert.ok(dist > 2.2 && dist < 3.6);
   assert.equal(v[3], 0);
   assert.equal(v[5], 5);
   assert.ok(v[4] < 1 && v[1] > v[4]);

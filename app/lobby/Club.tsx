@@ -28,7 +28,7 @@ import { backBarTexture, barFrontTextures, djScreenTexture, floorTilesTexture, m
 import type { DeckTargets } from './RobotDj';
 import { drawNeonSeal } from './sevenOaksLogo';
 import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
-import { BoothSigns, TopicTables } from './ClubExtras';
+import { BoothSigns, PlanterLights, TopicTables } from './ClubExtras';
 import { HOST_SPOT, HOST_RADIUS, Staff } from './ClubStaff';
 import { DART_PANEL } from './games/stations';
 import { GameColliders } from './games/Games';
@@ -1400,6 +1400,7 @@ export function Club({ quality, crowd }: { quality: Quality; crowd: Crowd }) {
       <ScreenWall quality={quality} crowd={crowd} />
       <NeonSeals quality={quality} />
       <TopicTables />
+      <PlanterLights quality={quality} />
       <BoothSigns />
       <Stage />
       <StageBeams />

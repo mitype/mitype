@@ -998,3 +998,10 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
 .so-drink-locked { opacity: 0.5; }
 .so-drink:focus-visible { outline: 2px solid #7fe3ff; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .so-drinks { animation: none; } }
+
+/* trivia steps out of the way of the game controls and the chat bar */
+.so-trivia.so-trivia-up {
+  left: calc(env(safe-area-inset-left) + 10px); right: auto; top: calc(env(safe-area-inset-top) + 104px); bottom: auto;
+  transform: none; width: min(360px, calc(100vw - 130px));
+}
+.so-trivia-show.so-trivia-up { left: calc(env(safe-area-inset-left) + 14px); top: calc(env(safe-area-inset-top) + 104px); bottom: auto; transform: none; }

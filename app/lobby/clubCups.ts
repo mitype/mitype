@@ -26,9 +26,9 @@ export interface Cup {
 /** Most cups one person can leave around; the oldest is cleared away after that. */
 export const MAX_CUPS = 3;
 /** How close you need to be to pick a cup up. */
-export const PICK_REACH = 1.5;
+export const PICK_REACH = 2.0;
 /** How close a table or counter must be to put a cup on it (otherwise the floor). */
-export const SURFACE_REACH = 1.25;
+export const SURFACE_REACH = 1.9;
 
 export interface Surface { id: string; x: number; z: number; h: number; w?: number; d?: number; r?: number }
 
@@ -90,9 +90,13 @@ export function placeCup(x: number, z: number, yaw: number, others: readonly Cup
     const [px, pz] = clearOf(best.x, best.z, others, best.s.h);
     return { x: px, y: best.s.h, z: pz };
   }
-  // the floor, just in front of your feet
-  const fx = x - Math.sin(yaw) * 0.45;
-  const fz = z - Math.cos(yaw) * 0.45;
+  // the floor, just in front of your feet (or at your feet, if something stands in front of you)
+  let fx = x - Math.sin(yaw) * 0.45;
+  let fz = z - Math.cos(yaw) * 0.45;
+  if (SURFACES.some((s) => spotOn(s, fx, fz).distance < 0.25)) {
+    fx = x;
+    fz = z;
+  }
   const [px, pz] = clearOf(
     Math.min(Math.max(fx, -ROOM.walkHalfWidth), ROOM.walkHalfWidth),
     Math.min(Math.max(fz, ROOM.walkBack), ROOM.walkFront),

@@ -56,7 +56,7 @@ interface Options {
   peers: string[];
   nameOf: (id: string) => string;
   /** Called once per round I answered in, when it ends: did I win (against at least one other player)? */
-  onFinished: (won: boolean, winnerName: string | null) => void;
+  onFinished: (won: boolean, winnerName: string | null, points: number, players: number) => void;
 }
 
 export function useTrivia({ userId, sendGame, onGame, peers, nameOf, onFinished }: Options): TriviaState {
@@ -152,7 +152,8 @@ export function useTrivia({ userId, sendGame, onGame, peers, nameOf, onFinished 
     const leader = board[0];
     const tie = board.length > 1 && board[1].points === leader.points;
     const won = board.length > 1 && !tie && leader.id === userId && leader.points > 0;
-    onFinished(won, leader && leader.points > 0 && !tie ? nameOf(leader.id) : null);
+    const someoneElse = leader && leader.points > 0 && !tie && leader.id !== userId;
+    onFinished(won, someoneElse ? nameOf(leader.id) : null, board[myRow].points, board.length);
   }, [resultsNow, roundStart, myRow, board, userId, nameOf, onFinished]);
 
   const view = ((): TriviaView | null => {
@@ -193,11 +194,11 @@ export function useTrivia({ userId, sendGame, onGame, peers, nameOf, onFinished 
 }
 
 /** The answer buttons, shown on every screen while a round runs. */
-export function TriviaPanel({ t, onHide }: { t: TriviaState; onHide: () => void }) {
+export function TriviaPanel({ t, onHide, up = false }: { t: TriviaState; onHide: () => void; up?: boolean }) {
   const p = t.phase;
   if (!p || p.kind === 'over') return null;
   return (
-    <div className="so-trivia" role="dialog" aria-label="Trivia">
+    <div className={`so-trivia${up ? ' so-trivia-up' : ''}`} role="dialog" aria-label="Trivia">
       <div className="so-trivia-head">
         <span>Trivia on the stage</span>
         <button type="button" className="so-link" onClick={onHide}>Hide</button>

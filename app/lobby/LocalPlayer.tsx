@@ -24,12 +24,12 @@ import type { FigureState } from './Avatar';
 import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
 import {
-  POSE_HEARTBEAT_MS, POSE_SEND_MS, STALE_MS, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
+  POSE_HEARTBEAT_MS, POSE_SEND_MS, STALE_MS, yawToward, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
   DANCES, fovFor, joystickToward, showCamera, type ShowKind, lerp, nearestFreeSeat, occupiedSeats, poseChanged, wrapAngle, type Pose, type Seat,
 } from './lobbyMath';
 
 /** Where a tap sent us. With a seat, we sit down on arrival. */
-interface WalkTarget { x: number; z: number; until: number; seat?: Seat }
+interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number }
 
 /** Requests from the buttons and keys, read and cleared every frame. */
 export interface PlayerActions {
@@ -41,8 +41,8 @@ export interface PlayerActions {
   /** Current gesture (index into GESTURES) and when it ends. */
   gesture: number;
   gestureUntil: number;
-  /** Walk to this spot (from a "take me there" button). */
-  walkTo: { x: number; z: number } | null;
+  /** Walk to this spot (from a "take me there" button), then turn to face `face`. */
+  walkTo: { x: number; z: number; face?: { x: number; z: number }; pitch?: number } | null;
   /** Pick up (true) or put down (false) a drink, wherever you are (cups on tables, Bunny's counter). */
   drinkSet: boolean | null;
 }
@@ -129,10 +129,11 @@ function turnToward(a: number, b: number, k: number): number {
 
 const SEAT_RING_COLOR = new THREE.Color('#7fe3ff').multiplyScalar(2.2);
 const FLOOR = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const MUG_OFFSET = new THREE.Vector3(0.2, -0.2, -0.42);
+const MUG_OFFSET = new THREE.Vector3(0.25, -0.25, -0.5);
 
 // Scratch objects reused every frame (only touched inside useFrame).
 const scratch = {
+  up: new THREE.Vector3(0, 0.6, 0),
   fwd: new THREE.Vector3(),
   hit: new THREE.Vector3(),
   ndc: new THREE.Vector2(),
@@ -163,6 +164,8 @@ interface Props {
 
 export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus, onTapPerson }: Props) {
   const tapPerson = useRef(onTapPerson);
+  const turnTo = useRef<{ yaw: number; pitch: number } | null>(null);
+  const fill = useRef<THREE.PointLight>(null);
   useEffect(() => { tapPerson.current = onTapPerson; }, [onTapPerson]);
   const api = useRef<BVHEcctrlApi>(null);
   const target = useRef<WalkTarget | null>(null);
@@ -188,7 +191,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     if (!drinkKind) return null;
     const g = makeDrink(drinkKind);
     g.visible = true;
-    g.scale.setScalar(1.05);
+    g.scale.setScalar(0.8);
     g.traverse((o) => { o.renderOrder = 20; });
     return g;
   }, [drinkKind]);
@@ -515,7 +518,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       acts.walkTo = null;
       if (!sitting && !inStudio) {
         const [x, z] = clampWalkTarget(w.x, w.z);
-        target.current = { x, z, until: now + 20000 };
+        target.current = { x, z, until: now + 20000, face: w.face, pitch: w.pitch };
       }
     }
 
@@ -528,6 +531,10 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       if (goal.seat && (Math.hypot(dx, dz) < 0.45 || toSeat < 1.05) && !occupied.current.ids.has(goal.seat.id)) {
         sitOn(goal.seat);
       } else if (useJoystickStore.getState().joystickActive || now > goal.until || Math.hypot(dx, dz) < STOP_DISTANCE) {
+        // Arrived somewhere a button sent you: turn to face what you came for.
+        if (goal.face && Math.hypot(dx, dz) < 1.2 && !useJoystickStore.getState().joystickActive) {
+          turnTo.current = { yaw: yawToward(pos.x, pos.z, goal.face.x, goal.face.z), pitch: goal.pitch ?? 0 };
+        }
         stopSteering();
       } else {
         cam.getWorldDirection(scratch.fwd);
@@ -536,6 +543,22 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       }
     } else if (steering.current) {
       stopSteering();
+    }
+
+    // Turning to face a place you walked to (eased, so it does not jump).
+    const turn = turnTo.current;
+    if (turn) {
+      const k = damp(5, dt);
+      const dy = wrapAngle(turn.yaw - look.yaw);
+      look.yaw += dy * k;
+      look.pitch += (turn.pitch - look.pitch) * k;
+      if (Math.abs(dy) < 0.01 && Math.abs(turn.pitch - look.pitch) < 0.01) turnTo.current = null;
+    }
+
+    // In the look studio, a soft light on you from the camera's side.
+    if (fill.current) {
+      fill.current.intensity = inStudio ? 5 : 0;
+      if (inStudio) fill.current.position.copy(cam.position).add(scratch.up);
     }
 
     // Tell the buttons what to offer, only when something changes.
@@ -600,8 +623,10 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
         <ringGeometry args={[0.36, 0.42, 40]} />
         <meshBasicMaterial color={SEAT_RING_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
+      {/* a soft light on you in the look studio (always there, so turning it on never rebuilds the lighting) */}
+      <pointLight ref={fill} intensity={0} distance={7} decay={2} color="#ffe6d2" />
       {/* your own drink, drawn in front of the camera */}
-      <group ref={mug} visible={false}>
+      <group ref={mug} visible={false} scale={0.8}>
         {houseGlass ? <primitive object={houseGlass} /> : (
           <>
           <mesh renderOrder={20}>

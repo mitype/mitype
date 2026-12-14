@@ -11,7 +11,7 @@ import { canvas, disposeAll, toTexture } from './atriumTextures';
 import {
   BOOTH_ZONES, GUIDE_REACHED, GUIDE_SPOTS, HIGH_TABLE, TOPIC_TABLES, guideTrail, starterFor, topicsFor,
 } from './socialMath';
-import { PIT_TABLE } from './clubLayout';
+import { PIT_TABLE, PLANTERS } from './clubLayout';
 import { SEAL_GOLD, SEAL_GREEN } from './sevenOaksLogo';
 import type { Board } from './clubData';
 import type { SelfState } from './Club';
@@ -138,6 +138,70 @@ export function TopicTables() {
         ) : (
           <TentCard key={t.id} x={PIT_TABLE.x} y={PIT_TABLE.h} z={PIT_TABLE.z} texture={cards[i]} scale={1.15} />
         )
+      ))}
+    </group>
+  );
+}
+
+// --- plant bed lights ----------------------------------------------------------------------
+
+/** A soft round glow, drawn once (bright centre fading out). */
+function glowDotTexture(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(64, 64);
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,236,200,0.7)');
+    g.addColorStop(1, 'rgba(255,220,170,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  return clampTexture(c);
+}
+
+/**
+ * Small round uplights set into the soil of every plant bed, so the plants
+ * read in the dark: a warm puck in each corner with a soft glow around it and
+ * a faint beam washing up into the leaves. On high quality each bed also
+ * casts a little warm light on its leaves.
+ */
+export function PlanterLights({ quality }: { quality: 'high' | 'low' }) {
+  const glow = useMemo(() => glowDotTexture(), []);
+  const mats = useMemo(() => ({
+    rim: new THREE.MeshStandardMaterial({ color: '#2a2630', metalness: 0.8, roughness: 0.3 }),
+    lens: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe2b0').multiplyScalar(3), toneMapped: false }),
+    halo: new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color('#ffcf8a').multiplyScalar(1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    beam: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9a0'), transparent: true, opacity: 0.018, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }),
+  }), [glow]);
+  useEffect(() => () => { glow.dispose(); disposeAll(Object.values(mats)); }, [glow, mats]);
+  const lights = useMemo(() => PLANTERS.flatMap((p, i) => {
+    const ix = p.w / 2 - 0.2;
+    const iz = p.d / 2 - 0.2;
+    return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], k) => ({ key: `${i}-${k}`, x: p.x + sx * ix, y: p.h + 0.006, z: p.z + sz * iz }));
+  }), []);
+  return (
+    <group>
+      {lights.map((l) => (
+        <group key={l.key} position={[l.x, l.y, l.z]}>
+          {/* the metal ring and the glowing lens, flush with the soil */}
+          <mesh position={[0, 0.006, 0]} material={mats.rim}>
+            <cylinderGeometry args={[0.05, 0.055, 0.012, 20]} />
+          </mesh>
+          <mesh position={[0, 0.0125, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mats.lens}>
+            <circleGeometry args={[0.036, 20]} />
+          </mesh>
+          {/* a soft pool of light on the soil */}
+          <mesh position={[0, 0.014, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mats.halo} renderOrder={2}>
+            <planeGeometry args={[0.42, 0.42]} />
+          </mesh>
+          {/* a faint beam up into the leaves */}
+          <mesh position={[0, 0.4, 0]} material={mats.beam} renderOrder={2}>
+            <cylinderGeometry args={[0.11, 0.035, 0.8, 16, 1, true]} />
+          </mesh>
+        </group>
+      ))}
+      {quality === 'high' && PLANTERS.map((p, i) => (
+        <pointLight key={`pl${i}`} position={[p.x, p.h + 0.35, p.z]} intensity={2.2} distance={2.4} decay={2} color="#ffcf8a" />
       ))}
     </group>
   );
@@ -413,7 +477,7 @@ export function FirstVisitGuide({ from, selfRef }: { from: [number, number]; sel
   const chevron = useMemo(() => chevronTexture(), []);
   const trails = useMemo(() => GUIDE_SPOTS.map((s) => guideTrail(from[0], from[1], s.x, s.z, 1.1, 6.5)), [from]);
   const mats = useMemo(() => ({
-    beam: new THREE.MeshBasicMaterial({ color: new THREE.Color(SEAL_GOLD).multiplyScalar(1.4), transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
+    beam: new THREE.MeshBasicMaterial({ color: new THREE.Color(SEAL_GOLD).multiplyScalar(1.4), transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
     ring: new THREE.MeshBasicMaterial({ color: new THREE.Color(SEAL_GOLD).multiplyScalar(2), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }),
     chevron: new THREE.MeshBasicMaterial({ map: chevron, color: new THREE.Color(SEAL_GOLD).multiplyScalar(1.6), transparent: true, depthWrite: false, toneMapped: false }),
   }), [chevron]);
@@ -434,7 +498,7 @@ export function FirstVisitGuide({ from, selfRef }: { from: [number, number]; sel
       g.scale.setScalar(0.85 + 0.15 * fade.current[i]);
     });
     setOpacity(mats.ring, 0.9 * pulse);
-    setOpacity(mats.beam, 0.12 * pulse);
+    setOpacity(mats.beam, 0.07 * pulse);
   });
 
   return (
@@ -446,7 +510,7 @@ export function FirstVisitGuide({ from, selfRef }: { from: [number, number]; sel
               <ringGeometry args={[0.7, 0.85, 48]} />
             </mesh>
             <mesh position={[0, 1.6, 0]} material={mats.beam}>
-              <cylinderGeometry args={[0.32, 0.5, 3.2, 32, 1, true]} />
+              <cylinderGeometry args={[0.2, 0.32, 3.2, 24, 1, true]} />
             </mesh>
             <sprite position={[0, 3.45, 0]} scale={[labels[i].aspect * 0.5, 0.5, 1]} renderOrder={11}>
               <spriteMaterial map={labels[i].t} transparent depthWrite={false} toneMapped={false} />

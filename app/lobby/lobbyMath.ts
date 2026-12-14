@@ -379,13 +379,14 @@ export function showCamera(kind: ShowKind, x: number, y: number, z: number, r: n
   } else if (kind === 'studio') {
     // the look studio: a full length view of you, a little closer, drag to turn
     // (aimed low, so you stand in the top half of the screen above the studio panel)
+    // (far enough back that your head stays in view on wide screens too)
     const a = r + 0.3 + orbit;
-    px = x + Math.sin(a) * 2.7;
-    pz = z + Math.cos(a) * 2.7;
-    py = y + 1.25;
+    px = x + Math.sin(a) * 3.4;
+    pz = z + Math.cos(a) * 3.4;
+    py = y + 1.35;
     tx = x;
     tz = z;
-    ty = y + 0.35;
+    ty = y + 0.45;
   } else {
     // facing you, three quarters on, and you can drag it around
     const a = r + 0.55 + orbit;
