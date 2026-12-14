@@ -185,7 +185,7 @@ function keepKeys(e: ReactKeyboardEvent) {
   e.stopPropagation();
 }
 
-export function ChatBar({ onSend, onClose }: { onSend: (text: string) => boolean; onClose: () => void }) {
+export function ChatBar({ onSend, onClose, top = false }: { onSend: (text: string) => boolean; onClose: () => void; top?: boolean }) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const [lift, setLift] = useState(0);
@@ -212,8 +212,8 @@ export function ChatBar({ onSend, onClose }: { onSend: (text: string) => boolean
 
   return (
     <form
-      className="lb-chatbar"
-      style={{ bottom: `calc(env(safe-area-inset-bottom) + 12px + ${lift}px)` }}
+      className={top ? 'lb-chatbar lb-chatbar-top' : 'lb-chatbar'}
+      style={top ? undefined : { bottom: `calc(env(safe-area-inset-bottom) + 12px + ${lift}px)` }}
       onSubmit={(e) => { e.preventDefault(); submit(); }}
     >
       <input

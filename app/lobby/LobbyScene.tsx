@@ -818,7 +818,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         </button>
       </div>
       <div className={session ? 'lb-chatlog-game' : undefined}><ChatLog lines={chatLines} /></div>
-      {chatOpen && <ChatBar onSend={sendChat} onClose={() => setChatOpen(false)} />}
+      {chatOpen && <ChatBar top={!!session || !!cardFor} onSend={sendChat} onClose={() => setChatOpen(false)} />}
 
       <div className="lb-actions" hidden={!!session || studio}>
         {showMoves && (

@@ -140,9 +140,11 @@ function Wing({ quality }: { quality: 'high' | 'low' }) {
           <pointLight position={[-9.8, 3.2, 14]} intensity={6} distance={8} decay={2} color="#ff7ab8" />
           <pointLight position={[9.6, 2.8, 14.7]} intensity={6} distance={6} decay={2} color="#9fd8ff" />
           <pointLight position={[0, 3.4, 18.6]} intensity={7} distance={9} decay={2} color="#ffc6a0" />
+          {/* a wide soft fill over the middle of the wing so walls, darts and the booths read */}
+          <pointLight position={[0, 3.8, 15]} intensity={10} distance={13} decay={2} color="#c9b8ff" />
         </>
       ) : (
-        <pointLight position={[-1, 3.4, 15.5]} intensity={14} distance={14} decay={2} color="#ffc6a0" />
+        <pointLight position={[-1, 3.4, 15.5]} intensity={20} distance={16} decay={2} color="#ffd2b0" />
       )}
     </group>
   );

@@ -675,6 +675,14 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   .lg-hud { width: 440px; }
 }
 
+/* With a game panel or a person card open, the chat box moves to the top so it never covers their buttons. */
+.lb-chatbar.lb-chatbar-top {
+  top: calc(env(safe-area-inset-top) + 60px);
+  left: calc(env(safe-area-inset-left) + 168px);
+  transform: none;
+  width: min(calc(100vw - 190px), 460px);
+}
+
 /* While playing a game, the panel owns the bottom of the screen: talking moves to the top left. */
 .lb-talk.lb-talk-game { top: calc(env(safe-area-inset-top) + 60px); bottom: auto; flex-direction: row; }
 .lb-chatlog-game .lb-chatlog { top: calc(env(safe-area-inset-top) + 116px); bottom: auto; }
@@ -1005,3 +1013,9 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   transform: none; width: min(360px, calc(100vw - 130px));
 }
 .so-trivia-show.so-trivia-up { left: calc(env(safe-area-inset-left) + 14px); top: calc(env(safe-area-inset-top) + 104px); bottom: auto; transform: none; }
+
+/* Trivia results: the top three. */
+.so-trivia-top { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.so-trivia-top li { display: flex; align-items: baseline; gap: 6px; }
+.so-trivia-top li b { color: #d8b26a; min-width: 14px; }
+.so-trivia-top li span { margin-left: auto; color: #9aa3d6; }

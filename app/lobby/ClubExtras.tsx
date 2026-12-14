@@ -160,18 +160,44 @@ function glowDotTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Small round uplights set into the soil of every plant bed, so the plants
- * read in the dark: a warm puck in each corner with a soft glow around it and
- * a faint beam washing up into the leaves. On high quality each bed also
- * casts a little warm light on its leaves.
+ * Uplights set into the soil of every plant bed so the plants read in the
+ * dark: a warm puck in each corner with a soft pool of light on the soil. On
+ * high quality each bed also gets a real spotlight that washes up through the
+ * leaves (no glowing tube, the light only shows where it lands on the plant,
+ * the ceiling and the wall behind).
  */
+function PlanterWash({ x, y, z }: { x: number; y: number; z: number }) {
+  // The spotlight needs somewhere to look: a point straight above the bed.
+  const target = useMemo(() => {
+    const t = new THREE.Object3D();
+    t.position.set(x, y + 3, z);
+    return t;
+  }, [x, y, z]);
+  return (
+    <>
+      <primitive object={target} />
+      <spotLight
+        position={[x, y + 0.04, z]}
+        target={target}
+        angle={0.95}
+        penumbra={1}
+        intensity={9}
+        distance={4.2}
+        decay={2}
+        color="#ffcf8a"
+      />
+    </>
+  );
+}
+
 export function PlanterLights({ quality }: { quality: 'high' | 'low' }) {
   const glow = useMemo(() => glowDotTexture(), []);
   const mats = useMemo(() => ({
     rim: new THREE.MeshStandardMaterial({ color: '#2a2630', metalness: 0.8, roughness: 0.3 }),
     lens: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe2b0').multiplyScalar(3), toneMapped: false }),
     halo: new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color('#ffcf8a').multiplyScalar(1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
-    beam: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9a0'), transparent: true, opacity: 0.018, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }),
+    // soft warm light spilling over the soil, brighter near the middle of each bed
+    spill: new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color('#ffb870').multiplyScalar(0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
   }), [glow]);
   useEffect(() => () => { glow.dispose(); disposeAll(Object.values(mats)); }, [glow, mats]);
   const lights = useMemo(() => PLANTERS.flatMap((p, i) => {
@@ -194,14 +220,15 @@ export function PlanterLights({ quality }: { quality: 'high' | 'low' }) {
           <mesh position={[0, 0.014, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mats.halo} renderOrder={2}>
             <planeGeometry args={[0.42, 0.42]} />
           </mesh>
-          {/* a faint beam up into the leaves */}
-          <mesh position={[0, 0.4, 0]} material={mats.beam} renderOrder={2}>
-            <cylinderGeometry args={[0.11, 0.035, 0.8, 16, 1, true]} />
-          </mesh>
         </group>
       ))}
+      {PLANTERS.map((p, i) => (
+        <mesh key={`sp${i}`} position={[p.x, p.h + 0.012, p.z]} rotation={[-Math.PI / 2, 0, 0]} material={mats.spill} renderOrder={1}>
+          <planeGeometry args={[p.w * 0.95, p.d * 0.95]} />
+        </mesh>
+      ))}
       {quality === 'high' && PLANTERS.map((p, i) => (
-        <pointLight key={`pl${i}`} position={[p.x, p.h + 0.35, p.z]} intensity={2.2} distance={2.4} decay={2} color="#ffcf8a" />
+        <PlanterWash key={`wash${i}`} x={p.x} y={p.h} z={p.z} />
       ))}
     </group>
   );

@@ -178,7 +178,7 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
       <div className="lg-hud" role="dialog" aria-label={GAME_NAMES[table.kind]}>
         <div className="lg-head">
           <span className="lg-title">{station.label}</span>
-          <span className="lg-mode">{playing ? 'Playing' : 'Watching'}</span>
+          <span className="lg-mode">{playing ? 'Player' : 'Watching'}</span>
         </div>
         <div className="lg-players">
           {seats.map((p, i) => (

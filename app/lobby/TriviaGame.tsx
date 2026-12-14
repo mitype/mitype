@@ -43,6 +43,8 @@ export interface TriviaState {
   points: number;
   place: number;
   players: number;
+  /** The top three on the board (names and points), for the results screen. */
+  leaders: Array<{ name: string; points: number }>;
   view: TriviaView | null;
   question: { text: string; options: string[]; correct: number } | null;
   start: () => void;
@@ -186,6 +188,7 @@ export function useTrivia({ userId, sendGame, onGame, peers, nameOf, onFinished 
     points: myRow >= 0 ? board[myRow].points : 0,
     place: myRow + 1,
     players: board.length,
+    leaders: board.slice(0, 3).map((r) => ({ name: nameOf(r.id), points: r.points })),
     view,
     question: qNow ? { text: qNow.q, options: [...qNow.options], correct: phase?.kind === 'reveal' ? qNow.correctIndex : -1 } : null,
     start,
@@ -208,6 +211,13 @@ export function TriviaPanel({ t, onHide, up = false }: { t: TriviaState; onHide:
         <div className="so-trivia-q">
           {t.place > 0 ? `You finished number ${t.place} of ${t.players} with ${t.points} points.` : 'Round over. Join the next one!'}
         </div>
+      )}
+      {p.kind === 'results' && t.leaders.length > 0 && t.leaders[0].points > 0 && (
+        <ol className="so-trivia-top" aria-label="Top scores">
+          {t.leaders.map((l, i) => (
+            <li key={`${l.name}-${i}`}><b>{i + 1}</b> {l.name} <span>{l.points} points</span></li>
+          ))}
+        </ol>
       )}
       {(p.kind === 'question' || p.kind === 'reveal') && t.question && (
         <>
