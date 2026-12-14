@@ -51,13 +51,15 @@ export default function LobbyPage() {
         if (cancelled) return;
         if (!user) { router.replace('/login'); return; }
 
-        const [{ data: sub }, { data: profile }] = await Promise.all([
+        const [{ data: sub }, { data: profile }, { data: guest }] = await Promise.all([
           supabase.from('subscriptions').select('status').eq('user_id', user.id).maybeSingle(),
           supabase.from('profiles').select('is_admin, username').eq('user_id', user.id).maybeSingle(),
+          // On the Seven Oaks guest list? (false if the table is not set up yet)
+          supabase.rpc('seven_oaks_is_guest'),
         ]);
         if (cancelled) return;
         if (!hasActiveAccess(sub?.status)) { router.replace('/subscription'); return; }
-        if (!LOBBY_LIVE && !profile?.is_admin) { router.replace('/dashboard'); return; }
+        if (!LOBBY_LIVE && !profile?.is_admin && guest !== true) { router.replace('/dashboard'); return; }
 
         // People this member has blocked never appear in their lobby.
         // The table may not exist in every environment, so a failure here

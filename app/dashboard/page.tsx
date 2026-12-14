@@ -68,6 +68,7 @@ export default function Dashboard() {
     return () => window.removeEventListener(THEME_EVENT, sync);
   }, []);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isOaksGuest, setIsOaksGuest] = useState(false);
   const router = useRouter();
   const { unread } = useUnreadCounts(user?.id);
 
@@ -137,6 +138,7 @@ export default function Dashboard() {
       }
 
       setIsAdmin(!!profile.is_admin);
+      void supabase.rpc('seven_oaks_is_guest').then(({ data: g }) => setIsOaksGuest(g === true));
 
       // Black Sheep University launch announcement, same one-time
       // pattern as Founders 50 above.
@@ -471,7 +473,7 @@ export default function Dashboard() {
               ? [{ label: 'The Book Club', desc: 'Browse books by Mitype authors and share your own.', href: '/book-club', tone: 'personal' as ActionTone }]
               : []),
             // Seven Oaks (the 3D social club): admins only until LOBBY_LIVE is turned on.
-            ...((LOBBY_LIVE || isAdmin)
+            ...((LOBBY_LIVE || isAdmin || isOaksGuest)
               ? [{ label: 'Seven Oaks', desc: 'Our 3D social club. Walk in, play games and talk live.', href: '/lobby', tone: 'personal' as ActionTone }]
               : []),
             { label: 'The Wave Feed',     desc: 'Scrolling video feed. Watch, like, and post your own.', href: '/wave',         tone: 'wave',    pulse: waveHasNew },

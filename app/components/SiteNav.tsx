@@ -69,6 +69,8 @@ export function SiteNav({
   // table already scopes reads, and this is a tiny query — safe to
   // fire on every mount.
   const [isAdmin, setIsAdmin] = useState(false);
+  // On the Seven Oaks guest list (sees the club link without being an admin).
+  const [isOaksGuest, setIsOaksGuest] = useState(false);
   // The "Mi Referrals" nav link shows for anyone with a referral role:
   // either the CMO(s) or a plain referrer. Everyone else has no idea
   // the option exists.
@@ -93,7 +95,7 @@ export function SiteNav({
     }
   }
   useEffect(() => {
-    if (!userId) { setIsAdmin(false); setCanSeeReferrals(false); return; }
+    if (!userId) { setIsAdmin(false); setIsOaksGuest(false); setCanSeeReferrals(false); return; }
     let cancelled = false;
     (async () => {
       const { data } = await supabase
@@ -103,6 +105,7 @@ export function SiteNav({
         .maybeSingle();
       if (!cancelled) {
         setIsAdmin(!!data?.is_admin);
+        void supabase.rpc('seven_oaks_is_guest').then(({ data: g }) => { if (!cancelled) setIsOaksGuest(g === true); });
         setCanSeeReferrals(!!data?.is_cmo || !!data?.is_referrer);
       }
     })();
@@ -371,7 +374,7 @@ export function SiteNav({
           {renderGroup('community', 'Community', ['/meetups', '/projects', '/lobby'], (
             <>
               {/* Seven Oaks (the 3D social club): admins only until LOBBY_LIVE is turned on. */}
-              {(LOBBY_LIVE || isAdmin) && (
+              {(LOBBY_LIVE || isAdmin || isOaksGuest) && (
                 <NavLink href="/lobby" label="Seven Oaks" accent="#d8b26a" />
               )}
               <NavLink href="/meetups"  label="Local Meetups" accent="var(--brand-market)" />

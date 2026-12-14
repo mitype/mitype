@@ -29,7 +29,12 @@ export async function GET(req: NextRequest) {
   if (error || !data.user) return NextResponse.json({ error: 'Sign in first' }, { status: 401 });
   if (!LOBBY_LIVE) {
     const { data: profile } = await admin.from('profiles').select('is_admin').eq('user_id', data.user.id).maybeSingle();
-    if (!profile?.is_admin) return NextResponse.json({ error: 'Not available yet' }, { status: 403 });
+    let guest = false;
+    if (!profile?.is_admin) {
+      const { data: g } = await admin.from('seven_oaks_guests').select('user_id').eq('user_id', data.user.id).maybeSingle();
+      guest = !!g;
+    }
+    if (!profile?.is_admin && !guest) return NextResponse.json({ error: 'Not available yet' }, { status: 403 });
   }
 
   const keyId = process.env.CLOUDFLARE_TURN_KEY_ID;
