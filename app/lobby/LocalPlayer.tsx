@@ -476,7 +476,13 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     if (mug.current) {
       mug.current.visible = drink.current && out < 0.5;
       if (drink.current) {
-        scratch.mug.copy(MUG_OFFSET).applyQuaternion(cam.quaternion).add(cam.position);
+        // Keep the drink inside the view on any screen shape: a fixed offset fell
+        // off the bottom of wide screens (their view is short) and the right edge of tall ones.
+        const pc = cam as THREE.PerspectiveCamera;
+        const tanV = pc.isPerspectiveCamera ? Math.tan((pc.fov * Math.PI) / 360) : 0.7;
+        const tanH = tanV * (pc.isPerspectiveCamera && pc.aspect > 0 ? pc.aspect : 1);
+        scratch.mug.set(Math.min(MUG_OFFSET.x, tanH * -MUG_OFFSET.z * 0.5), -Math.min(-MUG_OFFSET.y, tanV * -MUG_OFFSET.z * 0.6), MUG_OFFSET.z);
+        scratch.mug.applyQuaternion(cam.quaternion).add(cam.position);
         mug.current.position.copy(scratch.mug);
         mug.current.quaternion.copy(cam.quaternion);
       }
