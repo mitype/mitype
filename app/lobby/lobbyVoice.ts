@@ -22,7 +22,11 @@ export const VOICE_DROP = 16;
 /** Most voice connections at once (each costs upload bandwidth). */
 export const VOICE_MAX_PEERS = 8;
 
-const FREE_STUN: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+/** Free helpers that let devices find each other. A few backups, so one being down does not matter. */
+export const FREE_STUN: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }];
+
+/** How long a connection may take before we tell the member it is not getting through. */
+export const VOICE_CONNECT_TIMEOUT_MS = 15000;
 
 /** How loud someone sounds at a distance: full within 2 m, fading out by 14 m. */
 export function voiceVolume(distance: number): number {
@@ -42,6 +46,10 @@ interface Peer {
   level: number;
   /** Candidates that arrived before the description they belong to. */
   pending: RTCIceCandidateInit[];
+  /** Fires if this connection has not come up in time. */
+  timer: number;
+  /** Already told the member about this one. */
+  warned: boolean;
 }
 
 export type MicState = 'off' | 'starting' | 'on' | 'blocked' | 'unsupported';
@@ -65,6 +73,13 @@ export class LobbyVoice {
   private readonly rtcOk = typeof RTCPeerConnection !== 'undefined';
   micState: MicState = 'off';
   onChange: (() => void) | null = null;
+  /** Called when a nearby person's voice cannot connect on this network (once per person). */
+  private onTrouble: ((id: string) => void) | null = null;
+  setTroubleListener(fn: ((id: string) => void) | null) {
+    this.onTrouble = fn;
+  }
+  /** Connections that stalled while my mic was off (told about once the mic goes on). */
+  private readonly stalled = new Set<string>();
 
   /** Who to tell when the mic or the connections change (the on screen controls). */
   setListener(fn: (() => void) | null) {
@@ -151,6 +166,7 @@ export class LobbyVoice {
       }
       track?.addEventListener('ended', () => this.stopMic());
       this.setMic('on');
+      for (const id of [...this.stalled]) this.noteStalled(id);
     } catch {
       setAudioSession('playback');
       this.setMic('blocked');
@@ -288,7 +304,8 @@ export class LobbyVoice {
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
     audio.muted = this.silenced(id);
-    const peer: Peer = { id, pc, polite: this.me > id, makingOffer: false, ignoreOffer: false, audio, stream: null, analyser: null, level: 0, pending: [] };
+    const peer: Peer = { id, pc, polite: this.me > id, makingOffer: false, ignoreOffer: false, audio, stream: null, analyser: null, level: 0, pending: [], timer: 0, warned: false };
+    peer.timer = window.setTimeout(() => this.noteStalled(id), VOICE_CONNECT_TIMEOUT_MS);
 
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) this.send({ t: 'rtc', to: id, c: candidate.toJSON() });
@@ -313,15 +330,30 @@ export class LobbyVoice {
       this.onChange?.();
     };
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        window.clearTimeout(peer.timer);
+        this.stalled.delete(id);
+      }
       if (pc.connectionState === 'failed') {
         // Try once more to find a route (helps after a network change).
         try { pc.restartIce(); } catch { /* ignore */ }
+        this.noteStalled(id);
       }
       if (pc.connectionState === 'closed') this.hangUp(id, false);
       this.onChange?.();
     };
     this.peers.set(id, peer);
     return peer;
+  }
+
+  /** A connection did not come up: tell the member (only when they are trying to talk). */
+  private noteStalled(id: string) {
+    const p = this.peers.get(id);
+    if (!p || p.warned || this.closed || p.pc.connectionState === 'connected') return;
+    if (this.micState !== 'on') { this.stalled.add(id); return; }
+    p.warned = true;
+    this.stalled.delete(id);
+    this.onTrouble?.(id);
   }
 
   private call(id: string) {
@@ -335,6 +367,8 @@ export class LobbyVoice {
     const p = this.peers.get(id);
     if (!p) return;
     this.peers.delete(id);
+    this.stalled.delete(id);
+    window.clearTimeout(p.timer);
     p.pc.onicecandidate = null;
     p.pc.ontrack = null;
     p.pc.onnegotiationneeded = null;

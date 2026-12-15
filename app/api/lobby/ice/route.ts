@@ -18,7 +18,7 @@ import { LOBBY_LIVE } from '../../../lib/momentsFlags';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const FREE_STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+const FREE_STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] }];
 
 export async function GET(req: NextRequest) {
   const auth = req.headers.get('authorization') ?? '';

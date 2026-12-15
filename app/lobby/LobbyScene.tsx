@@ -281,6 +281,10 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // --- talking: voice and chat ---
   const voice = useMemo(() => new LobbyVoice(userId, sendGame), [userId, sendGame]);
   const [micState, setMicState] = useState<MicState>('off');
+  // The "voice cannot connect" note shows once per visit, not for every person.
+  const troubleToldRef = useRef(false);
+  const addToastRef = useRef(addToast);
+  useEffect(() => { addToastRef.current = addToast; }, [addToast]);
   const [, setVoiceTick] = useState(0);
   useEffect(() => {
     voice.start();
@@ -305,6 +309,15 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   useEffect(() => { quietRef.current = quiet; }, [quiet]);
   const namesRef = useRef(names);
   useEffect(() => { namesRef.current = names; }, [names]);
+  // A nearby person's voice is not getting through (told once per visit, and only when you are trying to talk).
+  useEffect(() => {
+    voice.setTroubleListener((id) => {
+      if (troubleToldRef.current) return;
+      troubleToldRef.current = true;
+      addToastRef.current({ text: `Voice cannot connect with ${tagText(namesRef.current[id])} on this network. You can still use chat.` }, 9000);
+    });
+    return () => voice.setTroubleListener(null);
+  }, [voice]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatLines, setChatLines] = useState<ChatLine[]>([]);
   const [bubbles, setBubbles] = useState<Record<string, string>>({});
