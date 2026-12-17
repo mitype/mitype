@@ -20,6 +20,7 @@ import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
 import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
 import { makeDrink, makeMug } from './houseDrink';
+import { addLookGear, disposeGear } from './lookGear';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
 /** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
@@ -248,6 +249,32 @@ function partBrightness(mesh: THREE.Mesh, tex: THREE.Texture): number {
   return n ? Math.max(0.02, sum / n) : 0.5;
 }
 
+/** The average colour of the texture where this mesh's UVs land, as a hex string (for hair styles that match). */
+function partColour(mesh: THREE.Mesh, fallback: string): string {
+  const base = mesh.material as THREE.MeshStandardMaterial;
+  const tex = base?.map;
+  const px = tex ? texturePixels(tex) : null;
+  const uv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (!tex || !px || !uv) return fallback;
+  const step = Math.max(1, Math.floor(uv.count / 800));
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < uv.count; i += step) {
+    let u = uv.getX(i) % 1;
+    let v = uv.getY(i) % 1;
+    if (u < 0) u += 1;
+    if (v < 0) v += 1;
+    if (tex.flipY) v = 1 - v;
+    const x = Math.min(px.w - 1, Math.floor(u * px.w));
+    const y = Math.min(px.h - 1, Math.floor(v * px.h));
+    const o = (y * px.w + x) * 4;
+    if (px.data[o + 3] < 128) continue;
+    r += px.data[o]; g += px.data[o + 1]; b += px.data[o + 2]; n++;
+  }
+  if (!n) return fallback;
+  const hex = (c: number) => Math.round(Math.min(255, c / n)).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
 const tintCache = new Map<string, THREE.Material>();
 
 /** A copy of a part's material that paints it in `hex`, keeping the texture's detail. */
@@ -295,18 +322,26 @@ export function paintPart(model: THREE.Object3D, meshName: string, hex: string, 
   if (mat) mesh.material = mat;
 }
 
-/** Paints a character's clothes and hair in the look's colours. */
-function applyLook(model: THREE.Object3D, look: Look) {
+/**
+ * Paints a character's skin, clothes and hair in the look's colours, and adds
+ * its hair style, hat, glasses and neckwear. Returns what it added.
+ */
+function applyLook(model: THREE.Object3D, look: Look): THREE.Object3D[] {
   const parts = CHARACTER_PARTS[look.c];
+  // the hair's colour before it is painted, so a hair style matches it when no colour is chosen
+  const hairMesh = parts.hair ? (model.getObjectByName(parts.hair) as THREE.Mesh | undefined) : undefined;
+  const hairHex = look.hair ?? (hairMesh?.isMesh ? partColour(hairMesh, '#2a1b12') : '#2a1b12');
   for (const slot of LOOK_SLOTS) {
     const hex = look[slot];
     const name = parts[slot];
     if (!hex || !name) continue;
     const mesh = model.getObjectByName(name) as THREE.Mesh | undefined;
     if (!mesh?.isMesh) continue;
-    const mat = tintedMaterial(mesh, hex);
+    // skin keeps its darkest detail (brows, lashes, lips), like the club's staff
+    const mat = tintedMaterial(mesh, hex, slot === 'skin' ? 0.02 : 0.3);
     if (mat) mesh.material = mat;
   }
+  return addLookGear(model, look, hairHex);
 }
 
 /** Optional changes for a special figure (the robot DJ). */
@@ -334,6 +369,8 @@ class Rig {
   private readonly tmp = new THREE.Vector3();
 
   private readonly after: FigureExtras['after'];
+  /** Hair styles, hats, glasses and neckwear hung on this figure. */
+  private gear: THREE.Object3D[] = [];
   private time = 0;
   /** Seated gestures: each moving arm bone with a sampler for its clip track. */
   private readonly arms = new Map<string, Array<{ bone: THREE.Object3D; sample: THREE.Interpolant }>>();
@@ -343,7 +380,7 @@ class Rig {
 
   constructor(source: THREE.Object3D, clips: ClipSet, extras?: FigureExtras, look?: Look | null) {
     this.model = cloneSkinned(source);
-    if (look) applyLook(this.model, look);
+    if (look) this.gear = applyLook(this.model, look);
     this.after = extras?.after;
     if (extras?.dress) {
       this.model.updateMatrixWorld(true);
@@ -509,6 +546,8 @@ class Rig {
   /** Stops the moves and frees the mug. The shared model and clips stay cached for others. */
   stop() {
     this.mixer.stopAllAction();
+    disposeGear(this.gear);
+    this.gear = [];
     this.mug.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;

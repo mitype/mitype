@@ -221,11 +221,11 @@ export const STATE_RULES: StateRule[] = [
   },
   {
     state: 'Nevada',
-    cap: '$100,000 a year, adjusted for inflation.',
-    permit: 'Register with your local health authority (Clark County charges $220).',
-    online: 'The statute bans phone and internet sales until June 30, 2027. The Southern Nevada Health District lets you take phone or internet orders that you deliver in person.',
-    upcoming: 'July 1, 2027: phone and online sales, with mail or delivery service fulfillment, become allowed.',
-    agencyUrl: 'https://dpbh.nv.gov/Reg/Food/Food_Establishments_Home/',
+    cap: '$100,000 a year.',
+    permit: 'Register with your local health authority. In Clark County that is the Southern Nevada Health District ($220). The owner must be one person, not a partnership or a business with employees.',
+    online: 'The law bans selling by phone or internet with shipping or third party delivery. You may take phone or internet orders that you deliver in person.',
+    upcoming: 'July 1, 2027: the Nevada Department of Agriculture becomes the registering authority statewide under AB 352. Registrations with the Southern Nevada Health District end June 30, 2027. Check the department for the new selling rules.',
+    agencyUrl: 'https://www.southernnevadahealthdistrict.org/permits-and-regulations/cottage-food-operations/',
   },
   {
     state: 'New Hampshire',
@@ -278,10 +278,9 @@ export const STATE_RULES: StateRule[] = [
   },
   {
     state: 'Oklahoma',
-    cap: '$75,000 until November 1, 2026.',
+    cap: '$250,000 (since November 1, 2026, up from $75,000).',
     permit: 'None. An optional $15 a year registration number is available.',
     online: 'Online and phone orders are OK. Shelf stable foods can go by a parcel service.',
-    upcoming: 'November 1, 2026: the cap rises to $250,000.',
     agencyUrl: 'https://ag.ok.gov/food-safety/',
   },
   {

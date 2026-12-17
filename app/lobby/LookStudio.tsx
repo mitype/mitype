@@ -7,10 +7,19 @@
 // Saved on your account (auth user metadata), so it follows you everywhere.
 
 import { useState } from 'react';
+
+type Tab = 'body' | 'clothes' | 'gear' | 'tag';
+const TABS: ReadonlyArray<{ id: Tab; name: string }> = [
+  { id: 'body', name: 'Skin & hair' },
+  { id: 'clothes', name: 'Clothes' },
+  { id: 'gear', name: 'Accessories' },
+  { id: 'tag', name: 'Name tag' },
+];
+type Choice = 'style' | 'hat' | 'glasses' | 'neck';
 import { supabase } from '../lib/supabaseClient';
 import { CHARACTERS } from './lobbyMath';
 import {
-  CHARACTER_PARTS, LOOK_SLOTS, cleanLook, slotLabel, swatchesFor,
+  CHARACTER_PARTS, GLASSES, HATS, HAIR_STYLES, LOOK_SLOTS, NECKWEAR, cleanLook, slotLabel, styleFitsHat, swatchesFor,
   type CharacterName, type Look, type LookSlot,
 } from './avatarLook';
 import { PERKS, TONE_PERK, type PerkId, type TagTone } from './clubPerks';
@@ -52,15 +61,19 @@ interface Props {
 export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('body');
   const index = Math.max(0, CHARACTERS.indexOf(look.c));
   const parts = CHARACTER_PARTS[look.c];
-  const slots = LOOK_SLOTS.filter((s) => parts[s]);
+  const hasHairColour = !!parts.hair || (!!look.style && look.style !== 'bald');
+  const slotsFor = (wanted: readonly LookSlot[]) =>
+    wanted.filter((s) => (s === 'hair' ? hasHairColour : parts[s]));
 
   const pickCharacter = (step: number) => {
     const next = CHARACTERS[(index + step + CHARACTERS.length) % CHARACTERS.length] as CharacterName;
     // Keep colours the new character can wear.
     const kept: Look = { c: next, ...(look.tag ? { tag: look.tag } : {}), ...(look.drink ? { drink: look.drink } : {}) };
-    for (const s of LOOK_SLOTS) if (look[s] && CHARACTER_PARTS[next][s]) kept[s] = look[s];
+    for (const s of LOOK_SLOTS) if (look[s] && (CHARACTER_PARTS[next][s] || (s === 'hair' && look.style && look.style !== 'bald'))) kept[s] = look[s];
+    for (const k of ['style', 'hat', 'glasses', 'neck', 'accent'] as const) if (look[k]) (kept as unknown as Record<string, unknown>)[k] = look[k];
     onChange(kept);
   };
 
@@ -70,6 +83,64 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
     else delete next[slot];
     onChange(next);
   };
+
+  /** Picks a hair style, hat, glasses or neckwear (or none). Big hair styles and hats do not go together. */
+  const pickChoice = (key: Choice, id: string | undefined) => {
+    const next: Look = { ...look };
+    if (id) (next as unknown as Record<string, unknown>)[key] = id;
+    else delete next[key];
+    if (key === 'style' && id && !styleFitsHat(id as Look['style'])) delete next.hat;
+    if (key === 'hat' && id && !styleFitsHat(next.style)) delete next.style;
+    if (key === 'style' && id === 'bald') delete next.hair;
+    onChange(next);
+  };
+
+  const colourRows = (wanted: readonly LookSlot[]) =>
+    slotsFor(wanted).map((slot) => (
+      <div key={slot} className="lk-row">
+        <span className="lk-label">{slotLabel(look.c, slot)}</span>
+        <div className="lk-swatches" role="radiogroup" aria-label={`${slotLabel(look.c, slot)} colour`}>
+          <button
+            type="button"
+            className="lk-swatch lk-original"
+            role="radio"
+            aria-checked={!look[slot]}
+            aria-label="Original"
+            title="Original"
+            onClick={() => pickColour(slot, undefined)}
+          />
+          {swatchesFor(slot, perks.has('neon')).map((sw) => (
+            <button
+              key={sw.hex}
+              type="button"
+              className="lk-swatch"
+              role="radio"
+              aria-checked={look[slot] === sw.hex}
+              aria-label={sw.name}
+              title={sw.name}
+              style={{ background: sw.hex }}
+              onClick={() => pickColour(slot, sw.hex)}
+            />
+          ))}
+        </div>
+      </div>
+    ));
+
+  const chipRow = (label: string, key: Choice, list: ReadonlyArray<{ id: string; name: string }>) => (
+    <div className="lk-row" key={key}>
+      <span className="lk-label">{label}</span>
+      <div className="lk-swatches" role="radiogroup" aria-label={label}>
+        <button type="button" className="lk-chip" role="radio" aria-checked={!look[key]} onClick={() => pickChoice(key, undefined)}>None</button>
+        {list.map((o) => (
+          <button key={o.id} type="button" className="lk-chip" role="radio" aria-checked={look[key] === o.id} onClick={() => pickChoice(key, o.id)}>
+            {o.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const accentCanChange = !!look.hat || !!look.neck;
 
   const save = async () => {
     setSaving(true);
@@ -93,71 +164,84 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
         <button type="button" className="lk-arrow" onClick={() => pickCharacter(1)} aria-label="Next character">›</button>
       </div>
 
-      <div className="lk-rows">
-        {slots.length === 0 && <div className="lk-fixed">This character&apos;s colours are set.</div>}
-        {slots.map((slot) => (
-          <div key={slot} className="lk-row">
-            <span className="lk-label">{slotLabel(look.c, slot)}</span>
-            <div className="lk-swatches" role="radiogroup" aria-label={`${slotLabel(look.c, slot)} colour`}>
-              <button
-                type="button"
-                className="lk-swatch lk-original"
-                role="radio"
-                aria-checked={!look[slot]}
-                aria-label="Original"
-                title="Original"
-                onClick={() => pickColour(slot, undefined)}
-              />
-              {swatchesFor(slot, perks.has('neon')).map((sw) => (
-                <button
-                  key={sw.hex}
-                  type="button"
-                  className="lk-swatch"
-                  role="radio"
-                  aria-checked={look[slot] === sw.hex}
-                  aria-label={sw.name}
-                  title={sw.name}
-                  style={{ background: sw.hex }}
-                  onClick={() => pickColour(slot, sw.hex)}
-                />
-              ))}
-            </div>
-          </div>
+      <div className="lk-tabs" role="tablist" aria-label="What to change">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" className="lk-tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
+            {t.name}
+          </button>
         ))}
       </div>
 
-      <div className="lk-rows lk-perks">
-        <div className="lk-row">
-          <span className="lk-label">Name tag</span>
-          <div className="lk-swatches" role="radiogroup" aria-label="Name tag colour">
-            {TAG_CHOICES.map((t) => {
-              const locked = !!t.tone && !perks.has(TONE_PERK[t.tone]);
-              return (
-                <button
-                  key={t.name}
-                  type="button"
-                  className={`lk-tagchip${locked ? ' lk-locked' : ''}`}
-                  role="radio"
-                  aria-checked={look.tag === t.tone}
-                  aria-disabled={locked}
-                  title={locked && t.tone ? `Earn it: ${needFor(TONE_PERK[t.tone])}` : t.name}
-                  style={{ borderColor: t.colour, color: t.colour }}
-                  onClick={() => {
-                    if (locked) return;
-                    const next: Look = { ...look };
-                    if (t.tone) next.tag = t.tone; else delete next.tag;
-                    onChange(next);
-                  }}
-                >
-                  {locked ? `${t.name} (locked)` : t.name}
-                </button>
-              );
-            })}
-          </div>
+      {tab === 'body' && (
+        <div className="lk-rows">
+          {parts.skin ? colourRows(['skin']) : <div className="lk-fixed">This character&apos;s skin tone is set.</div>}
+          {chipRow('Style', 'style', HAIR_STYLES)}
+          {colourRows(['hair'])}
         </div>
-        {!perks.has('neon') && <div className="lk-fixed">Neon colours unlock when you {needFor('neon').toLowerCase()}.</div>}
-        <div className="lk-fixed">Order drinks from Bunny at the bar.</div>
-      </div>
+      )}
+
+      {tab === 'clothes' && (
+        <div className="lk-rows">
+          {slotsFor(['top', 'bottom', 'shoes']).length === 0 && <div className="lk-fixed">This character&apos;s clothes are set. Try accessories.</div>}
+          {colourRows(['top', 'bottom', 'shoes'])}
+        </div>
+      )}
+
+      {tab === 'gear' && (
+        <div className="lk-rows">
+          {chipRow('Hat', 'hat', HATS)}
+          {chipRow('Glasses', 'glasses', GLASSES)}
+          {chipRow('Neck', 'neck', NECKWEAR)}
+          {accentCanChange && (
+            <div className="lk-row">
+              <span className="lk-label">Colour</span>
+              <div className="lk-swatches" role="radiogroup" aria-label="Accessory colour">
+                <button type="button" className="lk-swatch lk-original" role="radio" aria-checked={!look.accent} aria-label="Original" title="Original"
+                  onClick={() => { const n = { ...look }; delete n.accent; onChange(n); }} />
+                {swatchesFor('top', perks.has('neon')).map((sw) => (
+                  <button key={sw.hex} type="button" className="lk-swatch" role="radio" aria-checked={look.accent === sw.hex} aria-label={sw.name} title={sw.name}
+                    style={{ background: sw.hex }} onClick={() => onChange({ ...look, accent: sw.hex })} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'tag' && (
+        <div className="lk-rows lk-perks">
+          <div className="lk-row">
+            <span className="lk-label">Name tag</span>
+            <div className="lk-swatches" role="radiogroup" aria-label="Name tag colour">
+              {TAG_CHOICES.map((t) => {
+                const locked = !!t.tone && !perks.has(TONE_PERK[t.tone]);
+                return (
+                  <button
+                    key={t.name}
+                    type="button"
+                    className={`lk-tagchip${locked ? ' lk-locked' : ''}`}
+                    role="radio"
+                    aria-checked={look.tag === t.tone}
+                    aria-disabled={locked}
+                    title={locked && t.tone ? `Earn it: ${needFor(TONE_PERK[t.tone])}` : t.name}
+                    style={{ borderColor: t.colour, color: t.colour }}
+                    onClick={() => {
+                      if (locked) return;
+                      const next: Look = { ...look };
+                      if (t.tone) next.tag = t.tone; else delete next.tag;
+                      onChange(next);
+                    }}
+                  >
+                    {locked ? `${t.name} (locked)` : t.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {!perks.has('neon') && <div className="lk-fixed">Neon colours unlock when you {needFor('neon').toLowerCase()}.</div>}
+          <div className="lk-fixed">Order drinks from Bunny at the bar.</div>
+        </div>
+      )}
 
       {error && <div className="lk-error" role="alert">{error}</div>}
 

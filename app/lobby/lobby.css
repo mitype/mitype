@@ -975,6 +975,20 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
 .lk-tagchip.lk-gold { border-color: #ffc94d; color: #ffc94d; }
 .lk-tagchip.lk-locked { opacity: 0.45; cursor: not-allowed; }
 
+/* look studio: tabs and choice chips (hair styles, hats, glasses, neckwear) */
+.lk-tabs { display: flex; gap: 6px; margin: 0 0 10px; overflow-x: auto; scrollbar-width: none; }
+.lk-tabs::-webkit-scrollbar { display: none; }
+.lk-tab {
+  flex: 1 0 auto; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06); color: #d7dcf5; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.lk-tab[aria-selected='true'] { color: #fff; border-color: #ff2e8f; background: rgba(255, 46, 143, 0.22); }
+.lk-chip {
+  flex: none; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(10, 8, 20, 0.6); color: #f4f6ff; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.lk-chip[aria-checked='true'] { border-color: #ffffff; box-shadow: 0 0 0 2px #ff2e8f; }
+
 /* keep Save in view when the look studio scrolls */
 .lk-studio .lk-actions {
   position: sticky; bottom: -12px; z-index: 1; margin: 10px -14px -12px; padding: 10px 14px 12px;

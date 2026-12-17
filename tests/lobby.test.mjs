@@ -321,6 +321,39 @@ test('looks from other devices are checked before use', async () => {
   assert.ok(!sameLook({ c: 'kate' }, { c: 'kate', top: '#1d1d22' }));
 });
 
+test('hair styles, hats, glasses, neckwear and skin tones are checked like colours', async () => {
+  const { cleanLook, lookKey, swatchesFor, CHARACTER_PARTS, HAIR_STYLES, HATS, GLASSES, NECKWEAR, SKIN, styleFitsHat } = await import('../app/lobby/avatarLook.ts');
+  const { CHARACTERS } = await import('../app/lobby/lobbyMath.ts');
+  // a full new look passes
+  const full = { c: 'megan', skin: '#4D2C1C', style: 'afro', glasses: 'round', neck: 'chain', accent: '#2F6FE0' };
+  assert.deepEqual(cleanLook(full), { c: 'megan', skin: '#4d2c1c', style: 'afro', glasses: 'round', neck: 'chain', accent: '#2f6fe0' });
+  // unknown ids and colours are dropped
+  assert.deepEqual(cleanLook({ c: 'megan', style: 'mohawk', hat: 'fedora', glasses: 7, neck: {}, accent: '#123456', skin: '#00ff00' }), { c: 'megan' });
+  // skin only on characters that have a separate body mesh (Alex is one piece)
+  assert.deepEqual(cleanLook({ c: 'alex', skin: '#4d2c1c' }), { c: 'alex' });
+  assert.deepEqual(cleanLook({ c: 'alex', hat: 'crown' }), { c: 'alex', hat: 'crown' });
+  for (const c of CHARACTERS) if (c !== 'alex') assert.ok(CHARACTER_PARTS[c].skin, c);
+  // a big hair style does not go with a hat; a ponytail does
+  assert.deepEqual(cleanLook({ c: 'kate', style: 'afro', hat: 'beanie' }), { c: 'kate', hat: 'beanie' });
+  assert.deepEqual(cleanLook({ c: 'kate', style: 'ponytail', hat: 'cap' }), { c: 'kate', style: 'ponytail', hat: 'cap' });
+  assert.equal(styleFitsHat('afro'), false);
+  assert.equal(styleFitsHat('braids'), true);
+  assert.equal(styleFitsHat(undefined), true);
+  // a hair style can be coloured even where the character has no hair of its own (Brian)
+  assert.deepEqual(cleanLook({ c: 'brian', style: 'bun', hair: '#d8b26a' }), { c: 'brian', style: 'bun', hair: '#d8b26a' });
+  assert.deepEqual(cleanLook({ c: 'brian', style: 'bald', hair: '#d8b26a' }), { c: 'brian', style: 'bald' });
+  // every choice changes the key, so a figure is rebuilt when it changes
+  const base = lookKey({ c: 'josh' });
+  for (const extra of [{ skin: '#4d2c1c' }, { style: 'bun' }, { hat: 'cap' }, { glasses: 'shades' }, { neck: 'scarf' }, { accent: '#c8283f' }]) {
+    assert.notEqual(lookKey({ c: 'josh', ...extra }), base);
+  }
+  // lists are complete, with unique ids and six digit colours
+  for (const list of [HAIR_STYLES, HATS, GLASSES, NECKWEAR]) assert.equal(new Set(list.map((x) => x.id)).size, list.length);
+  assert.ok(HAIR_STYLES.length >= 6 && HATS.length >= 9 && GLASSES.length >= 4 && NECKWEAR.length >= 4 && SKIN.length >= 10);
+  for (const sw of SKIN) assert.match(sw.hex, /^#[0-9a-f]{6}$/);
+  assert.equal(swatchesFor('skin').length, SKIN.length);
+});
+
 test('the look studio camera shows you whole, from in front', async () => {
   const { showCamera } = await import('../app/lobby/lobbyMath.ts');
   const v = showCamera('studio', 0, 0, 5, 0, 0);
