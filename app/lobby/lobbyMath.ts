@@ -29,7 +29,12 @@ export const GESTURES = ['none', 'wave', 'clap', 'cheer', 'talk'] as const;
 /** Dance moves, in the order the Dance button cycles through them. */
 export const DANCES = ['dance-hiphop', 'dance-shimmy', 'dance-silly', 'dance-samba'] as const;
 /** The Mixamo characters in public/lobby/characters. */
-export const CHARACTERS = ['megan', 'kate', 'elizabeth', 'sophie', 'louise', 'remy', 'leonard', 'brian', 'josh', 'alex'] as const;
+export const CHARACTERS = [
+  'megan', 'kate', 'elizabeth', 'sophie', 'louise', 'remy', 'leonard', 'brian', 'josh', 'alex',
+  'adam', 'bryce', 'james', 'michelle', 'jackie',
+] as const;
+/** The first ten: the characters someone gets by default. New ones are picked in the look studio only, so nobody's default face changes. */
+const DEFAULT_CHARACTERS = CHARACTERS.slice(0, 10);
 
 /**
  * What others need to draw someone: position, facing, what they are doing,
@@ -270,7 +275,7 @@ export function tagText(username: string | undefined | null): string {
 /** Which Mixamo character someone appears as. Stable per member, so everyone sees the same person. */
 export function characterFor(id: string): (typeof CHARACTERS)[number] {
   const rand = seededRandom(hashString(`character:${id}`));
-  return CHARACTERS[Math.floor(rand() * CHARACTERS.length)];
+  return DEFAULT_CHARACTERS[Math.floor(rand() * DEFAULT_CHARACTERS.length)];
 }
 
 // --- chat ------------------------------------------------------------------

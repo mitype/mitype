@@ -205,7 +205,7 @@ test('lobby: each member always gets the same character', () => {
   assert.ok(CHARACTERS.includes(characterFor('someone-else')));
   const seen = new Set();
   for (let i = 0; i < 200; i++) seen.add(characterFor(`user-${i}`));
-  assert.equal(seen.size, CHARACTERS.length);
+  assert.equal(seen.size, 10); // only the first ten are handed out by default
 });
 
 test('chat: messages are cleaned, limited, and only reach people nearby', async () => {
@@ -332,7 +332,7 @@ test('hair styles, hats, glasses, neckwear and skin tones are checked like colou
   // skin only on characters that have a separate body mesh (Alex is one piece)
   assert.deepEqual(cleanLook({ c: 'alex', skin: '#4d2c1c' }), { c: 'alex' });
   assert.deepEqual(cleanLook({ c: 'alex', hat: 'crown' }), { c: 'alex', hat: 'crown' });
-  for (const c of CHARACTERS) if (c !== 'alex') assert.ok(CHARACTER_PARTS[c].skin, c);
+  for (const c of CHARACTERS) if (!['alex', 'james', 'michelle', 'jackie'].includes(c)) assert.ok(CHARACTER_PARTS[c].skin, c);
   // a big hair style does not go with a hat; a ponytail does
   assert.deepEqual(cleanLook({ c: 'kate', style: 'afro', hat: 'beanie' }), { c: 'kate', hat: 'beanie' });
   assert.deepEqual(cleanLook({ c: 'kate', style: 'ponytail', hat: 'cap' }), { c: 'kate', style: 'ponytail', hat: 'cap' });

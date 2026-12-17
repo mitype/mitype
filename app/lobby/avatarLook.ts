@@ -89,12 +89,18 @@ export const CHARACTER_PARTS: Record<CharacterName, Partial<Record<LookSlot, str
   brian: { skin: 'Ch01_Body', top: 'Ch01_Shirt', bottom: 'Ch01_Pants', shoes: 'Ch01_Sneakers' },
   josh: { skin: 'Ch23_Body', top: 'Ch23_Suit', bottom: 'Ch23_Pants', shoes: 'Ch23_Shoes', hair: 'Ch23_Hair' },
   alex: {},
+  adam: { skin: 'Ch08_Body', top: 'Ch08_Hoodie', bottom: 'Ch08_Pants', shoes: 'Ch08_Sneakers', hair: 'Ch08_Hair' },
+  bryce: { skin: 'Ch42_Body1', top: 'Ch42_Shirt', bottom: 'Ch42_Shorts', shoes: 'Ch42_Sneakers', hair: 'Ch42_Hair1' },
+  james: {},
+  michelle: {},
+  jackie: {},
 };
 
 /** The mesh that is the whole body, for fitting hats and glasses to the head (Alex is one piece). */
 export const BODY_MESH: Record<CharacterName, string> = {
   megan: 'Ch22_Body', kate: 'Ch21_Body', elizabeth: 'Ch26_Body', sophie: 'Ch02_Body', louise: 'Ch07_Body',
   remy: 'Body', leonard: 'Ch31_Body', brian: 'Ch01_Body', josh: 'Ch23_Body', alex: 'Ch18',
+  adam: 'Ch08_Body', bryce: 'Ch42_Body1', james: 'Ch06_1', michelle: 'Ch03', jackie: 'Ch29',
 };
 
 /** What each part is called in the studio (Sophie's top is a whole outfit). */
