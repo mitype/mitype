@@ -105,7 +105,7 @@ export default function SubscriptionPage() {
                 {subscription.status}
               </span>
             </p>
-            <Link href="/discover" style={{
+            <Link href="/dashboard" style={{
               display: 'block',
               padding: '16px',
               background: 'var(--brand-personal)',
@@ -116,7 +116,7 @@ export default function SubscriptionPage() {
               fontWeight: 700,
               textAlign: 'center',
             }}>
-              Start Discovering People
+              Go to Dashboard
             </Link>
 
             {/* Founders 50 opt in for subscribed members who skipped it
