@@ -15,15 +15,18 @@ interface Props {
   onStart: () => void;
   onAgain: () => void;
   onLeave: () => void;
+  /** Turn round in the seat (true), or back (false). */
+  onTurn: (round: boolean) => void;
 }
 
-export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave }: Props) {
+export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTurn }: Props) {
   // a slow tick for the progress line and the short waits
   const [now, setNow] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setNow(performance.now()), 500);
     return () => window.clearInterval(t);
   }, []);
+  const [turned, setTurned] = useState(false);
   const [backAt, setBackAt] = useState<number | null>(null);
   if (stage === 'back' && backAt === null && now > 0) setBackAt(now);
   if (stage !== 'back' && backAt !== null) setBackAt(null);
@@ -33,12 +36,15 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave }: Pro
   const wait = Math.ceil(canoes.wait(now));
   const seats = CANOES[slot]?.seats ?? 2;
   const ride = canoes.find(canoes.mine);
+  const busy = canoes.blocked(slot, now);
+  const turn = <button type="button" className="lb-action" onClick={() => { setTurned(!turned); onTurn(!turned); }}>{turned ? 'Face forward' : 'Turn around'}</button>;
 
   if (stage === 'riding') {
     const k = ride ? canoes.progress(ride, now) : 0;
     return (
       <div className="so-canoe so-canoe-quiet" role="status" aria-label="Canoe ride">
         <span className="so-canoe-line" aria-hidden="true"><i style={{ transform: `scaleX(${k.toFixed(3)})` }} /></span>
+        <div className="so-canoe-row">{turn}</div>
       </div>
     );
   }
@@ -47,7 +53,7 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave }: Pro
       <div className="so-canoe" role="dialog" aria-label="Back at the dock">
         <div className="so-canoe-title">Back at the dock</div>
         <div className="so-canoe-row">
-          <button type="button" className="lb-action lb-action-game" onClick={onAgain} disabled={wait > 0}>{wait > 0 ? `Ride again in ${wait}` : 'Ride again'}</button>
+          <button type="button" className="lb-action lb-action-game" onClick={onAgain} disabled={wait > 0 || busy}>{busy ? 'Another canoe is landing' : wait > 0 ? `Ride again in ${wait}` : 'Ride again'}</button>
           <button type="button" className="lb-action" onClick={onLeave}>Exit</button>
         </div>
       </div>
@@ -56,10 +62,11 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave }: Pro
   return (
     <div className="so-canoe" role="dialog" aria-label="Canoe">
       <div className="so-canoe-title">{aboard === 1 ? `Just you so far, room for ${seats}` : `${aboard} of ${seats} aboard`}</div>
-      <div className="so-canoe-note">Only the people in this canoe can hear you.</div>
+      <div className="so-canoe-note">Only the people in this canoe can hear you. Whoever is in front can turn around, so you ride face to face.</div>
       <div className="so-canoe-row">
-        <button type="button" className="lb-action lb-action-game" onClick={onStart} disabled={wait > 0}>{wait > 0 ? `Leaving in ${wait}` : 'Start the ride'}</button>
+        <button type="button" className="lb-action lb-action-game" onClick={onStart} disabled={wait > 0 || busy}>{busy ? 'Another canoe is landing' : wait > 0 ? `Leaving in ${wait}` : 'Start the ride'}</button>
         <button type="button" className="lb-action" onClick={onLeave}>Step out</button>
+        {turn}
       </div>
     </div>
   );

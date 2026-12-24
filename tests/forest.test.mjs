@@ -105,7 +105,7 @@ test('canoes go all the way round, smoothly, down the middle of the river', () =
       last = p;
     }
     // home beside its place, clear of the canoe waiting there
-    assert.ok(Math.abs(dist(last, c) - 1.45) < 0.1);
+    assert.ok(Math.abs(dist(last, c) - path.ALONGSIDE) < 0.1);
   }
 });
 
@@ -138,7 +138,7 @@ test('a ride: leave, a fresh canoe comes in, back at the dock, round again', () 
   assert.equal(c.rides.length, 1);
   // the second trip starts from where the first one ended, not from a jump
   const a = c.place(c.find(c.mine), end + 1000);
-  assert.ok(Math.abs(a.z - CANOES[1].z - 1.45) < 0.02);
+  assert.ok(Math.abs(a.z - CANOES[1].z - path.ALONGSIDE) < 0.03);
   assert.equal(c.moored(1, end + 1100), 1, 'the waiting canoe stays');
 });
 
@@ -199,6 +199,67 @@ test('a canoe is private: riders hear each other and nobody else', () => {
   const [p, q] = [path.walkAt(40), path.walkAt(43)];
   assert.ok(social.canHear(p.x, p.z, q.x, q.z));
   for (const w of WALK_LINE) assert.ok(!path.inCanoe(w.x, w.z), `a walker counted as in a canoe at ${w.x}, ${w.z}`);
+});
+
+// the outline of a canoe's hull
+const halfAt = (k) => 0.5 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(k), 2.6)), 0.75);
+const outline = (at, L) => { const o = []; for (let i = 0; i <= 24; i++) for (const s of [-1, 1]) { const x = (i / 12 - 1) * L / 2; const y = s * halfAt(i / 12 - 1); o.push([at.x + Math.cos(at.a) * x - Math.sin(at.a) * y, at.z + Math.sin(at.a) * x + Math.cos(at.a) * y]); } return o; };
+const apart = (a, La, b, Lb) => {
+  if (Math.hypot(a.x - b.x, a.z - b.z) > 9) return 9;
+  const inside = (p, at, L) => { const dx = p[0] - at.x; const dz = p[1] - at.z; const k = (Math.cos(at.a) * dx + Math.sin(at.a) * dz) / (L / 2); return Math.abs(k) < 1 && Math.abs(-Math.sin(at.a) * dx + Math.cos(at.a) * dz) < halfAt(k); };
+  const [A, B] = [outline(a, La), outline(b, Lb)];
+  if (A.some((p) => inside(p, b, Lb)) || B.some((p) => inside(p, a, La))) return 0;
+  let m = 9; for (const p of A) for (const q of B) m = Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1]));
+  return m;
+};
+
+test('no canoe ever passes through another', () => {
+  for (const slot of [0, 1]) for (const again of [false, true]) {
+    const c = new boats.Canoes();
+    c.rides.push({ id: 'a', slot, start: 0, again, heard: 1e9 });
+    for (let t = 0; t <= path.rideSeconds(slot) + 5; t += 0.2) {
+      const at = c.place(c.rides[0], t * 1000);
+      for (const o of CANOES) {
+        // its own place at the dock is empty until it is well away
+        if (o.id === slot && !again && t < 20) continue;
+        assert.ok(apart(at, CANOES[slot].length, { x: o.x, z: o.z, a: 0 }, o.length) > 0.2, `canoe ${slot} touches the one waiting at ${o.id}, ${t.toFixed(1)} s in`);
+      }
+    }
+  }
+  for (const [a, b] of [[0, 1], [1, 0]]) for (const lag of [boats.LEAVE_GAP, 14, 30]) for (let t = lag; t < 165; t += 0.2) {
+    assert.ok(apart(path.canoeAt(a, t), CANOES[a].length, path.canoeAt(b, t - lag), CANOES[b].length) > 0.2, `${a} then ${b}, ${t.toFixed(1)}`);
+  }
+});
+
+test('nobody pushes off into a canoe that is landing, and a second one home stops outside the first', () => {
+  const c = new boats.Canoes();
+  const end = path.rideSeconds(1) * 1000;
+  c.rides.push({ id: 'one', slot: 1, start: 0, again: false, heard: end });
+  assert.ok(c.blocked(0, end) && c.blocked(1, end));
+  assert.equal(c.leave(0, 'me', end), null);
+  assert.ok(!c.blocked(0, end + 12000), 'they have gone ashore');
+  c.rides[0].heard = 1e9;
+  c.rides.push({ id: 'two', slot: 1, start: 24000, again: false, heard: 1e9 });
+  const later = 24000 + end + 500;
+  assert.ok(apart(c.place(c.rides[0], later), 6.2, c.place(c.rides[1], later), 6.2) > 0.2);
+});
+
+test('falling water is heard only from a canoe, near a fall, and fades again', () => {
+  for (let s = 0; s < WALK_LENGTH; s += 1) { const p = path.walkAt(s); assert.equal(audio.fallsAt(p.x, p.z, false), 0); }
+  let loud = 0; let quiet = 0;
+  for (let t = 0; t < path.rideSeconds(0); t += 1) { const p = path.canoeAt(0, t); const v = audio.fallsAt(p.x, p.z, true); if (v > 0.35) loud++; if (v < 0.02) quiet++; }
+  assert.ok(loud > 5 && quiet > 30, `${loud} loud, ${quiet} quiet`);
+  assert.equal(audio.fallsAt(path.canoeAt(0, 0).x, path.canoeAt(0, 0).z, true) < 0.12, true, 'quiet as it sets off');
+});
+
+test('turning round in a canoe seat', () => {
+  const c = new boats.Canoes();
+  assert.equal(c.facing(0.016), 0);
+  c.turned = true;
+  for (let i = 0; i < 100; i++) c.facing(0.016);
+  assert.ok(Math.abs(c.facing(0.016) - Math.PI) < 1e-6);
+  c.ashore();
+  assert.equal(c.facing(0.016), 0);
 });
 
 test('the club music is gone by the glowing forest', () => {

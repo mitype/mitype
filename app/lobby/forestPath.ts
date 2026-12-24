@@ -150,8 +150,8 @@ export const UNDERPASSES = [
 export interface CanoeSlot { id: number; seats: 2 | 4; length: number; x: number; z: number }
 /** Two canoes wait at the dock: one for two people, one for four. */
 export const CANOES: readonly CanoeSlot[] = [
-  { id: 0, seats: 2, length: 4.6, x: 29.9, z: 90.55 },
-  { id: 1, seats: 4, length: 6.2, x: 35.3, z: 90.6 },
+  { id: 0, seats: 2, length: 4.6, x: 29.35, z: 90.55 },
+  { id: 1, seats: 4, length: 6.2, x: 35.35, z: 90.6 },
 ];
 export const CANOE_SPEED = 1.55;
 const RAMP = 5;
@@ -160,6 +160,21 @@ export interface TrackPoint { x: number; z: number; /** Canoe heading: it points
 interface Track { pts: TrackPoint[]; length: number }
 const TRACK_STEP = 0.5;
 const tracks: Track[] = [];
+/** How far out from its place a returning canoe stops, so it never touches the one waiting there. */
+export const ALONGSIDE = 1.5;
+/** The same line, with a point every `step` metres. */
+function evenly(l: readonly P2[], step: number): P2[] {
+  const out: P2[] = [l[0]];
+  let carry = 0;
+  for (let i = 1; i < l.length; i++) {
+    const d = Math.hypot(l[i].x - l[i - 1].x, l[i].z - l[i - 1].z);
+    let q = step - carry;
+    while (q <= d) { const t = q / d; out.push({ x: l[i - 1].x + (l[i].x - l[i - 1].x) * t, z: l[i - 1].z + (l[i].z - l[i - 1].z) * t }); q += step; }
+    carry = d - (q - step);
+  }
+  out.push(l[l.length - 1]);
+  return out;
+}
 /** A canoe's way round: out from its place at the dock, along the middle of the river, and back alongside. */
 export function canoeTrack(slot: number): Track {
   if (tracks[slot]) return tracks[slot];
@@ -171,34 +186,45 @@ export function canoeTrack(slot: number): Track {
   RIVER_LINE.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.z - c.z - 1.5); if (d < bestD) { bestD = d; from = i; } });
   const mid: P2[] = [];
   for (let i = 0; i <= n; i++) mid.push(RIVER_LINE[(from + i) % n]);
-  const even: P2[] = [mid[0]];
-  let carry = 0;
-  for (let i = 1; i < mid.length; i++) {
-    const l = Math.hypot(mid[i].x - mid[i - 1].x, mid[i].z - mid[i - 1].z);
-    let d = TRACK_STEP - carry;
-    while (d <= l) { const t = d / l; even.push({ x: mid[i - 1].x + (mid[i].x - mid[i - 1].x) * t, z: mid[i - 1].z + (mid[i].z - mid[i - 1].z) * t }); d += TRACK_STEP; }
-    carry = l - (d - TRACK_STEP);
+  const even = evenly(mid, TRACK_STEP);
+  const homeward = (even.length - 1) * TRACK_STEP;
+  // the river's middle is a little close to the other canoe as it leaves: keep to the far side until past both
+  const wide = (x: number) => smooth(24, 28, x) * (1 - smooth(41, 47, x)) * 0.75;
+  const out: P2[] = even.map((p, i) => ({ x: p.x, z: p.z + (p.z < 96 && i * TRACK_STEP < 20 ? wide(p.x) : 0) }));
+  // the way home: round the last bend in one sweep, level with the dock, then eased in sideways,
+  // clear of the canoe waiting there and of one that came home before it
+  const turnIn = out.findIndex((p, i) => i * TRACK_STEP > homeward - 40 && p.z < (slot ? 106 : 105));
+  const way = out.slice(0, turnIn + 1);
+  const SLIDE = slot ? 3.4 : 0.6;
+  const p0 = out[turnIn]; const d0 = { x: p0.x - out[turnIn - 1].x, z: p0.z - out[turnIn - 1].z }; const dl = Math.hypot(d0.x, d0.z);
+  const p3 = { x: c.x - SLIDE, z: c.z + ALONGSIDE + 1.9 };
+  const [h0, h1] = slot ? [7, 3] : [6, 3];
+  const home: P2[] = [];
+  for (let i = 1; i <= 30; i++) {
+    const u = i / 30; const v = 1 - u;
+    const [k0, k1, k2, k3] = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u];
+    home.push({ x: k0 * p0.x + k1 * (p0.x + (d0.x / dl) * h0) + k2 * (p3.x - h1) + k3 * p3.x, z: k0 * p0.z + k1 * (p0.z + (d0.z / dl) * h0) + k2 * p3.z + k3 * p3.z });
   }
-  const total = (even.length - 1) * TRACK_STEP;
-  const out = { x: c.x - even[0].x, z: c.z - even[0].z };
-  // comes home one canoe's width further out, so it never meets the one waiting there
-  const last = even[even.length - 1];
-  const back = { x: c.x - last.x, z: c.z + 1.45 - last.z };
-  const pos = even.map((p, i) => {
-    const s = i * TRACK_STEP;
-    const k = 1 - smooth(0, 5.5, s);
-    const e = smooth(total - 9, total, s);
-    return { x: p.x + out.x * k + back.x * e, z: p.z + out.z * k + back.z * e };
-  });
-  const pts = pos.map((p, i) => {
-    const a = pos[Math.max(0, i - 2)];
-    const b = pos[Math.min(pos.length - 1, i + 2)];
+  // pushed off sideways first, so it swings clear of the canoe in front before it glides forward
+  const push: P2[] = [];
+  const PUSH = 26;
+  for (let i = 0; i <= PUSH; i++) { const u = i / PUSH; push.push({ x: c.x + 2.6 * Math.pow(u, 3.2), z: c.z + 1.95 * (1 - Math.pow(1 - u, 2.2)) }); }
+  const from2 = way.findIndex((p) => p.x > push[PUSH].x + 4);
+  const a0 = push[PUSH]; const b0 = way[from2];
+  for (let i = 1; i < 10; i++) { const u = i / 10; const k = smooth(0, 1, u); push.push({ x: a0.x + (b0.x - a0.x) * u, z: a0.z + (b0.z - a0.z) * k }); }
+  const dock: P2[] = [];
+  for (let i = 1; i <= PUSH; i++) { const w = 1 - i / PUSH; dock.push({ x: c.x - SLIDE * Math.pow(w, 2.3), z: c.z + ALONGSIDE + 1.9 * (1 - Math.pow(1 - w, 2.3)) }); }
+  const line = evenly([...push, ...way.slice(from2), ...home, ...dock], TRACK_STEP / 2);
+  const total = (line.length - 1) * (TRACK_STEP / 2);
+  const pts = line.map((p, i) => {
+    const a = line[Math.max(0, i - 11)];
+    const b = line[Math.min(line.length - 1, i + 11)];
     return { x: p.x, z: p.z, a: Math.atan2(b.z - a.z, b.x - a.x) };
   });
-  // moored square to the dock at both ends
+  // moored square to the dock at both ends, bow swinging out only a little as it is pushed off
   pts.forEach((p, i) => {
-    const s = i * TRACK_STEP;
-    const k = Math.max(1 - smooth(0, 3, s), smooth(total - 4, total, s));
+    const s = i * (TRACK_STEP / 2);
+    const k = Math.max(1 - smooth(1.6, 6.5, s), smooth(total - 9.5, total - 1, s));
     p.a = Math.atan2(Math.sin(p.a) * (1 - k), Math.cos(p.a) * (1 - k) + k);
   });
   tracks[slot] = { pts, length: total };
@@ -221,7 +247,7 @@ export function rideSeconds(slot: number): number {
 /** Where a canoe is `sec` seconds into its ride. Before 0 it is moored in its place. */
 export function canoeAt(slot: number, sec: number): TrackPoint {
   const { pts } = canoeTrack(slot);
-  const f = Math.min(pts.length - 1.001, Math.max(0, rideDistance(slot, sec) / TRACK_STEP));
+  const f = Math.min(pts.length - 1.001, Math.max(0, rideDistance(slot, sec) / (TRACK_STEP / 2)));
   const i = Math.floor(f);
   const k = f - i;
   const a = pts[i];

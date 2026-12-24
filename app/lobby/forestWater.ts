@@ -85,7 +85,7 @@ export function* buildWater(field: GlowField, low: boolean): Generator<void, Wat
   yield;
   const bed = yield* bedTexture(field, low);
   const S = low ? 448 : 1024;
-  const target = new THREE.WebGLRenderTarget(S, S, { type: THREE.HalfFloatType, samples: low ? 0 : 2 });
+  const target = new THREE.WebGLRenderTarget(S, S, { type: THREE.HalfFloatType, samples: low ? 0 : 4 });
   const mirror = new THREE.Matrix4();
   const material = new THREE.ShaderMaterial({
     toneMapped: false,
@@ -153,10 +153,14 @@ export function* buildWater(field: GlowField, low: boolean): Generator<void, Wat
         vec3 H = normalize(moonDir + V);
         vec2 fine = (texture2D(ripple, vP.xz * 1.9 + t * vec2(0.05, -0.04)).xy - 0.5) * 0.55 + (texture2D(ripple, vP.zx * 4.3 - t * 0.07).xy - 0.5) * 0.4;
         float glint = pow(max(dot(normalize(vec3(-sl.x * 1.1 - fine.x, 1.0, -sl.y * 1.1 - fine.y)), H), 0.0), 900.0);
-        c += bed.a * moon * min(glint * 3.0, 1.6) * smoothstep(70.0, 12.0, dist);
+        c += bed.a * moon * min(glint * 2.4, 1.0) * smoothstep(70.0, 12.0, dist) * (0.45 + 0.55 * smoothstep(2.0, 9.0, dist));
         // white water under the falls, and a thin bright line where water meets land
-        float churn = smoothstep(0.42, 0.9, foamy * 0.9 + (vn(vP.xz * 5.0 + t * vec2(0.9, 0.6)) * 0.6 + vn(vP.xz * 13.0 - t * 1.4) * 0.4) * 0.75 * step(0.01, foamy));
-        c = mix(c, vec3(0.16, 0.34, 0.52) + pour * 0.35, churn * 0.7);
+        vec2 fp = vP.xz + sl * 0.5; float boil = vn(fp * 3.2 + t * vec2(0.55, 0.4)) * 0.5 + vn(fp * 9.0 - t * vec2(0.8, -0.6)) * 0.3 + vn(fp * 24.0 + t * 1.1) * 0.2;
+        // lace: thin foam round dark holes, breaking up as it drifts away
+        float lace = 1.0 - smoothstep(0.03, 0.16, abs(boil - 0.5)); 
+        float churn = smoothstep(0.62, 1.05, foamy * 1.1 + boil * 0.42 * step(0.01, foamy)) * smoothstep(0.32, 0.72, boil);
+        float web = lace * smoothstep(0.05, 0.6, foamy) * (0.4 + 0.6 * smoothstep(0.35, 0.65, vn(fp * 1.4 + t * 0.2)));
+        c = mix(c, vec3(0.13, 0.26, 0.37) + pour * 0.25, min(churn * 0.62 + web * 0.26, 0.7));
         float lap = smoothstep(0.075, 0.0, abs(deep - 0.05 - 0.02 * sin(t * 0.8 + vP.x * 1.7 + vP.z * 1.3))) * smoothstep(0.35, 0.8, vn(vP.xz * 7.0 + t * 0.12));
         c += (pour * 0.16 + vec3(0.006, 0.012, 0.022)) * lap;
         c = throughAir(c, vP, cameraPosition);

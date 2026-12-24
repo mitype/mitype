@@ -5,7 +5,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { KeyboardControls, PerformanceMonitor, useProgress } from '@react-three/drei';
+import { KeyboardControls, useProgress } from '@react-three/drei';
 import { Joystick } from 'bvhecctrl';
 import { Club, ClubColliders, type Quality, type SelfState } from './Club';
 import { Effects } from './Effects';
@@ -16,6 +16,7 @@ import { isMitypeId, mitypeId } from './mitypeNpc';
 import { TestBots, testBotsWanted } from './TestBots';
 import { GardenLights } from './GardenLights';
 import { SceneWarm } from './SceneWarm';
+import { Steady } from './Steady';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
@@ -113,7 +114,7 @@ const PLACES = {
   // at the garden gate, looking down the boardwalk
   walk: { x: 30.15, z: 10.6, face: { x: 30.3, z: 18 }, pitch: 0.03 },
   // all the way along the boardwalk to the canoes
-  dock: { x: 32.4, z: 88.6, face: { x: 34, z: 96 }, pitch: -0.05 },
+  dock: { x: 32.2, z: 88.95, face: { x: 37, z: 92.6 }, pitch: -0.2 },
   wish: { x: 35.4, z: 0.35, face: { x: WISH_STAND.x, z: WISH_STAND.z }, pitch: -0.04 },
 } as const;
 type Place = keyof typeof PLACES;
@@ -160,6 +161,12 @@ function requestWalk(acts: PlayerActions, place: Place) {
   const p = PLACES[place];
   acts.walkTo = { x: p.x, z: p.z, face: p.face, pitch: p.pitch };
 }
+
+/** Checking every shader for mistakes makes the browser wait for each one. That is for building the club, not for visiting it. */
+function trustShaders({ gl }: { gl: THREE.WebGLRenderer }) { if (process.env.NODE_ENV === 'production') gl.debug.checkShaderErrors = false; }
+
+/** Turns you round in your canoe seat, or back again. */
+function turnInSeat(round: boolean) { canoes.turned = round; }
 
 /** Sits down, or stands up again (read by LocalPlayer on the next frame). */
 function requestSeat(acts: PlayerActions) { acts.sitRequest = true; }
@@ -348,10 +355,12 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // gives up the mirror floor and the soft shading.
   const [sharp, setSharp] = useState(startingSharpness);
   const easeOff = useCallback(() => {
-    if (quality === 'low') setSharp((v) => Math.max(1, v - 0.25));
-    else if (sharp > 1.3) setSharp(sharp - 0.35);
+    if (quality === 'low') { if (sharp <= 1.1) return false; setSharp(Math.max(1.1, Math.min(sharp, 1.5) - 0.2)); return true; }
+    if (sharp > 1.3) setSharp(sharp - 0.35);
     else setQuality('low');
+    return true;
   }, [quality, sharp]);
+  const sharpen = useCallback(() => setSharp((v) => Math.min(2, v + (quality === 'low' ? 0.2 : 0.35))), [quality]);
   // Next time, start where this device was comfortable, or a little sharper
   // if a good while went by without trouble.
   useEffect(() => { saveSharpness(sharp); }, [sharp]);
@@ -918,12 +927,13 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           dpr={[1, quality === 'high' ? sharp : Math.min(sharp, 1.5)]}
           shadows={false}
           gl={{ antialias: true, powerPreference: 'high-performance' }}
+          onCreated={trustShaders}
           camera={{ fov: 60, near: 0.05, far: 120, position: [spawn[0], 1.6, spawn[1]] }}
           fallback={<div className="lb-center">This device could not start Seven Oaks.</div>}
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
-          {roomReady && <PerformanceMonitor onDecline={easeOff} />}
+          {roomReady && <Steady onLighter={easeOff} onSharper={sharpen} />}
           <group userData={{ veil: 'club' }}>
           <Club quality={quality} built={built} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={quality === 'high' ? 0.75 : 0.95} />
@@ -1088,7 +1098,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       </div>
 
       {status.canoe && !studio && !session && (
-        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} />
+        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} onTurn={turnInSeat} />
       )}
 
       <Toasts items={toasts} onClose={closeToast} />

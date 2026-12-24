@@ -263,6 +263,14 @@ export interface Kind {
 }
 interface Plant { m: THREE.Matrix4; tint: THREE.Color; shine: THREE.Color }
 interface Drawn { mesh: THREE.Mesh; list: THREE.InstancedBufferAttribute; count: number }
+/** Adds plant `id` to a drawing list. `k`: 1 all of it; between, that share of its dots (minus: the other share); 2 to 3, that much of its full size. */
+function draw(q: Drawn, id: number, k: number): void {
+  const a = q.list.array as Float32Array;
+  a[q.count * 2] = id; a[q.count * 2 + 1] = k; q.count++;
+}
+/** One form of a plant melts into the next over the last part of its range, and small far ones grow up out of the ground, so nothing ever pops into view. */
+const MELT = 0.93;
+const RISE = 0.72;
 interface Flock { kind: Kind; first: number; n: number; /** x, y, z, radius of each. */ balls: Float32Array; drawn: Drawn[]; mirrored: Drawn | null }
 
 const planes = new THREE.Frustum();
@@ -316,7 +324,7 @@ export class Herd {
         const g = new THREE.InstancedBufferGeometry();
         for (const [k, a] of Object.entries(shape.attributes)) g.setAttribute(k, a);
         g.setIndex(shape.getIndex());
-        const ids = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+        const ids = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
         ids.setUsage(THREE.DynamicDrawUsage);
         g.setAttribute('who', ids);
         g.instanceCount = 0;
@@ -364,24 +372,44 @@ export class Herd {
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - r;
         if (d > far) continue;
         const flat = dx * ahead.x + dz * ahead.z;
-        if (m && d < glass && flat > -r - 1) (m.list.array as Float32Array)[m.count++] = f.first + i;
+        if (m && d < glass && flat > -r - 1) draw(m, f.first + i, d > glass * RISE ? 2 + (glass - d) / (glass * (1 - RISE)) : 1);
         // a little wider than the picture, so nothing appears late while you turn
         const slack = r + 0.3 + Math.max(0, d) * 0.03;
         let out = false;
         for (let k = 0; k < 4 && !out; k++) { const p = P[k]; out = p.normal.x * b[o] + p.normal.y * b[o + 1] + p.normal.z * b[o + 2] + p.constant < -slack; }
         if (out) continue;
-        const q = f.drawn[d < near * reach ? 0 : d < mid * reach ? 1 : 2];
-        (q.list.array as Float32Array)[q.count++] = f.first + i;
+        const id = f.first + i;
+        const n0 = near * reach; const n1 = mid * reach;
+        const lod = d < n0 ? 0 : d < n1 ? 1 : 2;
+        const edge = lod === 0 ? n0 : n1;
+        if (lod < 2 && d > edge * MELT && f.drawn[lod] !== f.drawn[lod + 1]) {
+          const k = (edge - d) / (edge * (1 - MELT));
+          draw(f.drawn[lod], id, Math.min(0.999, Math.max(0.001, k)));
+          draw(f.drawn[lod + 1], id, -Math.min(0.999, Math.max(0.001, 1 - k)));
+        } else draw(f.drawn[lod], id, d > far * RISE ? 2 + (far - d) / (far * (1 - RISE)) : 1);
       }
       for (const q of f.mirrored ? [...f.drawn, f.mirrored] : f.drawn) {
         q.mesh.visible = q.count > 0;
         (q.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = q.count;
         if (!q.count) continue;
         q.list.clearUpdateRanges();
-        q.list.addUpdateRange(0, q.count);
+        q.list.addUpdateRange(0, q.count * 2);
         q.list.needsUpdate = true;
       }
     }
+  }
+
+  /** Every drawing, each with one plant in it: for getting the graphics card ready. */
+  sample(): THREE.Mesh[] {
+    const out: THREE.Mesh[] = [];
+    for (const f of this.flocks) for (const q of new Set(f.mirrored ? [...f.drawn, f.mirrored] : f.drawn)) {
+      q.count = 0; draw(q, f.first, 1);
+      q.list.clearUpdateRanges(); q.list.needsUpdate = true;
+      (q.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 1;
+      out.push(q.mesh);
+    }
+    this.forget();
+    return out;
   }
 
   /** Looks again next time, even if you have not moved. */
@@ -410,8 +438,14 @@ export const AIR = {
 
 export const AIR_GLSL = /* glsl */ `
 uniform vec3 airNear; uniform vec3 airFar; uniform vec3 airWarm; uniform float thick; uniform float here; uniform vec3 moonDir; uniform vec3 moon; uniform float t;
+/** Part of the way between two shapes: each is drawn in its own share of the dots. */
+void melt(float k) {
+  if (k > 0.9995) return;
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (k > 0.0 ? n >= k : n < 1.0 + k) discard;
+}
 void arrive() {
-  if (here < 0.999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > here) discard;
+  if (here < 0.999 && here <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
 }
 /** Night air: nothing close up, then blue and violet with distance, denser low down. It never glows on its own. */
 vec3 throughAir(vec3 c, vec3 p, vec3 eye) {
@@ -442,8 +476,8 @@ export interface Finish {
   side?: THREE.Side;
   /** Moss on upward faces (0 to 1). */
   moss?: number;
-  /** What the inside of a shining part looks like: 0 smooth, 1 leaf veins, 2 long ribs, 3 a dark web over a lit skin, 4 spots, 5 silk. */
-  inner?: 0 | 1 | 2 | 3 | 4 | 5;
+  /** What the inside of a shining part looks like: 0 smooth, 1 leaf veins, 2 long ribs, 3 a dark web over a lit skin, 4 spots, 5 silk, 6 coral. */
+  inner?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   /** How bright the outer side of a skin is, next to its inside. */
   front?: number;
   /** Something that moves (a canoe): its light is set as it goes. */
@@ -452,21 +486,24 @@ export interface Finish {
   leafy?: boolean;
   /** A light fitting: shines in its own colour. */
   self?: boolean;
+  /** One of two forms that melt into each other with distance (see `part`). */
+  melt?: boolean;
   /** Moonlight reaching it (0 to 1). */
   sky?: number;
 }
 
 export function forestMaterial(f: Finish): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
-    side: f.side ?? THREE.FrontSide,
+    // plants all share a handful of programs (what differs is a number, not new code), so there is little to prepare
+    side: f.crowd ? THREE.DoubleSide : f.side ?? THREE.FrontSide,
     toneMapped: false,
     defines: {
-      ...(f.map ? { MAP: 1 } : {}), ...(f.crowd ? { CROWD: 1, ACROSS } : {}), ...(f.mover ? { MOVER: 1 } : {}), ...(f.self ? { SELF: 1 } : {}), ...(f.leafy ? { LEAFY: 1 } : {}), ...(f.cut ? { CUT: f.cut.toFixed(3) } : {}),
-      ...(f.moss ? { MOSS: f.moss.toFixed(3) } : {}), INNER: f.inner ?? 0, FRONT: (f.front ?? 1).toFixed(3),
+      ...(f.map ? { MAP: 1 } : {}), ...(f.crowd ? { CROWD: 1, ACROSS } : {}), ...(f.mover ? { MOVER: 1 } : {}), ...(f.self ? { SELF: 1 } : {}), ...(f.leafy ? { LEAFY: 1 } : {}), ...(f.cut ? { CUT: 1 } : {}), ...(f.melt ? { MELT: 1 } : {}),
     },
     uniforms: {
       ...AIR, map: { value: f.map ?? null }, bump: { value: f.bump ?? 0 }, wet: { value: f.wet ?? 0 }, tight: { value: f.tight ?? 40 },
       thin: { value: f.thin ?? 0 }, ...(f.mover ? { mSoft: { value: new THREE.Vector3() }, mLit: { value: new THREE.Vector3() }, mFrom: { value: new THREE.Vector3(0, 1, 0) } } : {}), sway: { value: f.sway ?? 0 }, skyK: { value: f.sky ?? 0.6 },
+      moss: { value: f.moss ?? 0 }, inside: { value: f.inner ?? 0 }, front: { value: f.front ?? 1 }, cut: { value: f.cut ?? 0 }, part: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 tint; attribute vec2 shine;
@@ -474,8 +511,8 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
         attribute vec3 soft; attribute vec3 lit; attribute vec3 from;
       #endif
       #ifdef CROWD
-        attribute float who; uniform highp sampler2D plants;
-        vec4 fact(int k) { int i = int(who + 0.5) * 7 + k; return texelFetch(plants, ivec2(i % ACROSS, i / ACROSS), 0); }
+        attribute vec2 who; varying float vPart; uniform highp sampler2D plants;
+        vec4 fact(int k) { int i = int(who.x + 0.5) * 7 + k; return texelFetch(plants, ivec2(i % ACROSS, i / ACROSS), 0); }
       #endif
       #ifdef MOVER
         uniform vec3 mSoft; uniform vec3 mLit; uniform vec3 mFrom;
@@ -487,6 +524,8 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
         vec4 p = vec4(position, 1.0); vec3 n = normal;
         #ifdef CROWD
           vec4 r0 = fact(0), r1 = fact(1), r2 = fact(2), f3 = fact(3), f4 = fact(4), f5 = fact(5);
+          vPart = who.y > 1.5 ? 1.0 : who.y;
+          if (who.y > 1.5) p.xyz *= smoothstep(0.0, 1.0, who.y - 2.0);
           p = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0);
           n = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
           vUp = p.y - r1.w;
@@ -516,10 +555,19 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       ${NOISE}
       ${AIR_GLSL}
-      uniform sampler2D map; uniform float bump; uniform float wet; uniform float tight; uniform float thin; uniform float skyK;
+      uniform sampler2D map; uniform float bump; uniform float wet; uniform float tight; uniform float thin; uniform float skyK; uniform float moss; uniform float inside; uniform float front; uniform float cut; uniform float part;
+      #ifdef CROWD
+        varying float vPart;
+      #endif
       varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec3 vTint; varying vec3 vSoft; varying vec3 vLit; varying vec3 vFrom; varying vec3 vBeam; varying float vShine; varying float vUp;
       void main() {
         arrive();
+        #ifdef CROWD
+          melt(vPart);
+        #endif
+        #ifdef MELT
+          melt(part);
+        #endif
         vec3 N = normalize(vN);
         vec3 V = normalize(cameraPosition - vP);
         if (!gl_FrontFacing) N = -N;
@@ -545,7 +593,7 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
         #ifdef MAP
           vec4 tx = texture2D(map, vUv);
           #ifdef CUT
-            if (tx.a < CUT) discard;
+            if (tx.a < cut) discard;
             alb *= tx.rgb;
             high = tx.g;
           #else
@@ -556,16 +604,19 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
             vec3 r1 = cross(sy, N), r2 = cross(N, sx);
             float det = dot(sx, r1) * (gl_FrontFacing ? 1.0 : 1.0);
             float fade = 1.0 - smoothstep(10.0, 34.0, distance(vP, cameraPosition));
+            // relief finer than the screen can show would turn into a woven pattern: let it go first
+            vec2 grain = vec2(textureSize(map, 0)); vec2 gx = dFdx(vUv) * grain, gy = dFdy(vUv) * grain;
+            fade *= 1.0 - smoothstep(1.3, 3.6, sqrt(max(dot(gx, gx), dot(gy, gy))));
             vec3 g = sign(det) * (dFdx(high) * r1 + dFdy(high) * r2);
             N = normalize(abs(det) * N - g * bump * fade);
           }
         #endif
-        #ifdef MOSS
+        if (moss > 0.0) {
           float mn = fbm(vP.xz * 1.7 + vP.y * 1.1);
           float fine = vn(vP.xz * 38.0 + vP.y * 21.0) * 0.6 + vn(vP.xz * 90.0) * 0.4;
-          float mk = smoothstep(0.42, 0.72, N.y * 0.62 + mn * 0.75 - 0.12) * MOSS;
+          float mk = smoothstep(0.42, 0.72, N.y * 0.62 + mn * 0.75 - 0.12) * moss;
           alb = mix(alb, mix(vec3(0.035, 0.085, 0.035), vec3(0.12, 0.23, 0.07), fine) * (0.55 + 0.7 * mn), mk);
-        #endif
+        }
         vec3 L = normalize(vFrom + vec3(0.0, 1e-3, 0.0));
         float nl = dot(N, L);
         float wrap = thin > 0.0 ? 0.35 : 0.08;
@@ -597,28 +648,39 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
           float edge = clamp(1.0 - abs(dot(N, V)), 0.0, 1.0);
           float body = 0.62 + 0.55 * (1.0 - edge);
           float pat = 1.0;
-          #if INNER == 1
+          if (inside < 0.5) { } else if (inside < 1.5) {
             float mid = exp(-pow((vUv.x - 0.5) * 9.0, 2.0));
             float vein = pow(abs(sin((vUv.y * 13.0 - abs(vUv.x - 0.5) * 7.0) * 3.1416)), 14.0) * smoothstep(0.02, 0.14, abs(vUv.x - 0.5)) ;
             pat = 0.10 + 1.15 * mid + 0.55 * vein;
-          #elif INNER == 2
+          } else if (inside < 2.5) {
             float rib = 0.5 + 0.5 * cos(vUv.x * 6.2832 * 14.0);
             // fine branching veins between the ribs, and a skin that is dim outside and bright within
             float bv = pow(abs(sin(vUv.y * 40.0 + abs(fract(vUv.x * 14.0) - 0.5) * 9.0)), 6.0);
             pat = 0.34 + 0.60 * rib * rib * rib + 0.16 * bv + 0.25 * (vn(vec2(vUv.x * 60.0, vUv.y * 9.0)) - 0.5);
-            pat *= gl_FrontFacing ? FRONT : 1.12;
-          #elif INNER == 3
+            pat *= gl_FrontFacing ? front : 1.12;
+          } else if (inside < 3.5) {
             vec2 q = vUv * vec2(7.0, 5.0); q += (vec2(vn(q * 1.3), vn(q * 1.3 + 9.0)) - 0.5) * 0.9;
             vec2 gq = abs(fract(q + vec2(0.5 * floor(q.y), 0.0)) - 0.5);
             float web = smoothstep(0.055, 0.16, min(0.5 - gq.x, 0.5 - gq.y));
             pat = (0.12 + 1.0 * web) * (0.7 + 0.5 * vn(vUv * vec2(34.0, 24.0)));
-          #elif INNER == 4
+          } else if (inside < 4.5) {
             vec2 s = vUv * vec2(10.0, 26.0); vec2 si = floor(s); vec2 sf = fract(s) - 0.5; sf += (vec2(h21(si), h21(si + 3.0)) - 0.5) * 0.5;
             pat = 0.10 + 1.5 * smoothstep(0.24, 0.05, length(sf)) * step(0.35, h21(si + 5.0));
-          #elif INNER == 5
+          } else if (inside < 5.5) {
             // silk: long fibres, with light pooling unevenly between them
             float fib = vn(vec2(vUv.x * 46.0, vUv.y * 7.0)) * 0.6 + vn(vec2(vUv.x * 120.0, vUv.y * 19.0)) * 0.4;
             pat = 0.45 + 0.75 * fib + 0.55 * smoothstep(0.55, 0.8, vn(vec2(vUv.x * 5.0 + vUv.y * 3.0, vUv.y * 13.0)));
+          }
+          else if (inside < 6.5) {
+            // coral skin: rows of tiny pores, each with its own light, on a ridged stem
+            vec2 s6 = vUv * vec2(9.0, 7.0); s6.x += 0.5 * mod(floor(s6.y), 2.0); vec2 f6 = fract(s6) - 0.5; float w6 = h21(floor(s6));
+            float pore = smoothstep(0.34, 0.08, length(f6 * vec2(1.0, 1.15)));
+            pat = 0.50 + 0.30 * cos(vUv.x * 6.2832 * 9.0) * 0.5 + pore * (0.35 + 1.0 * w6);
+            pat *= 0.75 + 0.5 * vn(vec2(vUv.x * 6.0, vUv.y * 4.0) + 3.0);
+          }
+          #ifdef SELF
+            // a flame behind frosted glass: hot where you look straight through at it, amber round the rim
+            float nv = abs(dot(N, V)); body = 0.34 + 0.62 * pow(nv, 2.0);
           #endif
           float amt = vShine * body * pat;
           float top = max(max(vBeam.r, vBeam.g), max(vBeam.b, 1e-4));
@@ -628,6 +690,9 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
           vec3 rich = pure * mix(pure, vec3(1.0), 0.45) * 0.85;
           vec3 pale = mix(pure, vec3(1.0, 0.98, 0.95), 0.20);
           float cells = 0.78 + 0.44 * vn(vec2(vP.x + vP.z, vP.y) * 9.0 + vP.zx * 4.0);
+          #ifdef SELF
+            rich = pure * vec3(1.0, 0.52, 0.22);
+          #endif
           vec3 inner = mix(rich, pale, smoothstep(0.10, 1.05, amt)) * top * amt * (0.9 + 0.5 * amt) * cells;
           // the hottest places wash toward white, the way real light does
           float hot = max(max(inner.r, inner.g), inner.b);

@@ -57,6 +57,67 @@ async function ready(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.
   target.dispose();
 }
 
+/**
+ * Draws one of everything, a little at a time, before the gate opens. A
+ * graphics card finishes preparing a material only when something made of it
+ * is really drawn, and a whole forest at once would freeze the picture for
+ * seconds. Nothing shows: while the forest is not `here`, every dot of it is
+ * thrown away.
+ */
+class Warmer {
+  private list: Array<{ o: THREE.Object3D; mask: number; all: boolean; key: string; size: number }> = [];
+  private readonly seen = new Set<string>();
+  private lit: Array<{ o: THREE.Object3D; mask: number; all: boolean }> = [];
+  private calm = 0;
+  private spent = 0;
+  constructor(things: THREE.Object3D[]) {
+    for (const o of things) {
+      const m = o as THREE.Mesh;
+      if (!m.geometry) continue;
+      const mat = m.material as THREE.ShaderMaterial;
+      let size = 0;
+      for (const a of Object.values(m.geometry.attributes)) size += (a as THREE.BufferAttribute).array.byteLength;
+      const key = `${mat.vertexShader?.length}|${mat.fragmentShader?.length}|${JSON.stringify(mat.defines ?? {})}|${mat.side}|${mat.transparent}|${mat.blending}|${Object.keys(m.geometry.attributes).join()}`;
+      this.list.push({ o, mask: o.layers.mask, all: o.frustumCulled, key, size });
+      o.layers.mask = 0;
+      o.visible = true;
+    }
+    // new kinds of material first, spread out; then plain uploads
+    const kinds = new Set<string>();
+    const lead: typeof this.list = [];
+    const rest: typeof this.list = [];
+    for (const e of this.list) { if (kinds.has(e.key)) rest.push(e); else { kinds.add(e.key); lead.push(e); } }
+    this.list = [...lead, ...rest];
+  }
+  /** Once a frame. False when everything has been drawn. */
+  step(dt: number): boolean {
+    for (const e of this.lit) { e.o.layers.mask = 0; }
+    this.done.push(...this.lit);
+    this.lit = [];
+    // give a slow frame time to pass before asking for more
+    this.calm = dt > 0.06 ? 0 : this.calm + 1;
+    if (!this.list.length) { for (const e of this.done) { e.o.layers.mask = e.mask; e.o.frustumCulled = e.all; } return false; }
+    // however slow the device, the gate opens in the end
+    this.spent += dt;
+    if (this.calm < 3 && this.spent < 25) return true;
+    let bytes = 0;
+    while (this.list.length && bytes < 1.5e6) {
+      const e = this.list[0];
+      const fresh = !this.seen.has(e.key);
+      if (fresh && this.lit.length) break;
+      this.list.shift();
+      this.seen.add(e.key);
+      e.o.layers.mask = e.mask;
+      e.o.frustumCulled = false;
+      this.lit.push(e);
+      bytes += e.size;
+      if (fresh) { this.calm = -6; break; }
+    }
+    return true;
+  }
+  private readonly done: Array<{ o: THREE.Object3D; mask: number; all: boolean }> = [];
+}
+
 /** Keeps the walk smooth: distant plants simplify a little sooner on a device that is working too hard, and come back when it is not. */
 interface Pace { ms: number; slow: number; easy: number; reach: number }
 function pace(p: Pace, dt: number): number {
@@ -65,11 +126,11 @@ function pace(p: Pace, dt: number): number {
   p.ms += (dt * 1000 - p.ms) * 0.06;
   p.slow = p.ms > 23 ? p.slow + dt : 0;
   p.easy = p.ms < 18.5 ? p.easy + dt : 0;
-  if (p.slow > 1.2) { p.reach = Math.max(0.5, p.reach * 0.88); p.slow = 0; }
+  if (p.slow > 1.2) { p.reach = Math.max(0.8, p.reach * 0.95); p.slow = 0; }
   if (p.easy > 7) { p.reach = Math.min(1, p.reach * 1.08); p.easy = 0; }
   return p.reach;
 }
-interface Stage { grower: Generator<void, Grown> | null; grown: Grown | null; busy: boolean; clubOut: boolean; pace: Pace; got: Gathered }
+interface Stage { grower: Generator<void, Grown> | null; grown: Grown | null; warm: Warmer | null; busy: boolean; clubOut: boolean; pace: Pace; got: Gathered }
 function publish(g: Gathered) {
   forest.soft[0] = g.ar; forest.soft[1] = g.ag; forest.soft[2] = g.ab;
   forest.lit[0] = g.lr; forest.lit[1] = g.lg; forest.lit[2] = g.lb;
@@ -82,7 +143,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const holder = useRef<THREE.Group>(null);
-  const stage = useRef<Stage>({ grower: null, grown: null, busy: false, clubOut: false, pace: { ms: 16, slow: 0, easy: 0, reach: 1 }, got: { ar: 0, ag: 0, ab: 0, lr: 0, lg: 0, lb: 0, dx: 0, dy: 1, dz: 0 } });
+  const stage = useRef<Stage>({ grower: null, grown: null, warm: null, busy: false, clubOut: false, pace: { ms: 16, slow: 0, easy: 0, reach: 1 }, got: { ar: 0, ag: 0, ab: 0, lr: 0, lg: 0, lb: 0, dx: 0, dy: 1, dz: 0 } });
   const veils = useMemo(() => ({ club: new Veil('club'), garden: new Veil('garden') }), []);
 
   useEffect(() => {
@@ -94,6 +155,8 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
       st.grown = null;
       st.grower = null;
       forest.ready = false;
+      forest.warming = false;
+      forest.fleet = null;
       forest.gate = 0;
       setHere(0);
     };
@@ -119,9 +182,8 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
             if (stage.current.grower === null) { grown.dispose(); return; }
             st.grown = grown;
             st.grower = null;
-            grown.group.visible = false;
             holder.current?.add(grown.group);
-            forest.ready = true;
+            forest.warming = true;
           });
           break;
         }
@@ -134,8 +196,21 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     }
 
     const g = st.grown;
+    if (forest.warming) {
+      // the canoes are built the first time they are asked for, so they come along too
+      if (!st.warm) { if (!forest.fleet) return; st.warm = new Warmer([...g.sample(), ...(forest.fleet as THREE.Object3D[])]); }
+      cam.layers.enable(HERE_LAYER);
+      if (!st.warm.step(dt)) {
+        st.warm = null;
+        forest.warming = false;
+        forest.ready = true;
+        g.group.visible = false;
+        g.sky(0);
+      } else g.reflect(gl, scene, cam);
+      return;
+    }
     const beyond = inForest(me.x, me.z);
-    const near = isOutside(me.x) && Math.hypot(me.x - GATE.x, me.z - GATE.z) < (forest.here > 0 ? 12 : 9);
+    const near = isOutside(me.x) && Math.hypot(me.x - GATE.x, me.z - GATE.z) < (forest.here > 0 ? 17 : 14);
     const want = beyond || near ? 1 : 0;
     if (forest.here !== want) setHere(want ? Math.min(1, forest.here + dt / 1.5) : Math.max(0, forest.here - dt / 1.1));
     const open = beyond || Math.hypot(me.x - GATE.x, me.z - GATE.z) < 5.5 ? 1 : 0;
@@ -155,7 +230,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     cam.layers.enable(HERE_LAYER);
     cam.updateMatrixWorld();
     const wet = s > 26;
-    g.tick(clock.elapsedTime, cam, (low ? 0.62 : 1) * (quality === built ? 1 : 0.75) * (beyond ? pace(st.pace, dt) : 0.8), wet, size.height * gl.getPixelRatio());
+    g.tick(clock.elapsedTime, cam, (low ? 0.68 : 1) * (quality === built ? 1 : 0.85) * (beyond ? pace(st.pace, dt) : 0.8), wet, size.height * gl.getPixelRatio());
     // after the player has moved the camera (0), before the effects draw the frame (1)
     if (wet) g.reflect(gl, scene, cam);
   }, 0.95);

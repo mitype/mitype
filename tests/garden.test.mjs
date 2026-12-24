@@ -141,7 +141,9 @@ test('the music is full inside and fades across the terrace', async () => {
   const { musicOutside } = await import('../app/lobby/gardenAudio.ts');
   assert.deepEqual(musicOutside(0, 0), { level: 1, cutoff: 20000 });
   const door = musicOutside(13, 0); const mid = musicOutside(18, 0); const gate = musicOutside(30, 10);
-  assert.ok(door.level > mid.level && mid.level > gate.level && gate.level > 0.02 && gate.level < 0.12);
+  assert.ok(door.level > mid.level && mid.level > gate.level && gate.level > 0.02 && gate.level < 0.3);
+  // faint, never silent, right across the terrace
+  for (let x = 13; x < 42; x += 2) for (let z = -21; z < 12; z += 3) assert.ok(musicOutside(x, z).level > 0.15);
   assert.ok(door.cutoff > mid.cutoff && mid.cutoff >= gate.cutoff);
 });
 

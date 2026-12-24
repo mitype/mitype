@@ -52,7 +52,7 @@ export function Effects({ quality }: { quality: Quality }) {
         {grade}
         {vignette}
         {tone}
-        <Noise premultiply blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.2} />
+        <Noise premultiply blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.07} />
       </EffectComposer>
     );
   }

@@ -22,7 +22,7 @@
   align-items: center;
   gap: 10px;
   padding: calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 14px) 10px calc(env(safe-area-inset-left) + 14px);
-  background: linear-gradient(rgba(245, 240, 232, 0.95), rgba(245, 240, 232, 0));
+  background: linear-gradient(rgba(8, 5, 8, 0.5), rgba(8, 5, 8, 0));
   pointer-events: none;
 }
 
@@ -53,8 +53,9 @@
   background: none;
   -webkit-background-clip: border-box;
   background-clip: border-box;
-  -webkit-text-fill-color: #1a1208;
-  color: #1a1208 !important;
+  -webkit-text-fill-color: #fff4e0;
+  color: #fff4e0 !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
 }
 
 .lb-badge {
@@ -1060,7 +1061,15 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
 .so-canoe-row { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
 .so-canoe-row .lb-action { flex: 1 1 0; min-height: 46px; }
 .so-canoe-row .lb-action:disabled { opacity: 0.6; }
-.so-canoe-quiet { bottom: auto; top: calc(env(safe-area-inset-top) + 104px); width: min(40vw, 180px); padding: 0; background: none; border: none; pointer-events: none; }
+.so-canoe-quiet { left: 0; right: 0; top: 0; bottom: 0; width: auto; transform: none; padding: 0; background: none; border: none; border-radius: 0; pointer-events: none; }
+.so-canoe-quiet .so-canoe-line { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 104px); width: min(40vw, 180px); transform: translateX(-50%); }
+
+.so-canoe-quiet .so-canoe-row { position: absolute; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 84px); margin: 0; pointer-events: auto; }
+.so-canoe-quiet .lb-action { flex: 0 0 auto; min-height: 44px; }
 .so-canoe-line { display: block; height: 3px; border-radius: 3px; background: rgba(200, 240, 250, 0.18); overflow: hidden; }
 .so-canoe-line i { display: block; height: 100%; border-radius: 3px; background: #7fe6e0; transform-origin: 0 50%; transition: transform 500ms linear; }
 @media (min-width: 900px) { .so-canoe { bottom: calc(env(safe-area-inset-bottom) + 96px); } }
+
+/* the Club menu covers this corner: its buttons wait underneath */
+.lb-root:has(.so-menu) .lb-corner { visibility: hidden; }
+@media (max-width: 520px) { .lb-status:has(.so-booth) > :first-child { display: none; } }

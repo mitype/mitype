@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { DECK, FIRE, QUIET, WISH } from './gardenLayout';
 import { isOutside } from './lobbyMath';
-import { inForest } from './forestPath';
+import { inCanoe, inForest } from './forestPath';
 import { forest } from './forestState';
 import type { SelfState } from './Club';
 
@@ -17,7 +17,7 @@ import type { SelfState } from './Club';
 const POOLS: ReadonlyArray<readonly [number, number, number]> = [
   [17.2, 3.2, 2.6], [WISH.x - 0.6, 3.0, WISH.z], [QUIET.table.x, 2.9, QUIET.table.z], [16.4, 3.4, -15], [25.3, 3.4, -15.4], [36.4, 3.4, -14.4], [30, 3, -4],
 ];
-interface Glow { at: number; k: number; out: number; wood: number }
+interface Glow { near: number; at: number; k: number; out: number; wood: number }
 
 const EVENING = { sky: new THREE.Color('#ffd9bd'), ground: new THREE.Color('#6a4a44'), key: new THREE.Color('#ffc79a') };
 const FOREST = { sky: new THREE.Color(), ground: new THREE.Color(), key: new THREE.Color() };
@@ -27,7 +27,7 @@ function forestLight(sky: THREE.HemisphereLight | null, key: THREE.DirectionalLi
   if (!sky || !key) return;
   const k = g.wood;
   const [a, l, f] = [forest.soft, forest.lit, forest.from];
-  FOREST.sky.setRGB(0.22 + a[0] * 2.4, 0.36 + a[1] * 2.4, 0.60 + a[2] * 2.4);
+  FOREST.sky.setRGB(0.34 + a[0] * 2.4, 0.46 + a[1] * 2.4, 0.66 + a[2] * 2.4);
   FOREST.ground.setRGB(0.12 + a[0] * 1.6, 0.22 + a[1] * 1.6, 0.26 + a[2] * 1.6);
   FOREST.key.setRGB(0.20 + Math.min(3, l[0] * 3), 0.30 + Math.min(3, l[1] * 3), 0.55 + Math.min(3, l[2] * 3));
   const ease = Math.min(1, dt * 3);
@@ -46,6 +46,15 @@ function setLight(l: THREE.Light | null, v: number) { if (l) l.intensity = v; }
 
 function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number) {
   if (!l) return;
+  if (inForest(x, z)) {
+    // out here it goes along with you, like the canoe's own lamps: friends beside you have faces, not outlines
+    g.k = Math.max(0, g.k - dt * 2.5);
+    g.near += ((inCanoe(x, z) ? 7.5 : 4.2) - g.near) * Math.min(1, dt * 2);
+    l.position.set(x, 1.55, z);
+    l.intensity = g.near;
+    return;
+  }
+  g.near = 0;
   let best = 0;
   let bestD = Infinity;
   POOLS.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[2] - z) - (i === g.at ? 1.5 : 0); if (d < bestD) { bestD = d; best = i; } });
@@ -67,7 +76,7 @@ export function GardenLights({ selfRef }: { selfRef: MutableRefObject<SelfState>
   const pool = useRef<THREE.PointLight>(null);
   const sky = useRef<THREE.HemisphereLight>(null);
   const key = useRef<THREE.DirectionalLight>(null);
-  const glow = useRef<Glow>({ at: 0, k: 1, out: 0, wood: 0 });
+  const glow = useRef<Glow>({ near: 0, at: 0, k: 1, out: 0, wood: 0 });
   useFrame(({ clock }, dt) => {
     const t = clock.elapsedTime;
     const me = selfRef.current;

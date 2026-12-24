@@ -62,6 +62,7 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
   const placed = useRef(false);
   const tagY = useRef(TAG_HEIGHT);
   const talking = useRef(false);
+  const about = useRef(0);
   const [speaking, setSpeaking] = useState(false);
   const state = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
 
@@ -101,7 +102,10 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
     if (aboard) {
       state.current.h = 0.45;
       g.position.set(aboard.x, WATER_Y + CANOE_SEAT - 0.45, aboard.z);
-      g.rotation.y = aboard.r;
+      // turned round in the seat, to face whoever sits behind them
+      const round = Math.cos(r - aboard.r) < 0 ? 1 : 0;
+      about.current += Math.max(-dt / 0.9, Math.min(dt / 0.9, round - about.current));
+      g.rotation.y = aboard.r + Math.PI * about.current * about.current * (3 - 2 * about.current);
       placed.current = true;
       placeTag(tag.current, 0.45 + 1.32, clamp(Math.hypot(camera.position.x - aboard.x, camera.position.z - aboard.z) / 6, 1, 2.6));
       return;

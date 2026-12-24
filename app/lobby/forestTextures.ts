@@ -170,8 +170,9 @@ export function beard(S: number): THREE.CanvasTexture {
   return cutout(S, (ctx, rand) => {
     ctx.lineCap = 'round';
     for (let i = 0; i < 260; i++) {
-      const x = S * (0.06 + rand() * 0.88);
-      const L = S * (0.3 + rand() * 0.68) * (1 - Math.pow(Math.abs(x / S - 0.5) * 1.7, 2) * 0.6);
+      // thick in the middle, a few loose strands at the sides
+      const x = S * (0.5 + (rand() + rand() - 1) * 0.47);
+      const L = S * (0.3 + rand() * 0.68) * (1 - Math.pow(Math.abs(x / S - 0.5) * 1.95, 1.6) * 0.86);
       const l = 90 + rand() * 120;
       ctx.strokeStyle = `rgb(${l * 0.8}, ${l}, ${l * 0.82})`;
       ctx.lineWidth = S * (0.002 + rand() * 0.004);

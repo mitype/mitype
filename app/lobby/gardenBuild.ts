@@ -206,7 +206,7 @@ export function buildTerrace(low: boolean): Terrace {
     [12, 18.45, 1.45, 8.8], [12, 15.2, -3.2, -1.45],
   ];
   for (const r of paved) stone.ground(r[0], r[1], r[2], r[3], 0, stoneCol, S);
-  addMesh(stone, mapped(flagstoneTexture(low)));
+  addMesh(stone, closeUp(mapped(flagstoneTexture(low))));
 
   const lawn = new Baker(field);
   lawn.ground(TERRACE.x0 - 0.1, TERRACE.x1, TERRACE.z0, TERRACE.z1, -0.014, C('#a6c46e', 2.5), { tile: 2.4, cell: low ? 0.5 : 0.3, shade: groundShade });
@@ -482,6 +482,8 @@ export function buildTerrace(low: boolean): Terrace {
   for (const s of STRINGS) hard.add(limb([0, 0.25, 0.5, 0.75, 1].map((t) => onString(s, t)), 0.007, 0.007, 3, 14), new THREE.Matrix4(), C('#2a2422'));
 
   // the ring that carries the orbs, hung from the tree
+  // each string is tied to a hook under the eave
+  for (const s of STRINGS) if (s.a[0] === 12.95) hard.box(s.a[0], 4.13, s.a[2], 0.012, 0.17, 0.012, C('#2a2422'));
   hard.add(new THREE.TorusGeometry(ORB_RING.r, 0.028, 8, 48), place(ORB_RING.x, ORB_RING.y, ORB_RING.z, Math.PI / 2), C('#3a3432'), { wrap: 0.4 });
   for (const o of ORBS) hard.add(limb([V(o.x, ORB_RING.y, o.z), V(o.x, (ORB_RING.y + o.y + o.r) / 2, o.z), V(o.x, o.y + o.r, o.z)], 0.006, 0.006, 3, 2), new THREE.Matrix4(), C('#2a2422'));
   for (let i = 0; i < 3; i++) {
@@ -769,7 +771,7 @@ export function buildTerrace(low: boolean): Terrace {
 
   // --- bulbs --------------------------------------------------------------------
   const bulbs = keep(bulbMaterial());
-  const glass = keep(new THREE.LatheGeometry([[0.001, -0.062], [0.018, -0.056], [0.029, -0.036], [0.031, -0.018], [0.024, 0.008], [0.014, 0.026], [0.011, 0.034]].map(([x, y]) => new THREE.Vector2(x, y)), low ? 8 : 12));
+  const glass = keep(new THREE.LatheGeometry([[0.001, -0.062], [0.018, -0.056], [0.029, -0.036], [0.031, -0.018], [0.024, 0.008], [0.014, 0.026], [0.011, 0.034]].map(([x, y]) => new THREE.Vector2(x, y)), low ? 12 : 20));
   const cap = keep(new THREE.CylinderGeometry(0.012, 0.015, 0.045, 7));
   const spots: THREE.Matrix4[] = [];
   for (const s of STRINGS) {
@@ -786,6 +788,23 @@ export function buildTerrace(low: boolean): Terrace {
   for (const m of [bulbMesh, capMesh]) { m.computeBoundingSphere(); m.userData.noBake = true; trash.push(m); group.add(m); }
 
   return { group, sway, bulbs, leaves, ahead, dispose: () => trash.forEach((t) => t.dispose()) };
+}
+
+/** Fine grit and tiny pits in the stone, worked out on the spot, for when you look down at your feet. */
+function closeUp(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec2 g = vMapUv * 3.0; float far = max(length(dFdx(g)), length(dFdy(g)));
+        float a = grit(g * 46.0), b = grit(g * 118.0 + 7.0), c = grit(g * 290.0);
+        float fine = (a - 0.5) * 0.20 * smoothstep(0.012, 0.004, far) + (b - 0.5) * 0.24 * smoothstep(0.0050, 0.0018, far) + (c - 0.5) * 0.22 * smoothstep(0.0022, 0.0008, far);
+        float pit = smoothstep(0.80, 0.92, a * 0.55 + b * 0.45) * 0.30 * smoothstep(0.0050, 0.0018, far);
+        diffuseColor.rgb *= 1.0 + fine - pit;
+      }`).replace('void main() {', `float grain2(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+      float grit(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(grain2(i), grain2(i + vec2(1.0, 0.0)), f.x), mix(grain2(i + vec2(0.0, 1.0)), grain2(i + 1.0), f.x), f.y); }
+      void main() {`);
+  };
+  return m;
 }
 
 /** Amber glass with a white hot filament inside. */

@@ -188,7 +188,7 @@ export function tubeReeds(l: Level): Shape {
     const a = i * 2.4; const c = Math.cos(a); const z = Math.sin(a);
     const h = 0.6 + 0.75 * rand(); const o = 0.12 + 0.42 * (i / n);
     s.tube([v3(c * 0.05, 0, z * 0.05), v3(c * o * 0.35, h * 0.5, z * o * 0.35), v3(c * o * 0.8, h * 0.95, z * o * 0.8), v3(c * o * 1.45, h * (0.98 + 0.12 * rand()), z * o * 1.45)],
-      (t) => 0.02 + 0.012 * t + 0.012 * smooth(0.9, 1, t), l === 2 ? 4 : low ? 6 : 10, l === 2 ? 4 : low ? 7 : 12, (t) => K('#6a3d9a', 0.55 + 0.3 * t), (t) => 0.07 + 0.30 * t * t + 0.75 * Math.pow(t, 7), (t) => t * 0.6);
+      (t) => (0.02 + 0.012 * t + 0.016 * smooth(0.80, 0.93, t)) * Math.sqrt(Math.max(0.0004, 1 - Math.pow(Math.max(0, (t - 0.93) / 0.07), 2))), l === 2 ? 4 : low ? 6 : 10, l === 2 ? 5 : low ? 9 : 18, (t) => K('#6a3d9a', 0.55 + 0.3 * t), (t) => 0.07 + 0.30 * t * t + 0.75 * Math.pow(t, 7), (t) => t * 0.6);
   }
   return s;
 }
@@ -200,7 +200,7 @@ export function lanternPod(l: Level): Shape {
   const stalk = (x: number, z: number, h: number, r: number) => {
     s.tube([v3(x, -0.05, z), v3(x + 0.03, h * 0.4, z), v3(x - 0.02, h, z)], (t) => 0.075 - 0.02 * t, l === 2 ? 5 : 8, l === 2 ? 2 : 8, () => K('#4a4038', 0.7), () => 0, () => 0, (a, t) => 1 + 0.18 * Math.sin(a * 4 + t * 9));
     const p = new Shape();
-    p.lathe([[0.05, 0], [r * 0.62, r * 0.25], [r * 0.98, r * 0.85], [r, r * 1.35], [r * 0.82, r * 2.0], [r * 0.5, r * 2.4], [r * 0.3, r * 2.5]], l === 2 ? 8 : low ? 14 : 24, () => K('#e8d88a', 0.4), (k) => 0.55 + 0.7 * Math.sin(k * 3.1416), (a) => 1 + 0.03 * Math.cos(a * 5));
+    p.lathe([[0.05, 0], [r * 0.62, r * 0.25], [r * 0.98, r * 0.85], [r, r * 1.35], [r * 0.82, r * 2.0], [r * 0.5, r * 2.4], [r * 0.3, r * 2.5]], l === 2 ? 8 : low ? 14 : 24, () => K('#e8d88a', 0.4), (k) => 0.34 + 0.46 * Math.sin(k * 3.1416), (a) => 1 + 0.03 * Math.cos(a * 5));
     s.join(p, new THREE.Matrix4().makeTranslation(x - 0.02, h - 0.03, z));
   };
   stalk(0, 0, 0.72, 0.17); stalk(0.42, 0.2, 0.42, 0.14);
@@ -382,8 +382,10 @@ export function reefTree(l: Level): Shape {
     const end = from.clone().addScaledVector(dir, len).addScaledVector(bend, len * 0.35);
     const last = depth === (l === 2 ? 2 : 3);
     const base = (3 - depth) / 3;
-    s.tube([from, mid, end], (t) => r * (1 - 0.35 * t) * (last ? 1 + 0.55 * smooth(0.6, 0.95, t) : 1), l === 2 ? 4 : l ? 5 : 8, l === 2 ? 2 : l ? 4 : 7, (t) => K('#4b3f78', 0.45 + 0.25 * (1 - base) + 0.2 * t),
-      (t) => (last ? 0.10 + 0.78 * smooth(0.3, 1, t) : 0.05 + 0.07 * depth), () => 0.03 * depth, l ? undefined : (a, t) => 1 + 0.06 * Math.sin(a * 5 + t * 14));
+    // the last twigs swell and close in a round bud
+    const bud = (t: number) => (last ? (1 + 0.85 * smooth(0.55, 0.86, t)) * Math.sqrt(Math.max(0.0004, 1 - Math.pow(Math.max(0, (t - 0.84) / 0.16), 2))) : 1);
+    s.tube([from, mid, end], (t) => r * (1 - 0.35 * t) * bud(t), l === 2 ? 4 : l ? 6 : 9, l === 2 ? 4 : l ? 7 : last ? 12 : 8, (t) => K('#4b3f78', 0.45 + 0.25 * (1 - base) + 0.2 * t),
+      (t) => (last ? 0.10 + 0.78 * smooth(0.3, 1, t) : 0.05 + 0.07 * depth), () => 0.03 * depth, l ? undefined : (a, t) => 1 + 0.10 * Math.sin(a * 5 + t * 14) + 0.05 * Math.sin(a * 3 - t * 31));
     if (last) return;
     const kids = depth === 0 ? 4 : 3;
     for (let i = 0; i < kids; i++) {
@@ -403,12 +405,12 @@ export function ribbon(l: Level): Shape {
   const n = l === 2 ? 3 : l ? 5 : 7;
   for (let i = 0; i < n; i++) {
     const a0 = i * 2.4; const x0 = Math.cos(a0) * 0.14 * Math.sqrt(i); const z0 = Math.sin(a0) * 0.14 * Math.sqrt(i);
-    const H = 1.35 + rand() * 1.1; const turns = 0.75 + rand() * 0.6; const W = 0.05 + rand() * 0.035; const ph = rand() * 6; const lean = (rand() - 0.5) * 0.5;
+    const H = 1.35 + rand() * 1.1; const turns = 0.75 + rand() * 0.6; const W = 0.045 + rand() * 0.045; const ph = rand() * 6; const lean = (rand() - 0.5) * 0.5;
     s.sheet(l === 2 ? 2 : l ? 4 : 6, l === 2 ? 9 : l ? 22 : 64, (u, v, o) => {
       const a = ph + v * turns * 6.283; const w = W * (0.35 + 0.65 * Math.sin(Math.min(1, v * 2.2) * 1.5708)) * (1 - 0.9 * smooth(0.72, 1, v)) * (1 + 0.16 * Math.sin(v * 17 + ph)) * (u - 0.5) * 2;
-      const ruffle = 0.018 * Math.sin(v * 44 + ph) * Math.pow(Math.abs(u - 0.5) * 2, 2);
+      const ruffle = (0.030 * Math.sin(v * 31 + ph) + 0.014 * Math.sin(v * 71 + ph * 2)) * Math.pow(Math.abs(u - 0.5) * 2, 2);
       o.set(x0 + Math.cos(a) * w + lean * v * v + 0.07 * Math.sin(v * 5 + ph) + Math.sin(a) * ruffle, v * H, z0 + Math.sin(a) * w + 0.07 * Math.cos(v * 4 + ph) - Math.cos(a) * ruffle);
-    }, (_u, v) => K('#1c5a66', 0.16 + 0.16 * v), (u, v) => 0.05 + 0.10 * v + 0.9 * smooth(0.36, 0.5, Math.abs(u - 0.5)) * (0.3 + 0.7 * v) + 0.30 * Math.exp(-Math.pow((u - 0.5) * 16, 2)) * v, (_u, v) => v * v * 4);
+    }, (_u, v) => K('#1c5a66', 0.16 + 0.16 * v), (u, v) => 0.10 + 0.34 * v * v + 0.34 * smooth(0.22, 0.5, Math.abs(u - 0.5)) * (0.2 + 0.8 * v) + 0.42 * Math.exp(-Math.pow((u - 0.5) * 11, 2)) * (0.25 + 0.75 * v), (_u, v) => v * v * 4);
   }
   return s;
 }

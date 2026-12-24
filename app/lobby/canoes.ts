@@ -5,11 +5,9 @@
 //
 // Pure (no React, no three.js), so the tests can run whole rides.
 
-import { CANOES, CANOE_SEAT, WATER_Y, canoeAt, canoeSeat, canoeTrack, rideDistance, rideSeconds, type SeatSpot, type TrackPoint } from './forestPath';
+import { ALONGSIDE, CANOES, CANOE_SEAT, WATER_Y, canoeAt, canoeSeat, canoeTrack, rideDistance, rideSeconds, type SeatSpot, type TrackPoint } from './forestPath';
 import type { Seat } from './lobbyMath';
 
-/** How far out from its place a returning canoe stops, so it never touches the one waiting there. */
-const ALONGSIDE = 1.45;
 /** A fresh canoe glides in once the last one is this far away (metres), over this many seconds. */
 const NEXT_AFTER = 13;
 const NEXT_GLIDE = 6;
@@ -28,6 +26,10 @@ export interface Ride {
   again: boolean;
   /** When anyone aboard last said so. */
   heard: number;
+  /** Another canoe was still alongside when it came home, so it stops outside that one (set as it arrives). */
+  outside?: number;
+  /** Metres further out than usual that a second trip began. */
+  apart?: number;
 }
 export type CanoeStage = 'moored' | 'riding' | 'back';
 
@@ -54,8 +56,13 @@ export class Canoes {
   place(r: Ride, now: number): TrackPoint {
     const sec = this.seconds(r, now);
     const p = canoeAt(r.slot, sec);
+    const home = smooth((sec - rideSeconds(r.slot) + 12) / 11);
+    if (home > 0) {
+      r.outside ??= this.rides.filter((o) => o !== r && o.slot === r.slot && o.start < r.start && this.landing(o, now)).length;
+      if (r.outside) return { x: p.x, z: p.z + 1.45 * r.outside * home, a: p.a };
+    }
     if (!r.again) return p;
-    return { x: p.x, z: p.z + ALONGSIDE * (1 - smooth(rideDistance(r.slot, sec) / 5.5)), a: p.a };
+    return { x: p.x, z: p.z + (ALONGSIDE + (r.apart ?? 0)) * (1 - smooth(rideDistance(r.slot, sec) / 5.5)), a: p.a };
   }
   stage(r: Ride, now: number): CanoeStage { return this.seconds(r, now) >= rideSeconds(r.slot) ? 'back' : 'riding'; }
   /** 0 to 1 along the river. */
@@ -82,16 +89,24 @@ export class Canoes {
     return { x: c.x - (1 - k) * 2.5, z: c.z + (1 - k) * 5, a: 0 };
   }
 
-  /** Seconds until another canoe may leave (0: now). */
+  /** Coming in to the dock, or back beside it with people still aboard. */
+  private landing(r: Ride, now: number): boolean {
+    return this.seconds(r, now) > rideSeconds(r.slot) - 14 && now - r.heard < 9000;
+  }
+  /** Seconds until the canoe in `slot` may leave (0: now). It never sets off through one that has just left. */
   wait(now: number): number {
     let w = 0;
     for (const r of this.rides) w = Math.max(w, LEAVE_GAP - (now - r.start) / 1000);
     return Math.max(0, w);
   }
+  /** Another canoe is beside the dock, right where the one in `slot` would push off. */
+  blocked(slot: number, now: number): boolean {
+    return this.rides.some((r) => r.id !== this.mine && (slot === 0 || r.slot === 1) && this.landing(r, now));
+  }
 
   /** This member starts the canoe they are sitting in. Returns the message for everyone else. */
   leave(slot: number, me: string, now: number): Record<string, unknown> | null {
-    if (this.wait(now) > 0 || this.moored(slot, now) < 1) return null;
+    if (this.wait(now) > 0 || this.blocked(slot, now) || this.moored(slot, now) < 1) return null;
     const id = `${me.slice(0, 8)}-${slot}-${Math.floor(now)}-${++this.seq}`;
     this.rides.push({ id, slot, start: now, again: false, heard: now });
     this.mine = id;
@@ -100,12 +115,13 @@ export class Canoes {
   /** Round again, with everyone still aboard. */
   again(me: string, now: number): Record<string, unknown> | null {
     const old = this.find(this.mine);
-    if (!old || this.stage(old, now) !== 'back' || this.wait(now) > 0) return null;
+    if (!old || this.stage(old, now) !== 'back' || this.wait(now) > 0 || this.blocked(old.slot, now)) return null;
     const id = `${me.slice(0, 8)}-${old.slot}-${Math.floor(now)}-${++this.seq}`;
     this.replace(old.id, { id, slot: old.slot, start: now, again: true, heard: now });
     return { t: 'canoe', id, b: old.slot, e: 0, old: old.id };
   }
   private replace(old: string, next: Ride) {
+    next.apart = 1.45 * (this.find(old)?.outside ?? 0);
     this.rides = [...this.rides.filter((r) => r.id !== old), next];
     if (this.mine === old) this.mine = next.id;
   }
@@ -143,9 +159,19 @@ export class Canoes {
   tidy(now: number): void {
     this.rides = this.rides.filter((r) => r.id === this.mine || (now - r.heard < 20000 && this.seconds(r, now) < rideSeconds(r.slot) + ASHORE_AFTER + 20) || (this.stage(r, now) === 'riding' && this.seconds(r, now) < 25));
   }
-  ashore(): void { this.mine = null; }
+  ashore(): void { this.mine = null; this.turned = false; this.turn = 0; }
+
+  /** Turned round in your seat, to face the people behind you (0 to 1 on the way round). */
+  turned = false;
+  private turn = 0;
+  /** Which way you face, seconds passing: added to the way the seat faces. */
+  facing(dt: number): number {
+    const to = this.turned ? 1 : 0;
+    this.turn += Math.max(-dt / 1.1, Math.min(dt / 1.1, to - this.turn));
+    return Math.PI * smooth(this.turn);
+  }
   /** Leaving the club: forget everything. */
-  reset(): void { this.rides = []; this.mine = null; this.taken = null; this.held.clear(); }
+  reset(): void { this.rides = []; this.mine = null; this.taken = null; this.turned = false; this.turn = 0; this.held.clear(); }
 
   /** Where a canoe seat is right now, for the member sitting in it. */
   seatNow(seat: string, now: number): SeatSpot {

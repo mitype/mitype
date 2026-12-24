@@ -9,6 +9,10 @@ export const forest = {
   here: 0,
   /** 0 to 1: how far the gate has swung open. */
   gate: 0,
+  /** Getting the graphics card ready, out of sight. */
+  warming: false,
+  /** One of each canoe, built and waiting (for the same reason). */
+  fleet: null as object[] | null,
   /** It could not load on this device: the gate stays shut. */
   failed: false,
   /** Light on people: a soft part and a stronger part with its direction (set each frame while you are inside). */

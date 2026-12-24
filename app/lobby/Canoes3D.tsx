@@ -53,7 +53,7 @@ function build(slot: number, low: boolean, timber: THREE.Texture, seed: number, 
   const hull = new THREE.Mesh(keep(canoeShape(c.length, c.seats, low).geometry()), wood);
   // a small oil lamp at each end
   const lamps = new Shape();
-  for (const e of [1, -1]) lamps.join(new Shape().lathe([[0.012, 0], [0.034, 0.03], [0.045, 0.075], [0.034, 0.12], [0.014, 0.15], [0.002, 0.165]], low ? 10 : 18, () => new THREE.Color('#ffae52').multiplyScalar(1.5), (k) => 0.30 + 0.9 * Math.exp(-Math.pow((k - 0.4) / 0.25, 2))), new THREE.Matrix4().makeTranslation(e * (c.length / 2 - 0.10), 0.565, 0));
+  for (const e of [1, -1]) lamps.join(new Shape().lathe([[0.012, 0], [0.034, 0.03], [0.045, 0.075], [0.034, 0.12], [0.014, 0.15], [0.002, 0.165]], low ? 10 : 18, () => new THREE.Color('#ffa64a').multiplyScalar(1.05), (k) => 0.42 + 0.5 * Math.exp(-Math.pow((k - 0.4) / 0.25, 2))), new THREE.Matrix4().makeTranslation(e * (c.length / 2 - 0.10), 0.565, 0));
   const lit = new THREE.Mesh(keep(lamps.geometry()), keep(forestMaterial({ self: true, mover: true })));
   const foam = keep(wakeMaterial(c.length));
   const wake = new THREE.Mesh(keep(new THREE.PlaneGeometry(c.length * 2.6, 4.4).rotateX(-Math.PI / 2).translate(-c.length * 0.75, 0, 0)), foam);
@@ -89,8 +89,16 @@ interface Fleet { root: THREE.Group; boats: Boat[][] | null; trash: Array<{ disp
 
 /** Puts every canoe where it is right now. */
 function float(f: Fleet, g: Forest | null, low: boolean, t: number) {
-  if (!g || forest.here <= 0) { f.root.visible = false; return; }
+  if (!g) { f.root.visible = false; return; }
   f.boats ??= CANOES.map((c) => Array.from({ length: FLEET }, (_, i) => { const b = build(c.id, low, g.timber, c.id * 2.1 + i * 1.7, f.trash); f.root.add(b.group, b.wake); return b; }));
+  if (forest.warming) {
+    // drawn once out of sight, one of each kind (see Warmer in Forest.tsx)
+    if (!forest.fleet) forest.fleet = f.boats.flatMap((l) => l.flatMap((b) => { b.group.visible = true; return [...b.group.children, b.wake]; }));
+    f.root.visible = true;
+    return;
+  }
+  forest.fleet = null;
+  if (forest.here <= 0) { f.root.visible = false; return; }
   f.root.visible = true;
   const now = performance.now();
   for (const c of CANOES) {

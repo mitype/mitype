@@ -35,7 +35,7 @@ import {
 } from './lobbyMath';
 
 /** Where a tap sent us. With a seat, we sit down on arrival. */
-interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number; via: Step[]; /** Turns the view along the way; holds the yaw it last set. */ lead?: { yaw: number } }
+interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number; via: Step[]; /** Turns the view along the way: the yaw it last set, and until when it leaves the view to you. */ lead: { yaw: number; hold: number; level?: boolean } }
 
 /** Requests from the buttons and keys, read and cleared every frame. */
 export interface PlayerActions {
@@ -115,7 +115,7 @@ const reducedMotion = typeof window !== 'undefined'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Stepping down into a canoe is a longer reach than sitting in a chair. */
-function seatReach(x: number, z: number): number { return inForest(x, z) && z > DOCK.z0 ? 2.4 : 1.5; }
+function seatReach(x: number, z: number): number { return inForest(x, z) && z > DOCK.z0 ? 2.8 : 1.5; }
 
 /** People are posed for a seat this high, then lowered into the canoe (metres). */
 const CANOE_SIT = 0.45;
@@ -366,7 +366,8 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       const was = seat.current;
       const ride = canoes.find(canoes.mine);
       canoe = ride ? canoes.stage(ride, now) : 'moored';
-      const at = canoes.seatNow(was.id, now);
+      const spot = canoes.seatNow(was.id, now);
+      const at = { ...spot, r: wrapAngle(spot.r + canoes.facing(dt)) };
       const m = bob(1.7, state.clock.elapsedTime);
       seat.current = { ...was, x: at.x, z: at.z, r: at.r, height: WATER_Y + CANOE_SEAT + m.y };
       look.yaw = wrapAngle(look.yaw + wrapAngle(at.r - was.r));
@@ -570,11 +571,11 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
           const chosen = nearestFreeSeat(SEATS, hit.x, hit.z, occupied.current.ids, reach);
           if (chosen) {
             const via = walkRoute(pos.x, pos.z, chosen.exitX, chosen.exitZ);
-            target.current = { x: chosen.exitX, z: chosen.exitZ, until: now + walkTime(pos.x, pos.z, via, chosen.exitX, chosen.exitZ), seat: chosen, via };
+            target.current = { x: chosen.exitX, z: chosen.exitZ, until: now + walkTime(pos.x, pos.z, via, chosen.exitX, chosen.exitZ), seat: chosen, via, lead: { yaw: look.yaw, hold: 0 } };
           } else {
             const [x, z] = clampWalkTarget(hit.x, hit.z);
             const via = walkRoute(pos.x, pos.z, x, z);
-            target.current = { x, z, until: now + walkTime(pos.x, pos.z, via, x, z), via };
+            target.current = { x, z, until: now + walkTime(pos.x, pos.z, via, x, z), via, lead: { yaw: look.yaw, hold: 0 } };
           }
         }
       }
@@ -587,7 +588,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       if (!sitting && !inStudio) {
         const [x, z] = clampWalkTarget(w.x, w.z);
         const via = walkRoute(pos.x, pos.z, x, z);
-        target.current = { x, z, until: now + 6000 + walkTime(pos.x, pos.z, via, x, z), face: w.face, pitch: w.pitch, via, lead: { yaw: look.yaw } };
+        target.current = { x, z, until: now + 6000 + walkTime(pos.x, pos.z, via, x, z), face: w.face, pitch: w.pitch, via, lead: { yaw: look.yaw, hold: 0, level: true } };
       }
     }
 
@@ -610,16 +611,22 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
         }
         stopSteering();
       } else {
-        // Sent by a button: look where you are going, unless you look around yourself.
+        // Look where you are going, the way anyone walking does. Look around
+        // yourself and the view is yours; a moment after you let go, it turns
+        // back to the path.
         const lead = goal.lead;
-        if (lead) {
-          if (Math.abs(wrapAngle(look.yaw - lead.yaw)) > 0.004) goal.lead = undefined;
-          else {
-            look.yaw += wrapAngle(yawToward(pos.x, pos.z, next.x, next.z) - look.yaw) * damp(2.6, dt);
-            look.pitch += (0.02 - look.pitch) * damp(1.4, dt);
-            lead.yaw = look.yaw;
+        if (Math.abs(wrapAngle(look.yaw - lead.yaw)) > 0.02) lead.hold = now + 1400;
+        if (now > lead.hold) {
+          // aim a few steps ahead, so corners are rounded and never jerked
+          const far = goal.via.slice(0, 4).find((c) => Math.hypot(c.x - pos.x, c.z - pos.z) > 3) ?? (goal.via.length > 3 ? goal.via[3] : goal);
+          const fd = Math.hypot(far.x - pos.x, far.z - pos.z);
+          if (fd > 0.7) {
+            const off = wrapAngle(yawToward(pos.x, pos.z, far.x, far.z) - look.yaw);
+            look.yaw += Math.max(-2.8 * dt, Math.min(2.8 * dt, off * damp(4.2, dt)));
           }
+          if (lead.level) look.pitch += (0.02 - look.pitch) * damp(1.4, dt);
         }
+        lead.yaw = look.yaw;
         cam.getWorldDirection(scratch.fwd);
         ctl.setMovement({ joystick: joystickToward(dx, dz, scratch.fwd.x, scratch.fwd.z) });
         steering.current = true;
