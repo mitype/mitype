@@ -14,22 +14,8 @@ const wishes = await import('../app/lobby/wishes.ts');
 const { ROOM, OUTSIDE, clampToRoom, decodePose, isOutside } = math;
 
 const BODY = 0.3;
-/** Everything solid on the terrace, as [x0, x1, z0, z1]. */
-const solids = () => {
-  const box = (b) => [b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2];
-  const { long, short, depth } = garden.SECTIONAL;
-  const { back, side, depth: bd } = garden.DECK_BENCHES;
-  return [
-    ...garden.DECK_PLANTERS.map(box), ...garden.HEDGES.map(box), ...garden.BEDS.map(box), box(garden.LOUNGE_TABLE),
-    box({ x: long.x, z: long.z, w: long.length, d: depth }), box({ x: short.x, z: short.z, w: depth, d: short.length }),
-    box({ x: back.x, z: back.z, w: back.length, d: bd }), box({ x: side.x, z: side.z, w: bd, d: side.length }),
-    box({ x: garden.FIRE.x, z: garden.FIRE.z, w: garden.FIRE.r * 1.6, d: garden.FIRE.r * 1.6 }),
-    ...garden.POSTS.map((p) => box({ ...p, w: 0.2, d: 0.2 })),
-    // the club wall, either side of the door
-    [12, 12.5, -9, garden.GARDEN_DOOR.z0], [12, 12.5, garden.GARDEN_DOOR.z1, 21],
-  ];
-};
-const hits = (x, z, pad) => solids().some(([x0, x1, z0, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad);
+const wall = (x, z, pad) => x > 12 - pad && x < 12.5 + pad && (z < garden.GARDEN_DOOR.z0 + pad || z > garden.GARDEN_DOOR.z1 - pad);
+const hits = (x, z, pad) => garden.clearance(x, z) < pad || wall(x, z, pad);
 
 test('people can walk in the club, through the door and outside, but not through the wall', () => {
   assert.deepEqual(clampToRoom(12, 0, 0), [12, 0]);          // in the doorway
@@ -39,9 +25,10 @@ test('people can walk in the club, through the door and outside, but not through
   assert.ok(Math.abs(wx - 12) >= 0.59 && wz === 5);
   const [fx] = clampToRoom(100, 3, 0);
   assert.equal(fx, OUTSIDE.x1);
-  // beside the game room there is no terrace
+  // the terrace runs beside the first part of the game room, then ends at its fence
   assert.deepEqual(clampToRoom(11.3, 18, 0), [11.3, 18]);
-  assert.equal(clampToRoom(12.4, 15, 0)[0], ROOM.walkHalfWidth);
+  assert.equal(clampToRoom(12.0, 18, 0)[0], ROOM.walkHalfWidth);
+  assert.deepEqual(clampToRoom(36, -19, 0), [36, -19]);
 });
 
 test('someone out on the terrace stays there for everyone else', () => {
@@ -89,7 +76,7 @@ test('the deck is raised, and its steps climb smoothly', () => {
 
 test('walks between areas go through the door and round the furniture', () => {
   const inside = [[8, 0], [3, 2], [0, 18], [-7, 0.6]];
-  const outside = [[14.6, 0.2], [17, -6], [23, 5], [23, 1.5], [22, -3], ...garden.TERRACE_SEATS.map((s) => [s.exitX, s.exitZ])];
+  const outside = [[14.6, 0.2], [17, -6], [23, 5], [23, 1.5], [22, -3], [30.1, 11], [34.2, 0], [16.4, -15], [25.3, -15], [36.5, -14], [23, -9.8], [30, -19], [32.5, 4], ...garden.TERRACE_SEATS.map((s) => [s.exitX, s.exitZ])];
   const check = (a, b) => {
     const path = [{ x: a[0], z: a[1] }, ...garden.walkRoute(a[0], a[1], b[0], b[1]), { x: b[0], z: b[1] }];
     for (let i = 1; i < path.length; i++) {
@@ -107,7 +94,7 @@ test('walks between areas go through the door and round the furniture', () => {
 });
 
 test('a wish lantern fills, lifts off, clears the trees and drifts away', () => {
-  const l = { x: 16, y: 1.12, z: 3, seed: 0.4 };
+  const l = { x: 36, y: 1.12, z: 1, seed: 0.4 };
   const start = wishes.lanternAt(l, 0);
   assert.ok(start.glow === 0 && start.full === 0);
   assert.ok(Math.abs(wishes.lanternAt(l, 2).y - l.y) < 0.05);
@@ -115,23 +102,22 @@ test('a wish lantern fills, lifts off, clears the trees and drifts away', () => 
   for (let t = 3; t < wishes.LANTERN_LIFE; t += 0.5) {
     const p = wishes.lanternAt(l, t);
     assert.ok(p.y > last - 0.03, `drops at ${t}`); last = p.y;
-    assert.ok(Math.hypot(p.x - 12, p.y, p.z) < 94, 'stays under the sky');
+    assert.ok(Math.hypot(p.x - 36, p.y, p.z) < 100, 'stays in view');
   }
   assert.ok(last > 45);
   assert.ok(wishes.lanternAt(l, wishes.LANTERN_LIFE).glow < 0.01);
-  // wherever it is lit, it is in open air by the time it reaches the branches and small trees
-  for (let x = 13.4; x <= 26.4; x += 0.5) for (let z = -8; z <= 8; z += 0.5) {
-    const [ox, oz] = wishes.openSkyNear(x, z);
-    assert.ok(ox > 14 && oz > -2.5);
-    for (const t of garden.BED_TREES) assert.ok(Math.hypot(t.x - ox, t.z - oz) > 1 || oz < 1.7);
+  // nothing hangs over the wish circle
+  for (const st of garden.STRINGS) for (let t = 0; t <= 1; t += 0.05) {
+    const x = st.a[0] + (st.b[0] - st.a[0]) * t; const z = st.a[2] + (st.b[2] - st.a[2]) * t;
+    assert.ok(Math.hypot(x - garden.WISH.x, z - garden.WISH.z) > garden.WISH.r + 1);
   }
 });
 
 test('lanterns from other people are checked', () => {
-  const ok = { x: 16, y: 1.2, z: 2, s: 0.5 };
+  const ok = { x: 36, y: 1.2, z: 1, s: 0.5 };
   const first = wishes.lanternFrom(ok, 'ann', 1000, []);
   assert.ok(first && !first.mine);
-  assert.equal(wishes.lanternFrom({ ...ok, x: -3 }, 'ann', 1000, []), null);
+  assert.equal(wishes.lanternFrom({ ...ok, x: 16 }, 'ann', 1000, []), null);
   assert.equal(wishes.lanternFrom({ ...ok, y: 40 }, 'ann', 1000, []), null);
   assert.equal(wishes.lanternFrom({ ...ok, z: NaN }, 'ann', 1000, []), null);
   assert.equal(wishes.lanternFrom({ ...ok, s: 'x' }, 'ann', 1000, []), null);
@@ -154,8 +140,8 @@ test('wishes are tidied and wrapped to fit the paper', () => {
 test('the music is full inside and fades across the terrace', async () => {
   const { musicOutside } = await import('../app/lobby/gardenAudio.ts');
   assert.deepEqual(musicOutside(0, 0), { level: 1, cutoff: 20000 });
-  const door = musicOutside(13, 0); const mid = musicOutside(18, 0); const gate = musicOutside(23, 8);
-  assert.ok(door.level > mid.level && mid.level > gate.level && gate.level > 0.05 && gate.level < 0.25);
+  const door = musicOutside(13, 0); const mid = musicOutside(18, 0); const gate = musicOutside(30, 10);
+  assert.ok(door.level > mid.level && mid.level > gate.level && gate.level > 0.02 && gate.level < 0.12);
   assert.ok(door.cutoff > mid.cutoff && mid.cutoff >= gate.cutoff);
 });
 
@@ -165,6 +151,29 @@ test('a cup put down outside lands on the table, the deck or the ground', async 
   assert.equal(placeCup(22.5, -4, 0).y, garden.DECK.height);
   const c = placeCup(23, 5, 0);
   assert.equal(c.y, 0);
+  assert.equal(placeCup(36.6, 8.9, 0).y, garden.QUIET.table.h);
   assert.equal(cleanCups([{ id: 'a', k: 'coffee', ...c }]).length, 1);
-  assert.equal(cleanCups([{ id: 'a', k: 'coffee', x: 40, y: 0, z: 0 }]).length, 0);
+  assert.equal(cleanCups([{ id: 'a', k: 'coffee', x: 60, y: 0, z: 0 }]).length, 0);
+});
+
+test('the games have room to play and are well apart', () => {
+  const areas = Object.values(garden.GAME_AREAS);
+  for (const a of areas) {
+    assert.ok(a.x1 - a.x0 >= 4 && a.z1 - a.z0 >= 10);
+    assert.ok(a.x0 > garden.TERRACE.x0 && a.x1 < garden.TERRACE.x1 && a.z0 > garden.TERRACE.z0);
+    for (const b of areas) if (a !== b) assert.ok(Math.max(a.x0 - b.x1, b.x0 - a.x1, a.z0 - b.z1, b.z0 - a.z1) >= 4);
+  }
+});
+
+test('wishes are made at the wish circle', () => {
+  assert.ok(garden.inWishCircle(34.2, 0) && garden.inWishCircle(36, 2));
+  assert.ok(!garden.inWishCircle(16, 0) && !garden.inWishCircle(30, 0));
+});
+
+test('a lantern lit anywhere in the circle, facing any way, is accepted by everyone else', () => {
+  for (let r = 0; r <= garden.WISH.r + 0.1; r += 0.6) for (let a = 0; a < 6.3; a += 0.4) for (let b = 0; b < 6.3; b += 0.4) {
+    const x = garden.WISH.x + Math.cos(a) * r + Math.cos(b) * 2;
+    const z = garden.WISH.z + Math.sin(a) * r + Math.sin(b) * 2;
+    assert.ok(wishes.lanternFrom({ x, y: 1.2, z, s: 0.5 }, 'someone', 1000, []));
+  }
 });

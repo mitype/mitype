@@ -31,7 +31,7 @@ import type { PoolAim } from './games/Pool3D';
 import type { DartAim } from './games/Darts3D';
 import type { BowlAim } from './games/Bowling3D';
 import { BakedShadows } from './BakedShadows';
-import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, clamp, isOutside, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
+import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, wrapAngle, yawToward } from './lobbyMath';
 import { useRouter } from 'next/navigation';
 import { flickerNeonOn } from './Club';
 import { DjTagSwitch, staffSay, staffServe, staffWave } from './ClubStaff';
@@ -41,7 +41,7 @@ import { say, setStaffSilent, spoken, startClubVoice } from './clubVoice';
 import { isAtBar } from './clubLayout';
 import type { Sky } from './WishLanterns';
 import { WISH_GAP_MS, cleanWish, lanternFrom, withLantern, type Lantern } from './wishes';
-import { terraceHeightAt } from './gardenLayout';
+import { WISH_STAND, inWishCircle } from './gardenLayout';
 import { gardenSound } from './gardenAudio';
 import { PERKS } from './clubPerks';
 import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
@@ -71,7 +71,7 @@ const TOUCH_TIPS = [
   'Open Moves to wave, cheer or dance.',
   'Tap someone to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
-  'Step out the garden door to sit by the fire and light a wish lantern.',
+  'Step out the garden door to sit by the fire, or follow the path to the wish circle and light a lantern.',
 ];
 const DESKTOP_TIPS = [
   'Click to look around. Esc lets go of the mouse.',
@@ -80,7 +80,7 @@ const DESKTOP_TIPS = [
   'Open Moves to wave, cheer or dance (G, C, V and H).',
   'Aim at someone and click to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
-  'Step out the garden door to sit by the fire and light a wish lantern.',
+  'Step out the garden door to sit by the fire, or follow the path to the wish circle and light a lantern.',
 ];
 
 /** Where the "take me there" buttons walk you. */
@@ -93,6 +93,8 @@ const PLACES = {
   games: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: LANE_FOUL_Z + 1.5, face: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: 9 }, pitch: 0 },
   // just past the door, looking across to the fire
   terrace: { x: 14.6, z: 0.2, face: { x: 23, z: -2.2 }, pitch: 0.04 },
+  // on the star in the wish circle, facing the stand of lanterns
+  wish: { x: 35.4, z: 0.35, face: { x: WISH_STAND.x, z: WISH_STAND.z }, pitch: -0.04 },
 } as const;
 type Place = keyof typeof PLACES;
 
@@ -118,13 +120,20 @@ const nearBar = isAtBar;
 /** Bunny says hello again only after this long. */
 const BUNNY_AGAIN_MS = 45000;
 
-/** A lantern lit an arm's length in front of you, turned so your writing faces you. */
+/** A lantern lit a couple of steps in front of you, turned so your writing faces you. */
 function lanternAhead(x: number, z: number, yaw: number, id: string): Lantern {
-  const lx = clamp(x - Math.sin(yaw) * 1.4, 13.4, 26.4);
-  const lz = clamp(z - Math.cos(yaw) * 1.4, -8.2, 8.2);
-  const turn = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  return { id: `${id}-${Date.now()}`, from: id, x: lx, y: terraceHeightAt(x, z) + 1.12, z: lz, seed: turn / (Math.PI * 2), at: performance.now(), mine: true };
+  // facing the stand: lift off beside it, clear of its roof
+  const toStand = yawToward(x, z, WISH_STAND.x, WISH_STAND.z);
+  const off = wrapAngle(yaw - toStand);
+  const way = Math.abs(off) < 0.85 && Math.hypot(WISH_STAND.x - x, WISH_STAND.z - z) < 5 ? toStand + (off < 0 ? -0.85 : 0.85) : yaw;
+  const lx = x - Math.sin(way) * 2;
+  const lz = z - Math.cos(way) * 2;
+  const turn = ((way % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return { id: `${id}-${Date.now()}`, from: id, x: lx, y: 1.2, z: lz, seed: turn / (Math.PI * 2), at: performance.now(), mine: true };
 }
+
+/** Turns your view gently to follow your lantern up (read by LocalPlayer). */
+function watchLantern(acts: PlayerActions, l: Lantern) { acts.watch = l; }
 
 /** Asks your character to walk somewhere (read by LocalPlayer on the next frame). */
 function requestWalk(acts: PlayerActions, place: Place) {
@@ -385,7 +394,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     mitypeHear(text, me.x, me.z);
     return true;
   };
-  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null });
+  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null, watch: null });
   const goTo = (place: Place) => requestWalk(actionsRef.current, place);
   const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
   const { progress } = useProgress();
@@ -623,7 +632,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
 
   // Wish lanterns: yours and everyone else's, in the sky over the terrace.
   const skyRef = useRef<Sky>({ lanterns: [], wish: null });
-  const [outside, setOutside] = useState(false);
+  const [atWishes, setAtWishes] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
   const wishedAt = useRef(-Infinity);
   const openWish = () => {
@@ -635,12 +644,13 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const lightLantern = (raw: string) => {
     setWishOpen(false);
     const me = selfRef.current;
-    if (!isOutside(me.x)) return;
+    if (!inWishCircle(me.x, me.z)) return;
     const l = lanternAhead(me.x, me.z, lookRef.current.yaw, userId);
     wishedAt.current = l.at;
     skyRef.current = { lanterns: withLantern(skyRef.current.lanterns, l), wish: { id: l.id, text: cleanWish(raw) } };
     sendGame({ t: 'lantern', x: l.x, y: l.y, z: l.z, s: l.seed });
     gardenSound.current?.wish();
+    watchLantern(actionsRef.current, l);
   };
   useEffect(() => onGame((msg, from) => {
     if (msg.t !== 'lantern') return;
@@ -654,8 +664,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     const timer = window.setInterval(() => {
       const me = selfRef.current;
       setBooth(boothAt(me.x, me.z));
-      setOutside(isOutside(me.x));
-      if (!isOutside(me.x)) setWishOpen(false);
+      const here = inWishCircle(me.x, me.z);
+      setAtWishes(here);
+      if (!here) setWishOpen(false);
     }, 500);
     return () => window.clearInterval(timer);
   }, []);
@@ -938,7 +949,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             {status.seated ? 'Stand up' : 'Sit'}
           </button>
         )}
-        {outside && (
+        {atWishes && (
           <button type="button" className="lb-action so-wish-btn" onClick={openWish}>Make a wish</button>
         )}
         {(status.atBar || status.drink || !!nearCup) && (

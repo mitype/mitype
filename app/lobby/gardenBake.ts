@@ -29,6 +29,9 @@ export function lamp(x: number, y: number, z: number, color: string, power: numb
   return l;
 }
 
+export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const C = (hex: string, k = 1) => new THREE.Color(hex).multiplyScalar(k);
+export const LED = '#ffcf86';
 const CELL = 2;
 const NONE: readonly Lamp[] = [];
 
@@ -111,7 +114,7 @@ export interface PartOptions {
   glow?: THREE.Color;
   /** Darkens parts of the surface (0 to 1 result), given a world position. */
   shade?: (x: number, y: number, z: number) => number;
-  /** Texture coordinates from the world position, for tiled ground (metres per tile). */
+  /** Texture coordinates from the world position, seen square on to each face (metres per tile). */
   tile?: number;
 }
 
@@ -139,7 +142,14 @@ export class Baker {
       this.pos.push(v.x, v.y, v.z);
       finish(albedo.r * light.r * s, albedo.g * light.g * s, albedo.b * light.b * s, done);
       this.col.push(done.r + (glow ? glow.r : 0), done.g + (glow ? glow.g : 0), done.b + (glow ? glow.b : 0));
-      if (tile) this.uvs.push(v.x / tile, -v.z / tile);
+      if (tile) {
+        const ax = Math.abs(n.x);
+        const ay = Math.abs(n.y);
+        const az = Math.abs(n.z);
+        if (ay >= ax && ay >= az) this.uvs.push(v.x / tile, -v.z / tile);
+        else if (ax > az) this.uvs.push(v.z / tile, v.y / tile);
+        else this.uvs.push(v.x / tile, v.y / tile);
+      }
       else this.uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
     }
     const index = geometry.getIndex();
@@ -222,6 +232,9 @@ export function limb(points: THREE.Vector3[], r0: number, r1: number, sides: num
   return g;
 }
 
+/** Size of one part of the garden (metres), see Scatter.build. */
+const PART = 13;
+
 /** Many small cards (leaves, flowers) or blades, each lit on its own. */
 export class Scatter {
   private readonly mats: THREE.Matrix4[] = [];
@@ -229,21 +242,33 @@ export class Scatter {
 
   constructor(private readonly field: LightField) {}
 
-  /** (nx, ny, nz) is the way out of the plant, used for lighting. */
-  put(matrix: THREE.Matrix4, albedo: THREE.Color, nx: number, ny: number, nz: number, shade = 1, wrap = 0.55): void {
+  /** (nx, ny, nz) is the way out of the plant, used for lighting; `most` caps the brightness. */
+  put(matrix: THREE.Matrix4, albedo: THREE.Color, nx: number, ny: number, nz: number, shade = 1, wrap = 0.55, most = 0): void {
     const e = matrix.elements;
     this.field.at(e[12], e[13], e[14], nx, ny, nz, wrap, light);
     this.mats.push(matrix);
-    this.cols.push(finish(albedo.r * light.r * shade, albedo.g * light.g * shade, albedo.b * light.b * shade, new THREE.Color()));
+    const c = finish(albedo.r * light.r * shade, albedo.g * light.g * shade, albedo.b * light.b * shade, new THREE.Color());
+    // pale flowers right beside a lamp must not glow like bulbs
+    const peak = Math.max(c.r, c.g, c.b);
+    if (most > 0 && peak > most) c.multiplyScalar((most + (peak - most) * 0.12) / peak);
+    this.cols.push(c);
   }
 
-  build(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.InstancedMesh {
-    const m = new THREE.InstancedMesh(geometry, material, Math.max(1, this.mats.length));
-    this.mats.forEach((x, i) => { m.setMatrixAt(i, x); m.setColorAt(i, this.cols[i]); });
-    m.count = this.mats.length;
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.computeBoundingSphere();
-    return m;
+  /** One mesh for each part of the garden, so the parts behind you are not drawn. */
+  build(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.InstancedMesh[] {
+    const parts = new Map<string, number[]>();
+    this.mats.forEach((m, i) => {
+      const key = `${Math.floor(m.elements[12] / PART)}:${Math.floor(m.elements[14] / PART)}`;
+      const list = parts.get(key);
+      if (list) list.push(i); else parts.set(key, [i]);
+    });
+    return [...parts.values()].map((list) => {
+      const m = new THREE.InstancedMesh(geometry, material, list.length);
+      list.forEach((from, i) => { m.setMatrixAt(i, this.mats[from]); m.setColorAt(i, this.cols[from]); });
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      return m;
+    });
   }
 }

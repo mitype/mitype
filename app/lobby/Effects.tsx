@@ -10,18 +10,34 @@
 import {
   Bloom, BrightnessContrast, ChromaticAberration, EffectComposer, HueSaturation, N8AO, Noise, SMAA, ToneMapping, Vignette,
 } from '@react-three/postprocessing';
-import { BlendFunction, ToneMappingMode } from 'postprocessing';
+import { useEffect, useMemo } from 'react';
+import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing';
 import { Vector2 } from 'three';
 import type { Quality } from './Club';
 
 const FRINGE = new Vector2(0.0005, 0.0004);
 
+/**
+ * Keeps colours at zero or above. Boosting the saturation of very bright neon
+ * can push its weakest channel below zero, and the next step cannot work with
+ * that: the brightest spots would turn black.
+ */
+class KeepPositive extends Effect {
+  constructor() {
+    super('KeepPositive', 'void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) { outputColor = vec4(max(inputColor.rgb, vec3(0.0)), inputColor.a); }', { blendFunction: BlendFunction.SRC });
+  }
+}
+
 export function Effects({ quality }: { quality: Quality }) {
+  const safe = useMemo(() => [new KeepPositive(), new KeepPositive()], []);
+  useEffect(() => () => safe.forEach((e) => e.dispose()), [safe]);
   const bloom = <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.2} intensity={1.15} radius={0.72} />;
   const grade = (
     <>
       <HueSaturation saturation={0.08} />
+      <primitive object={safe[0]} />
       <BrightnessContrast contrast={0.06} />
+      <primitive object={safe[1]} />
     </>
   );
   const vignette = <Vignette offset={0.3} darkness={0.55} />;

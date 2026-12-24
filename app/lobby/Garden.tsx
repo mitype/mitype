@@ -11,81 +11,15 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { Quality, SelfState } from './Club';
 import { buildTerrace, ORBS, type Terrace } from './gardenBuild';
-import { DECK, FIRE, GATE, terraceHeightAt } from './gardenLayout';
+import { DECK, FIRE, GATE, QUIET, WISH, terraceHeightAt } from './gardenLayout';
+import { PLANT_LAYER } from './gardenPlants';
+import { NOISE, skyMaterial, starField, starMaterial } from './gardenSky';
 import { GardenSound, gardenSound, musicOutside } from './gardenAudio';
 import { WishLanterns, type Sky } from './WishLanterns';
 import { music } from './lobbyAudio';
 import { drawNeonSeal } from './sevenOaksLogo';
 import { canvas, toTexture } from './atriumTextures';
 import { isOutside, seededRandom, wrapAngle } from './lobbyMath';
-
-const NOISE = /* glsl */ `
-float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y); }
-float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vn(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
-`;
-
-// --- sky ---------------------------------------------------------------------
-
-function skyMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    toneMapped: false,
-    uniforms: { t: { value: 0 }, shoot: { value: -1 } },
-    vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `
-      uniform float t; uniform float shoot; varying vec3 d;
-      ${NOISE}
-      void main() {
-        vec3 r = normalize(d);
-        float y = r.y;
-        // the sun went down ahead and to the right, past the fence
-        float sun = dot(normalize(vec2(r.x, r.z)), normalize(vec2(1.0, 0.28)));
-        float warm = pow(max(sun * 0.5 + 0.5, 0.0), 3.0);
-        vec3 zenith = vec3(0.012, 0.022, 0.095);
-        vec3 mid = vec3(0.055, 0.06, 0.24);
-        vec3 band = mix(vec3(0.13, 0.10, 0.30), vec3(0.62, 0.20, 0.30), warm);
-        vec3 low = mix(vec3(0.16, 0.13, 0.28), vec3(1.25, 0.52, 0.20), warm);
-        vec3 c = mix(low, band, smoothstep(0.0, 0.13, y));
-        c = mix(c, mid, smoothstep(0.08, 0.34, y));
-        c = mix(c, zenith, smoothstep(0.28, 0.85, y));
-        // long thin clouds that catch the last light
-        vec2 cp = r.xz / (max(y, 0.0) + 0.14);
-        float cl = smoothstep(0.52, 0.86, fbm(cp * vec2(0.75, 2.1) + vec2(t * 0.006, 0.0)));
-        cl *= smoothstep(0.03, 0.16, y) * (1.0 - smoothstep(0.4, 0.8, y));
-        c = mix(c, mix(vec3(0.10, 0.08, 0.21), vec3(0.95, 0.34, 0.33), warm), cl * 0.55);
-        // stars come out overhead
-        vec2 sp = vec2(atan(r.z, r.x) * 26.0, y * 48.0);
-        vec2 id = floor(sp);
-        float s = h21(id);
-        vec2 off = fract(sp) - 0.5 - (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.6;
-        float star = step(0.86, s) * smoothstep(0.1, 0.0, length(off * vec2(sqrt(max(1.0 - y * y, 0.05)), 1.0)));
-        c += star * (0.5 + 0.5 * sin(t * (1.0 + s * 3.0) + s * 60.0)) * smoothstep(0.22, 0.6, y) * vec3(0.85, 0.9, 1.0);
-        // a slim moon on the club's side
-        vec3 m = normalize(vec3(-0.45, 0.62, 0.64));
-        float md = distance(r, m);
-        float disc = smoothstep(0.041, 0.038, md) * smoothstep(0.036, 0.044, distance(r, normalize(m + vec3(0.016, 0.012, 0.0))));
-        c += disc * vec3(1.9, 1.8, 1.55) + exp(-md * 14.0) * vec3(0.05, 0.055, 0.09);
-        // now and then, a shooting star
-        if (shoot >= 0.0 && shoot < 1.0) {
-          vec3 a = normalize(vec3(0.55, 0.62, -0.5)), b = normalize(vec3(0.9, 0.34, 0.1));
-          vec3 head = normalize(mix(a, b, shoot));
-          vec3 dir = normalize(b - a);
-          vec3 q = r - head;
-          float back = dot(q, -dir);
-          float side = length(q + dir * back);
-          c += smoothstep(0.004, 0.0, side) * smoothstep(0.2, 0.0, back) * step(0.0, back) * sin(shoot * 3.14) * vec3(2.2);
-        }
-        // desert mountains on the horizon
-        float a2 = atan(r.z, r.x);
-        float ridge = 0.035 + 0.05 * fbm(vec2(a2 * 3.0 + 4.0, 0.5)) + 0.02 * fbm(vec2(a2 * 14.0, 3.0));
-        c = mix(vec3(0.03, 0.026, 0.07), c, smoothstep(ridge - 0.003, ridge + 0.003, y));
-        gl_FragColor = vec4(c, 1.0);
-      }`,
-  });
-}
 
 // --- fire --------------------------------------------------------------------
 
@@ -151,10 +85,11 @@ function flameGeometry(low: boolean): THREE.InstancedBufferGeometry {
 
 // --- orbs ----------------------------------------------------------------------
 
-/** Clear glass balls packed with tiny fairy lights. */
+/** Amber glass balls packed with tiny fairy lights. The glass covers some of what is behind it, so they stay gold against a blue sky. */
 function orbMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    transparent: true, depthWrite: false, toneMapped: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { t: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vO; varying vec3 vN; varying vec3 vV;
@@ -176,8 +111,8 @@ function orbMaterial(): THREE.ShaderMaterial {
         float facing = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
         float rim = pow(1.0 - facing, 3.0);
         float s = sparks(vO, 8.0) + sparks(vO * 0.78 + 4.0, 10.0) * 0.9 + sparks(vO * 0.52 + 9.0, 11.0) * 0.8 + sparks(vO * 0.3 + 2.0, 11.0) * 0.7;
-        vec3 c = vec3(1.0, 0.62, 0.20) * (0.05 + 0.11 * facing) + vec3(1.0, 0.70, 0.32) * s * 3.4 + vec3(1.0, 0.66, 0.30) * rim * 0.5;
-        gl_FragColor = vec4(c, 1.0);
+        vec3 c = vec3(1.0, 0.50, 0.13) * (0.13 + 0.20 * facing) + vec3(1.0, 0.68, 0.30) * s * 3.2 + vec3(1.0, 0.60, 0.22) * rim * 0.62;
+        gl_FragColor = vec4(c, 0.62 + 0.30 * rim);
       }`,
   });
 }
@@ -238,9 +173,12 @@ function moteGeometry(low: boolean): THREE.BufferGeometry {
   const ember = new THREE.Color('#ff7a22').multiplyScalar(2.2);
   const teal = new THREE.Color('#3ff0dc').multiplyScalar(1.6);
   for (let i = 0; i < (low ? 12 : 24); i++) add(FIRE.x + (rand() - 0.5) * 0.5, DECK.height + FIRE.h + 0.15, FIRE.z + (rand() - 0.5) * 0.5, true, 0, 0.035, ember);
-  for (let i = 0; i < (low ? 9 : 14); i++) add(18.6 + rand() * 2.2, 0.5 + rand() * 1.3, 2 + rand() * 6.4, false, 0.42, 0.14, gold);
-  for (let i = 0; i < (low ? 5 : 8); i++) add(25.4 + rand() * 1.2, 0.5 + rand() * 1.5, rand() * 8, false, 0.35, 0.14, gold);
-  for (let i = 0; i < (low ? 5 : 8); i++) add(12.5 + rand() * 6, 0.4 + rand() * 1.1, -8.4 + rand() * 3, false, 0.55, 0.13, gold);
+  // a few in each planted corner, never a cloud of them: x, z, how wide, how many
+  const homes: Array<[number, number, number, number, number]> = [
+    [19.6, 5.4, 1.1, 3.3, 9], [24.6, 7.2, 2.6, 2.6, 8], [16, -5.8, 2.6, 2.2, 6], [35.5, 10.6, 4, 0.7, 6], [40.4, -0.5, 0.8, 5, 8],
+    [32.4, -11, 0.8, 6, 6], [20.6, -14, 0.8, 5, 6], [26, -21, 9, 0.6, 7],
+  ];
+  for (const [x, z, w, d, n] of homes) for (let i = 0; i < Math.round(n * (low ? 0.6 : 1)); i++) add(x + (rand() * 2 - 1) * w, 0.45 + rand() * 1.4, z + (rand() * 2 - 1) * d, false, 0.42, 0.135, gold);
   // these come over when you stand still
   for (let i = 0; i < (low ? 6 : 9); i++) { add(0, 0, 0, false, 0.16, 0.095, gold); info[info.length - 3] = 2; }
   for (let i = 0; i < (low ? 10 : 18); i++) add(GATE.x + (rand() - 0.5) * 4.5, 0.3 + rand() * 2.2, GATE.z + 0.8 + rand() * 4, false, 0.5, 0.085, teal);
@@ -306,6 +244,34 @@ function settle(c: Calm, m: THREE.ShaderMaterial, x: number, z: number, camera: 
   }
 }
 function setLight(l: THREE.PointLight | null, v: number) { if (l) l.intensity = v; }
+/** The sky goes with you, so it is always just as far away. */
+function follow(g: THREE.Object3D | null, camera: THREE.Camera) {
+  camera.layers.enable(PLANT_LAYER);
+  if (g) g.position.set(camera.position.x, 0, camera.position.z);
+}
+
+/** Places with their own warm light on people: x, y, z. One real light serves them all, moving to the one nearest you. */
+const POOLS: ReadonlyArray<readonly [number, number, number]> = [
+  [17.2, 3.2, 2.6], [WISH.x - 0.6, 3.0, WISH.z], [QUIET.table.x, 2.9, QUIET.table.z], [16.4, 3.4, -15], [25.3, 3.4, -15.4], [36.4, 3.4, -14.4], [30, 3, -4],
+];
+interface Glow { at: number; k: number }
+function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number) {
+  if (!l) return;
+  let best = 0;
+  let bestD = Infinity;
+  POOLS.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[2] - z) - (i === g.at ? 1.5 : 0); if (d < bestD) { bestD = d; best = i; } });
+  // fade down, move, fade up
+  if (best !== g.at) { g.k -= dt * 2.5; if (g.k <= 0) { g.k = 0; g.at = best; } } else g.k = Math.min(1, g.k + dt * 2.5);
+  const p = POOLS[g.at];
+  l.position.set(p[0], p[1], p[2]);
+  l.intensity = 30 * g.k;
+}
+/** Evening light on people outside, so nobody is a dark shape. It comes up as you step out, and leaves the club's own lighting alone. */
+function dusk(sky: THREE.HemisphereLight | null, key: THREE.DirectionalLight | null, out: { k: number }, outside: boolean, dt: number) {
+  out.k += ((outside ? 1 : 0) - out.k) * Math.min(1, dt * 2.5);
+  if (sky) sky.intensity = 1.5 * out.k;
+  if (key) key.intensity = 0.9 * out.k;
+}
 
 /** Seconds between shooting stars, and how long one takes. */
 const STAR_EVERY = 47;
@@ -321,6 +287,7 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
     orbs.computeBoundingSphere();
     return {
       sky: skyMaterial(), dome: new THREE.SphereGeometry(95, 32, 20),
+      star: starMaterial(), stars: starField(low),
       flame: flameMaterial(), flames: flameGeometry(low),
       orbs,
       mote: moteMaterial(), motes: moteGeometry(low),
@@ -331,9 +298,15 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
   useEffect(() => () => {
     fx.seal.map?.dispose();
     fx.seal.dispose();
-    for (const x of [fx.sky, fx.dome, fx.flame, fx.flames, fx.mote, fx.motes, fx.haze, fx.orbs.geometry, fx.orbs.material as THREE.Material, fx.orbs]) x.dispose();
+    for (const x of [fx.sky, fx.dome, fx.star, fx.stars, fx.flame, fx.flames, fx.mote, fx.motes, fx.haze, fx.orbs.geometry, fx.orbs.material as THREE.Material, fx.orbs]) x.dispose();
   }, [fx]);
   const fire = useRef<THREE.PointLight>(null);
+  const pool = useRef<THREE.PointLight>(null);
+  const poolAt = useRef<Glow>({ at: 0, k: 1 });
+  const duskSky = useRef<THREE.HemisphereLight>(null);
+  const duskKey = useRef<THREE.DirectionalLight>(null);
+  const outNow = useRef({ k: 0 });
+  const heavens = useRef<THREE.Group>(null);
   const beat = useRef(0);
   const calm = useRef<Calm>({ x: 0, z: 0, still: 0, calm: 0 });
   const heard = useRef(0);
@@ -365,6 +338,11 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
     // the bulbs breathe a little with the music
     animate(terrace, t, 0.94 + 0.05 * Math.sin(t * 0.7) + 0.2 * beat.current);
     setTime(fx.sky, t);
+    setTime(fx.star, t);
+    setUniform(fx.star, 'dpr', gl.getPixelRatio());
+    follow(heavens.current, camera);
+    dusk(duskSky.current, duskKey.current, outNow.current, isOutside(me.x), dt);
+    glowNearby(pool.current, poolAt.current, me.x, me.z, dt);
     const s = t % STAR_EVERY;
     setUniform(fx.sky, 'shoot', s < STAR_TIME ? s / STAR_TIME : -1);
     setTime(fx.flame, t);
@@ -378,7 +356,10 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
 
   return (
     <group>
-      <mesh material={fx.sky} geometry={fx.dome} position={[12, 0, 0]} renderOrder={-10} userData={{ noBake: true }} frustumCulled={false} />
+      <group ref={heavens}>
+        <mesh material={fx.sky} geometry={fx.dome} renderOrder={-10} userData={{ noBake: true }} frustumCulled={false} />
+        <points material={fx.star} geometry={fx.stars} renderOrder={-9} userData={{ noBake: true }} frustumCulled={false} />
+      </group>
       <primitive object={terrace.group} />
       <mesh geometry={fx.flames} material={fx.flame} frustumCulled={false} renderOrder={6} userData={{ noBake: true }} />
       <primitive object={fx.orbs} userData={{ noBake: true }} />
@@ -387,12 +368,14 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
       <mesh material={fx.haze} position={[GATE.x, 1.6, GATE.z + 2.2]} userData={{ noBake: true }}>
         <planeGeometry args={[8, 4]} />
       </mesh>
-      <mesh material={fx.seal} position={[12.19, 5.25, 0]} rotation={[0, Math.PI / 2, 0]} renderOrder={4} userData={{ noBake: true }}>
+      <mesh material={fx.seal} position={[12.21, 5.25, 0]} rotation={[0, Math.PI / 2, 0]} renderOrder={4} userData={{ noBake: true }}>
         <planeGeometry args={[1.95, 1.95]} />
       </mesh>
       {/* real lights, so people outside are lit like the garden around them */}
       <pointLight ref={fire} position={[FIRE.x, DECK.height + 1, FIRE.z]} intensity={16} distance={9} decay={2} color="#ff9a55" />
-      <pointLight position={[17.2, 3.2, 2.6]} intensity={26} distance={13} decay={2} color="#ffc489" />
+      <hemisphereLight ref={duskSky} args={['#ffd9bd', '#6a4a44', 0]} />
+      <directionalLight ref={duskKey} position={[20, 14, 8]} intensity={0} color="#ffc79a" />
+      <pointLight ref={pool} position={[17.2, 3.2, 2.6]} intensity={26} distance={13} decay={2} color="#ffc489" />
     </group>
   );
 }

@@ -7,6 +7,7 @@ import { seededRandom } from './lobbyMath';
 function clampEdges(t: THREE.CanvasTexture): THREE.CanvasTexture {
   t.wrapS = THREE.ClampToEdgeWrapping;
   t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -18,170 +19,377 @@ function repeating(c: HTMLCanvasElement): THREE.CanvasTexture {
   return t;
 }
 
-/** Large natural flagstones of mixed sizes (tiles every 3 m). */
-export function flagstoneTexture(): THREE.CanvasTexture {
-  const S = 768;
-  const [c, ctx] = canvas(S, S);
-  if (ctx) {
-    const rand = seededRandom(41);
-    ctx.fillStyle = '#4a453f';
-    ctx.fillRect(0, 0, S, S);
-    // stones laid on a 6 by 6 grid, joined into bigger ones
-    const N = 6;
-    const u = S / N;
-    const taken = new Set<string>();
-    const sizes: Array<[number, number]> = [[2, 2], [3, 2], [2, 1], [1, 2], [2, 3], [1, 1]];
-    const fits = (i: number, j: number, w: number, h: number) => {
-      for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) if (i + a >= N || j + b >= N || taken.has(`${i + a},${j + b}`)) return false;
-      return true;
-    };
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        if (taken.has(`${i},${j}`)) continue;
-        const start = Math.floor(rand() * 5);
-        let pick: [number, number] = [1, 1];
-        for (let k = 0; k < sizes.length; k++) {
-          const s = sizes[(start + k) % sizes.length];
-          if (fits(i, j, s[0], s[1])) { pick = s; break; }
-        }
-        for (let a = 0; a < pick[0]; a++) for (let b = 0; b < pick[1]; b++) taken.add(`${i + a},${j + b}`);
-        const x = i * u + 3;
-        const y = j * u + 3;
-        const w = pick[0] * u - 6;
-        const h = pick[1] * u - 6;
-        const tone = 172 + rand() * 46;
-        const warm = rand() * 16;
-        ctx.fillStyle = `rgb(${tone + warm}, ${tone}, ${tone - warm - 6})`;
-        ctx.beginPath();
-        ctx.roundRect(x, y, w, h, 5 + rand() * 7);
-        ctx.fill();
-        ctx.save();
-        ctx.clip();
-        for (let k = 0; k < 60; k++) {
-          const l = rand() > 0.5 ? 255 : 60;
-          ctx.fillStyle = `rgba(${l}, ${l - 10}, ${l - 25}, ${0.02 + rand() * 0.05})`;
-          ctx.beginPath();
-          ctx.ellipse(x + rand() * w, y + rand() * h, 8 + rand() * 46, 4 + rand() * 18, rand() * 0.8, 0, 7);
-          ctx.fill();
-        }
-        ctx.strokeStyle = 'rgba(255, 246, 230, 0.35)';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x, y, w, h + 6);
-        ctx.restore();
+/** Smooth random values that tile: `cells` bumps across, layered `octaves` deep, 0 to 1. */
+function tileNoise(size: number, cells: number, octaves: number, seed: number, stretch = 1): Float32Array {
+  const out = new Float32Array(size * size);
+  let amp = 1;
+  let total = 0;
+  for (let o = 0; o < octaves; o++) {
+    const nx = cells << o;
+    const ny = Math.max(1, Math.round((cells << o) * stretch));
+    const rand = seededRandom(seed + o * 101);
+    const grid = Float32Array.from({ length: nx * ny }, () => rand());
+    for (let y = 0; y < size; y++) {
+      const fy = (y / size) * ny;
+      const y0 = Math.floor(fy);
+      const ty = fy - y0;
+      const sy = ty * ty * (3 - 2 * ty);
+      const r0 = (y0 % ny) * nx;
+      const r1 = ((y0 + 1) % ny) * nx;
+      for (let x = 0; x < size; x++) {
+        const fx = (x / size) * nx;
+        const x0 = Math.floor(fx);
+        const tx = fx - x0;
+        const sx = tx * tx * (3 - 2 * tx);
+        const a = x0 % nx;
+        const b = (x0 + 1) % nx;
+        const top = grid[r0 + a] + (grid[r0 + b] - grid[r0 + a]) * sx;
+        const low = grid[r1 + a] + (grid[r1 + b] - grid[r1 + a]) * sx;
+        out[y * size + x] += (top + (low - top) * sy) * amp;
       }
     }
+    total += amp;
+    amp *= 0.5;
   }
+  for (let i = 0; i < out.length; i++) out[i] /= total;
+  return out;
+}
+
+const mod = (a: number, n: number) => ((a % n) + n) % n;
+
+/**
+ * Riven sandstone paving of mixed sizes (tiles every 3 m): every stone has its
+ * own tone, a worn, slightly uneven face, chipped edges and sanded joints.
+ */
+export function flagstoneTexture(low: boolean): THREE.CanvasTexture {
+  const S = low ? 512 : 1024;
+  const [c, ctx] = canvas(S, S);
+  if (!ctx) return repeating(c);
+  const rand = seededRandom(41);
+  const N = 6;
+  const owner = new Int16Array(N * N).fill(-1);
+  const stones: Array<{ x: number; y: number; w: number; h: number; tone: number; warm: number; tilt: number; turn: number }> = [];
+  const sizes: Array<[number, number]> = [[2, 2], [3, 2], [2, 1], [1, 2], [2, 3]];
+  const fits = (i: number, j: number, w: number, h: number) => {
+    for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) if (i + a >= N || j + b >= N || owner[(j + b) * N + i + a] >= 0) return false;
+    return true;
+  };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    if (owner[j * N + i] >= 0) continue;
+    const start = Math.floor(rand() * sizes.length);
+    let pick: [number, number] = [1, 1];
+    for (let k = 0; k < sizes.length; k++) {
+      const s = sizes[(start + k) % sizes.length];
+      if (fits(i, j, s[0], s[1])) { pick = s; break; }
+    }
+    for (let a = 0; a < pick[0]; a++) for (let b = 0; b < pick[1]; b++) owner[(j + b) * N + i + a] = stones.length;
+    stones.push({ x: i, y: j, w: pick[0], h: pick[1], tone: 0.72 + rand() * 0.26, warm: rand(), tilt: (rand() - 0.5) * 0.12, turn: rand() * 6.28 });
+  }
+  const broad = tileNoise(S, 5, 4, 11);
+  const layers = tileNoise(S, 3, 5, 23, 4);
+  const grain = tileNoise(S, 96, 2, 31);
+  const ragged = tileNoise(S, 34, 3, 47);
+  const img = ctx.createImageData(S, S);
+  const u = S / N;
+  const joint = S * 0.0052;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const p = y * S + x;
+    const st = stones[owner[Math.floor(y / u) * N + Math.floor(x / u)]];
+    const dx = Math.min(x - st.x * u, (st.x + st.w) * u - x);
+    const dy = Math.min(y - st.y * u, (st.y + st.h) * u - y);
+    // rounded corners, and an edge that wanders a little
+    const round = S * 0.016;
+    let edge = Math.min(dx, dy);
+    if (dx < round && dy < round) edge = round - Math.hypot(round - dx, round - dy);
+    edge += (ragged[p] - 0.5) * S * 0.007;
+    let r: number;
+    let g: number;
+    let b: number;
+    if (edge < joint) {
+      const v = 0.34 + grain[p] * 0.2;
+      r = v * 1.02; g = v * 0.92; b = v * 0.78;
+    } else {
+      // look up the noise from a different place for each stone, so no pattern carries across
+      const q = mod(y + st.y * 91, S) * S + mod(x + st.x * 137, S);
+      const face = (broad[q] - 0.5) * 0.3 + (layers[q] - 0.5) * 0.26 + (grain[p] - 0.5) * 0.16;
+      const lean = ((x / u - st.x) / st.w - 0.5) * Math.cos(st.turn) * st.tilt + ((y / u - st.y) / st.h - 0.5) * Math.sin(st.turn) * st.tilt;
+      // worn arrises: a light rim, then a hint of shade
+      const rim = Math.max(0, 1 - (edge - joint) / (S * 0.006));
+      const soft = Math.max(0, 1 - (edge - joint) / (S * 0.03));
+      const v = Math.min(1, Math.max(0.2, st.tone * (0.86 + face + lean) + rim * 0.07 - soft * 0.07));
+      const iron = Math.max(0, layers[q] - 0.56) * 1.3 * st.warm;
+      r = v * (1.0 + iron * 0.12); g = v * (0.95 - iron * 0.12); b = v * (0.87 - iron * 0.34 - st.warm * 0.05);
+    }
+    img.data[p * 4] = Math.min(255, r * 255);
+    img.data[p * 4 + 1] = g * 255;
+    img.data[p * 4 + 2] = b * 255;
+    img.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
   return repeating(c);
 }
 
-/** Clipped lawn, with soft mowing stripes (tiles every 2 m). */
-export function lawnTexture(): THREE.CanvasTexture {
-  const S = 512;
+/** Fine stone grain with no joints, for cut paving and concrete (tiles every 1.6 m). */
+export function grainTexture(): THREE.CanvasTexture {
+  const S = 256;
   const [c, ctx] = canvas(S, S);
-  if (ctx) {
-    const rand = seededRandom(7);
-    ctx.fillStyle = '#8f9f78';
-    ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 15000; i++) {
-      const x = rand() * S;
-      const y = rand() * S;
-      const l = 95 + rand() * 130;
-      ctx.strokeStyle = `rgba(${l * 0.86}, ${l}, ${l * 0.62}, 0.55)`;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + (rand() - 0.5) * 5, y - 3 - rand() * 7);
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(255, 255, 220, 0.10)';
-    ctx.fillRect(0, 0, S / 2, S);
+  if (!ctx) return repeating(c);
+  const a = tileNoise(S, 4, 5, 71);
+  const f = tileNoise(S, 80, 2, 72);
+  const img = ctx.createImageData(S, S);
+  for (let p = 0; p < S * S; p++) {
+    const v = 214 + (a[p] - 0.5) * 78 + (f[p] - 0.5) * 46;
+    img.data[p * 4] = v;
+    img.data[p * 4 + 1] = v * 0.98;
+    img.data[p * 4 + 2] = v * 0.95;
+    img.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return repeating(c);
+}
+
+/** Close cut lawn (tiles every 2.4 m): thousands of blades over soft patches of light and shade. */
+export function lawnTexture(): THREE.CanvasTexture {
+  const S = 768;
+  const [c, ctx] = canvas(S, S);
+  if (!ctx) return repeating(c);
+  const patch = tileNoise(S, 4, 4, 7);
+  const img = ctx.createImageData(S, S);
+  for (let p = 0; p < S * S; p++) {
+    const v = 92 + (patch[p] - 0.5) * 70;
+    img.data[p * 4] = v * 0.84;
+    img.data[p * 4 + 1] = v;
+    img.data[p * 4 + 2] = v * 0.56;
+    img.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const rand = seededRandom(7);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 30000; i++) {
+    const x = rand() * S;
+    const y = rand() * S;
+    const p = Math.floor(y) * S + Math.floor(x);
+    const l = 88 + rand() * 88 + (patch[p] - 0.5) * 80;
+    const hue = rand();
+    ctx.strokeStyle = `rgba(${l * (0.74 + hue * 0.22)}, ${l}, ${l * (0.42 + hue * 0.16)}, 0.62)`;
+    ctx.lineWidth = 0.8 + rand() * 0.9;
+    const a = -1.57 + (rand() - 0.5) * 1.9;
+    const len = 4 + rand() * 8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + Math.cos(a) * len * 0.5, y + Math.sin(a) * len * 0.5, x + Math.cos(a) * len + (rand() - 0.5) * 3, y + Math.sin(a) * len);
+    ctx.stroke();
   }
   return repeating(c);
 }
 
 /** River pebbles for the planted beds (tiles every 1.2 m). */
 export function pebbleTexture(): THREE.CanvasTexture {
-  const S = 384;
+  const S = 512;
   const [c, ctx] = canvas(S, S);
   if (ctx) {
     const rand = seededRandom(13);
-    ctx.fillStyle = '#2c2723';
+    ctx.fillStyle = '#2f2923';
     ctx.fillRect(0, 0, S, S);
-    for (let i = 0; i < 1500; i++) {
-      const l = 90 + rand() * 120;
+    for (let i = 0; i < 2100; i++) {
+      const l = 86 + rand() * 105;
+      const warm = rand() * 0.14;
       const x = rand() * S;
       const y = rand() * S;
       const a = rand() * 3;
-      const rx = 5 + rand() * 7;
-      const ry = 4 + rand() * 4;
+      const rx = 6 + rand() * 8;
+      const ry = 5 + rand() * 4;
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
-        if (x + ox < -14 || x + ox > S + 14 || y + oy < -14 || y + oy > S + 14) continue;
-        ctx.fillStyle = `rgb(${l}, ${l * 0.95}, ${l * 0.88})`;
+        const px = x + ox;
+        const py = y + oy;
+        if (px < -16 || px > S + 16 || py < -16 || py > S + 16) continue;
+        ctx.fillStyle = 'rgba(14, 11, 9, 0.55)';
         ctx.beginPath();
-        ctx.ellipse(x + ox, y + oy, rx, ry, a, 0, 7);
+        ctx.ellipse(px + 1.5, py + 2.5, rx, ry, a, 0, 7);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(20, 16, 14, 0.7)';
-        ctx.stroke();
+        const g = ctx.createRadialGradient(px - rx * 0.3, py - ry * 0.4, 1, px, py, rx * 1.15);
+        g.addColorStop(0, `rgb(${l * 1.16}, ${l * (1.1 - warm * 0.4)}, ${l * (1.02 - warm)})`);
+        g.addColorStop(1, `rgb(${l * 0.66}, ${l * 0.61}, ${l * (0.56 - warm * 0.4)})`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(px, py, rx, ry, a, 0, 7);
+        ctx.fill();
       }
     }
   }
   return repeating(c);
 }
 
-/** A sprig of many small leaves, light grey so each plant tints its own. */
-export function sprigTexture(seed: number, leaves: number, size: number, narrow: number): THREE.CanvasTexture {
+/** Raked sand for the horseshoe pits, and fine gravel for the cornhole court (tiles every 1.5 m). */
+export function sandTexture(): THREE.CanvasTexture {
   const S = 256;
+  const [c, ctx] = canvas(S, S);
+  if (!ctx) return repeating(c);
+  const a = tileNoise(S, 5, 4, 91);
+  const f = tileNoise(S, 128, 1, 92);
+  const img = ctx.createImageData(S, S);
+  for (let p = 0; p < S * S; p++) {
+    const v = 206 + (a[p] - 0.5) * 60 + (f[p] - 0.5) * 84;
+    img.data[p * 4] = v;
+    img.data[p * 4 + 1] = v * 0.94;
+    img.data[p * 4 + 2] = v * 0.82;
+    img.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return repeating(c);
+}
+
+/** Living bark: long grey brown ridges with darker furrows between them (tiles). */
+export function gardenBarkTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S, S);
+  if (!ctx) return repeating(c);
+  const wander = tileNoise(S, 4, 3, 61);
+  const plates = tileNoise(S, 22, 3, 62, 0.16);
+  const fine = tileNoise(S, 64, 2, 63, 0.3);
+  const img = ctx.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const p = y * S + x;
+    const sx = mod(Math.round(x + (wander[p] - 0.5) * 46), S);
+    const ridge = plates[y * S + sx];
+    const furrow = Math.min(1, Math.max(0, (ridge - 0.36) / 0.24));
+    const v = 104 + furrow * 40 + (fine[p] - 0.5) * 74 + (wander[p] - 0.5) * 44;
+    img.data[p * 4] = v * 0.94;
+    img.data[p * 4 + 1] = v * 0.93;
+    img.data[p * 4 + 2] = v * 0.9;
+    img.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return repeating(c);
+}
+
+/** One leaf: lighter on one side of its midrib, darker toward the stem, with fine side veins. */
+function leaf(ctx: CanvasRenderingContext2D, x: number, y: number, a: number, L: number, narrow: number, l: number, hue: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(a);
+  const shape = (side: number) => {
+    ctx.beginPath();
+    ctx.moveTo(-L, 0);
+    ctx.bezierCurveTo(-L * 0.45, side * L * narrow * 1.25, L * 0.35, side * L * narrow, L, 0);
+    ctx.closePath();
+  };
+  for (const side of [1, -1]) {
+    const k = side > 0 ? 1 : 0.8;
+    const g = ctx.createLinearGradient(-L, 0, L, 0);
+    g.addColorStop(0, `rgb(${l * k * (0.62 + hue * 0.1)}, ${l * k * 0.72}, ${l * k * 0.56})`);
+    g.addColorStop(1, `rgb(${l * k * (0.88 + hue * 0.12)}, ${l * k}, ${l * k * (0.8 - hue * 0.14)})`);
+    ctx.fillStyle = g;
+    shape(side);
+    ctx.fill();
+  }
+  if (L > 9) {
+    ctx.strokeStyle = `rgba(${l * 1.1}, ${l * 1.15}, ${l * 0.95}, 0.55)`;
+    ctx.lineWidth = Math.max(0.6, L * 0.045);
+    ctx.beginPath();
+    ctx.moveTo(-L * 0.95, 0);
+    ctx.lineTo(L * 0.9, 0);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30, 44, 26, 0.28)';
+    ctx.lineWidth = Math.max(0.5, L * 0.025);
+    for (let i = -2; i <= 2; i++) {
+      const px = i * L * 0.3;
+      for (const s of [1, -1]) {
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px + L * 0.24, s * L * narrow * 0.62);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** A twig thick with small leaves, light grey green so each plant tints its own. */
+export function sprigTexture(seed: number, leaves: number, size: number, narrow: number, S = 512): THREE.CanvasTexture {
   const [c, ctx] = canvas(S, S);
   if (ctx) {
     const rand = seededRandom(seed);
     for (let i = 0; i < leaves; i++) {
       const a = rand() * Math.PI * 2;
-      const d = Math.pow(rand(), 0.6) * S * 0.4;
-      const l = 120 + (i / leaves) * 110 + rand() * 25;
+      const d = Math.pow(rand(), 0.62) * S * 0.43;
+      leaf(ctx, S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, a + (rand() - 0.5) * 1.9, size * (0.7 + rand() * 0.6), narrow, 105 + (i / leaves) * 105 + rand() * 36, rand());
+    }
+  }
+  return clampEdges(toTexture(c, 1, 1));
+}
+
+/** A spray of small five petalled blossom, with a few young leaves showing between. */
+export function blossomTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S, S);
+  if (ctx) {
+    const rand = seededRandom(88);
+    for (let i = 0; i < 16; i++) {
+      const a = rand() * 6.28;
+      const d = rand() * S * 0.36;
+      ctx.globalAlpha = 1;
+      leaf(ctx, S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, a, 24, 0.46, 96, 0.9);
+    }
+    for (let i = 0; i < 74; i++) {
+      const a = rand() * 6.28;
+      const d = Math.pow(rand(), 0.6) * S * 0.42;
+      const x = S / 2 + Math.cos(a) * d;
+      const y = S / 2 + Math.sin(a) * d;
+      const R = 21 + rand() * 11;
+      const l = 168 + (i / 74) * 56 + rand() * 30;
+      const turn = rand() * 6.28;
       ctx.save();
-      ctx.translate(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d);
-      ctx.rotate(a + (rand() - 0.5) * 1.6);
-      ctx.fillStyle = `rgb(${l * 0.94}, ${l}, ${l * 0.84})`;
-      const L = size * (0.7 + rand() * 0.6);
+      ctx.translate(x, y);
+      ctx.rotate(turn);
+      ctx.scale(1, 0.62 + rand() * 0.38);
+      for (let p = 0; p < 5; p++) {
+        ctx.save();
+        ctx.rotate((p / 5) * 6.283);
+        const g = ctx.createLinearGradient(0, 0, R, 0);
+        g.addColorStop(0, `rgb(${l * 0.86}, ${l * 0.42}, ${l * 0.55})`);
+        g.addColorStop(0.45, `rgb(${l}, ${l * 0.8}, ${l * 0.86})`);
+        g.addColorStop(1, `rgb(${l}, ${l * 0.9}, ${l * 0.93})`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(R * 0.3, -R * 0.52, R * 0.95, -R * 0.42, R * 0.93, 0);
+        ctx.bezierCurveTo(R * 0.95, R * 0.42, R * 0.3, R * 0.52, 0, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = `rgb(${l}, ${l * 0.78}, ${l * 0.4})`;
       ctx.beginPath();
-      ctx.moveTo(-L, 0);
-      ctx.quadraticCurveTo(0, -L * narrow, L, 0);
-      ctx.quadraticCurveTo(0, L * narrow, -L, 0);
+      ctx.arc(0, 0, R * 0.13, 0, 7);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(40, 55, 35, 0.45)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(-L, 0);
-      ctx.lineTo(L, 0);
-      ctx.stroke();
       ctx.restore();
     }
   }
   return clampEdges(toTexture(c, 1, 1));
 }
 
-/** A garden rose seen from the front: layered round petals. */
-export function roseTexture(): THREE.CanvasTexture {
-  const S = 128;
+/** Solid foliage with no gaps, for the inside of hedges and shrubs (tiles). */
+export function foliageTexture(): THREE.CanvasTexture {
+  const S = 512;
   const [c, ctx] = canvas(S, S);
   if (ctx) {
-    const rand = seededRandom(5);
-    for (let ring = 0; ring < 6; ring++) {
-      const r = 40 - ring * 7;
-      const petals = 7 - Math.floor(ring / 2);
-      for (let i = 0; i < petals; i++) {
-        const a = (i / petals) * Math.PI * 2 + ring * 0.6 + rand() * 0.3;
-        const l = 205 + (ring % 2) * 26 + rand() * 20 - (ring > 3 ? 45 : 0);
-        ctx.fillStyle = `rgb(${l}, ${l * 0.97}, ${l * 0.95})`;
-        ctx.strokeStyle = 'rgba(120, 50, 50, 0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.ellipse(64 + Math.cos(a) * r * 0.55, 64 + Math.sin(a) * r * 0.55, r * 0.62, r * 0.5, a + Math.PI / 2, 0, 7);
-        ctx.fill();
-        ctx.stroke();
+    const rand = seededRandom(33);
+    ctx.fillStyle = '#28341f';
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2600; i++) {
+      const x = rand() * S;
+      const y = rand() * S;
+      const a = rand() * 6.28;
+      const L = 11 + rand() * 8;
+      const l = 48 + (i / 2600) * 104 + rand() * 34;
+      const hue = rand();
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+        if (x + ox < -20 || x + ox > S + 20 || y + oy < -20 || y + oy > S + 20) continue;
+        leaf(ctx, x + ox, y + oy, a, L, 0.62, l, hue);
       }
     }
   }
-  return clampEdges(toTexture(c, 1, 1));
+  return repeating(c);
 }
 
 /** An original cut metal screen: woven bars, seen on the panels behind the fire bench. */
@@ -206,6 +414,33 @@ export function screenTexture(): THREE.CanvasTexture {
         }
       }
     }
+  }
+  return clampEdges(toTexture(c, 1, 1));
+}
+
+/** Small carved wooden sign on the lantern stand. */
+export function wishSignTexture(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 128);
+  if (ctx) {
+    ctx.fillStyle = '#6e4628';
+    ctx.fillRect(0, 0, 512, 128);
+    const rand = seededRandom(4);
+    for (let i = 0; i < 70; i++) {
+      ctx.strokeStyle = `rgba(${rand() > 0.5 ? '255, 214, 160' : '40, 20, 8'}, ${0.04 + rand() * 0.07})`;
+      ctx.lineWidth = 1 + rand() * 2;
+      const y = rand() * 128;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(160, y + (rand() - 0.5) * 14, 340, y + (rand() - 0.5) * 14, 512, y + (rand() - 0.5) * 6);
+      ctx.stroke();
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'italic 600 66px Georgia, "Times New Roman", serif';
+    ctx.fillStyle = 'rgba(30, 14, 5, 0.75)';
+    ctx.fillText('Make a wish', 256, 63);
+    ctx.fillStyle = '#ffe2b0';
+    ctx.fillText('Make a wish', 256, 67);
   }
   return clampEdges(toTexture(c, 1, 1));
 }

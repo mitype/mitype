@@ -8,7 +8,7 @@ import { BAR, LOUNGES, PIT_TABLE, floorHeightAt } from './clubLayout';
 import { BOOTHS } from './games/stations';
 import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
 import { clampToRoom } from './lobbyMath';
-import { LOUNGE_TABLE } from './gardenLayout';
+import { LOUNGE_TABLE, QUIET } from './gardenLayout';
 
 export type CupKind = 'coffee' | 'lemonade' | 'water' | 'oaks';
 const KINDS: readonly CupKind[] = ['coffee', 'lemonade', 'water', 'oaks'];
@@ -40,6 +40,7 @@ export const SURFACES: readonly Surface[] = [
   ...LOUNGES.map((l, i) => ({ id: `lounge-${i}`, x: l.table.x, z: l.table.z, w: l.table.w, d: l.table.d, h: l.table.h })),
   ...BOOTHS.map((b, i) => ({ id: `booth-${i}`, x: b.table.x, z: b.table.z, w: 0.9, d: 0.5, h: 0.4 })),
   { id: 'terrace', x: LOUNGE_TABLE.x, z: LOUNGE_TABLE.z, w: LOUNGE_TABLE.w, d: LOUNGE_TABLE.d, h: LOUNGE_TABLE.h },
+  { id: 'quiet', x: QUIET.table.x, z: QUIET.table.z, r: QUIET.table.r, h: QUIET.table.h },
 ];
 
 const EDGE = 0.1;

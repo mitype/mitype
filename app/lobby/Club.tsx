@@ -688,6 +688,8 @@ function SideWalls() {
     pink: neon(PINK, 3.4),
     pinkSoft: neon(PINK, 1.6),
     cyan: neon(CYAN, 2.4),
+    // the garden side: a soft amber line that suits the terrace
+    warm: neon(new THREE.Color('#ffb566'), 1.1),
   }), []);
   const views = useMemo(() => [neighbourRoomTexture(7), neighbourRoomTexture(19)], []);
   useEffect(() => () => { disposeAll(Object.values(mats)); disposeAll(views); }, [mats, views]);
@@ -750,7 +752,7 @@ function SideWalls() {
             </mesh>
             {/* floor line glow along the glass */}
             {(side < 0 ? [[Z0, Z1]] : [[Z0, GARDEN_DOOR.z0], [GARDEN_DOOR.z1, Z1]]).map(([z0, z1]) => (
-              <mesh key={z0} position={[x - side * 0.08, 0.02, (z0 + z1) / 2]} material={mats.pink}>
+              <mesh key={z0} position={[x - side * 0.08, 0.02, (z0 + z1) / 2]} material={side < 0 ? mats.pink : mats.warm}>
                 <boxGeometry args={[0.04, 0.03, z1 - z0]} />
               </mesh>
             ))}

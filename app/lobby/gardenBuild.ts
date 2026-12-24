@@ -1,24 +1,22 @@
-// Builds the terrace: every wall, slab, cushion, tree and leaf, lit by the
-// lamps around it (see gardenBake.ts). Called once when the garden loads.
+// Builds the terrace: every wall, slab, cushion and stone, lit by the lamps
+// around it (see gardenBake.ts). The planting is in gardenPlants.ts. Called
+// once when the garden loads.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { Baker, LightField, Scatter, lamp, limb, place, type Lamp } from './gardenBake';
-import { flagstoneTexture, lawnTexture, pebbleTexture, roseTexture, screenTexture, sprigTexture } from './gardenTextures';
+import { Baker, C, LED, LightField, V, lamp, limb, place, type Lamp } from './gardenBake';
+import { flagstoneTexture, grainTexture, lawnTexture, pebbleTexture, sandTexture, screenTexture, wishSignTexture } from './gardenTextures';
 import {
-  BED_TREES, DECK, DECK_BENCHES, DECK_PLANTERS, DECK_STEPS, FIRE, GARDEN_DOOR, GATE, HEDGES, LANTERNS,
-  LOUNGE_TABLE, POSTS, SECTIONAL, SHADE_TREE, STRINGS, TERRACE,
+  BEDS, BED_TREES, BLOSSOMS, CORNHOLE_BOARDS, DECK, DECK_BENCHES, DECK_PLANTERS, DECK_STEPS, EVERGREENS, FENCE_LIGHTS, FIRE, GAME_AREAS, GAME_BENCHES, GATE, HEDGES,
+  HORSESHOE_PITS, LANTERNS, LOUNGE_TABLE, PATHS, PATH_LIGHTS, POSTS, QUIET, SECTIONAL, SOLIDS, STRINGS, TERRACE, WALLS, WISH, WISH_STAND, hedgeEdge, pongCans,
 } from './gardenLayout';
-import type { Box } from './clubLayout';
-import { barkTexture } from './atriumTextures';
+import { addPlants } from './gardenPlants';
+import { paperGeometry } from './WishLanterns';
 import { ROOM, seededRandom } from './lobbyMath';
 
-const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const C = (hex: string, k = 1) => new THREE.Color(hex).multiplyScalar(k);
 
 const AMBER = '#ffbd74';
 const CANDLE = '#ffab58';
-const LED = '#ffcf86';
 
 /** The hanging orbs: offset from the ring's centre, height and size. */
 export const ORB_RING = { x: 23.45, y: 3.95, z: -5.25, r: 0.95 } as const;
@@ -40,104 +38,130 @@ function stringLength(s: (typeof STRINGS)[number]): number {
   return Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1], s.a[2] - s.b[2]);
 }
 
-const CYPRESSES = [{ x: 26.35, z: 0.6, h: 2.9 }, { x: 26.4, z: 2.1, h: 3.3 }, { x: 26.35, z: 3.6, h: 2.8 }];
-/** Screens on the fence behind the fire benches: centre, width, and which way they face. */
+/** Copper screens on the walls round the fire: centre, and which way they face. */
 const SCREENS = [
-  { x: 22.55, z: -8.64, r: 0 }, { x: 24.0, z: -8.64, r: 0 }, { x: 25.45, z: -8.64, r: 0 },
-  { x: 26.86, z: -6.6, r: -Math.PI / 2 }, { x: 26.86, z: -5.15, r: -Math.PI / 2 }, { x: 26.86, z: -3.7, r: -Math.PI / 2 },
+  { x: 22.55, z: -8.82, r: 0 }, { x: 24.0, z: -8.82, r: 0 }, { x: 25.45, z: -8.82, r: 0 },
+  { x: 26.97, z: -6.6, r: -Math.PI / 2 }, { x: 26.97, z: -5.15, r: -Math.PI / 2 }, { x: 26.97, z: -3.7, r: -Math.PI / 2 },
+  // and on their other side, facing the games and the path
+  { x: 21.9, z: -8.98, r: Math.PI }, { x: 25.3, z: -8.98, r: Math.PI }, { x: 27.13, z: -5.15, r: Math.PI / 2 },
 ];
 const SCREEN_SIZE = { w: 1.15, h: 0.86, y: 1.74 };
-const EAVE_ZS = Array.from({ length: 8 }, (_, i) => -7.6 + i * 2.17).filter((z) => Math.abs(z) > 1.2);
+const EAVE_ZS = [-7.6, -5.4, -3.3, 3.3, 5.4, 7.6, 10.2];
+/** The curved bench round the wish circle (radians either side of straight ahead). */
+const BENCH_ARC = 1.12;
 
 function buildLamps(): Lamp[] {
   const out: Lamp[] = [];
   // strings: one lamp stands in for every few bulbs
   for (const s of STRINGS) {
-    const n = Math.max(3, Math.round(stringLength(s) / 1.25));
+    const n = Math.max(2, Math.round(stringLength(s) / 1.5));
     for (let i = 0; i < n; i++) {
       const p = onString(s, (i + 0.5) / n);
-      out.push(lamp(p.x, p.y, p.z, AMBER, 0.68, 6.5));
+      out.push(lamp(p.x, p.y, p.z, AMBER, 0.78, 6.5));
     }
   }
   // the fire
   out.push(lamp(FIRE.x, DECK.height + FIRE.h + 0.28, FIRE.z, '#ff8f45', 2.3, 7.5));
   for (const o of ORBS) out.push(lamp(o.x, o.y, o.z, '#ffb84d', 0.5, 4.5));
-  // a small shaded lamp above each screen
   for (const s of SCREENS) {
     const nx = Math.sin(s.r);
     const nz = Math.cos(s.r);
     out.push(lamp(s.x + nx * 0.2, SCREEN_SIZE.y + 0.52, s.z + nz * 0.2, '#ffb050', 1.05, 2.4, { to: [s.x + nx * 0.12, 0, s.z + nz * 0.12], cone: 1.6 }));
   }
-  // LED under the floating steps and the deck's edge
-  const run = DECK_STEPS.depth;
   for (let k = 0; k <= DECK_STEPS.count; k++) {
-    for (let x = DECK_STEPS.x0 + 0.2; x < DECK_STEPS.x1; x += 0.4) out.push(lamp(x, 0.06 + 0.1 * (DECK_STEPS.count - k), DECK.z1 + run * k + 0.05, LED, 0.13, 1.2));
+    for (let x = DECK_STEPS.x0 + 0.2; x < DECK_STEPS.x1; x += 0.4) out.push(lamp(x, 0.06 + 0.1 * (DECK_STEPS.count - k), DECK.z1 + DECK_STEPS.depth * k + 0.05, LED, 0.13, 1.2));
   }
-  // recessed lights in the planter walls
   for (const p of DECK_PLANTERS) {
     const long = p.d > p.w;
-    const len = long ? p.d : p.w;
-    const n = Math.max(1, Math.round(len / 1.5));
+    const n = Math.max(1, Math.round((long ? p.d : p.w) / 1.5));
     for (let i = 0; i < n; i++) {
       const o = (i + 0.5) / n - 0.5;
       if (long) out.push(lamp(p.x - p.w / 2 - 0.1, 0.3, p.z + o * p.d, LED, 0.42, 1.9, { to: [p.x - p.w / 2 - 0.5, 0, p.z + o * p.d], cone: 1 }));
       else out.push(lamp(p.x + o * p.w, 0.3, p.z + p.d / 2 + 0.1, LED, 0.42, 1.9, { to: [p.x + o * p.w, 0, p.z + p.d / 2 + 0.5], cone: 1 }));
     }
   }
-  // a glowing line at the foot of the hedges
   for (const h of HEDGES) for (const [x, z] of hedgeEdge(h, 0.45)) out.push(lamp(x, 0.07, z, LED, 0.12, 1.15));
-  // uplights: evergreens, small trees, the big tree
-  for (const t of CYPRESSES) out.push(lamp(t.x - 0.5, 0.12, t.z - 0.1, '#ffd27a', 5.5, 4.4, { to: [t.x, 1.9, t.z], cone: 5 }));
-  for (const t of BED_TREES) out.push(lamp(t.x - 0.35, 0.15, t.z - 0.25, '#ffcf90', 1.9, 4.4, { to: [t.x, 2.4, t.z], cone: 4 }));
+  // uplights: evergreens, small trees, the shade tree, the blossom trees
+  for (const t of EVERGREENS) out.push(lamp(t.x + t.nx * 0.62, 0.14, t.z + t.nz * 0.62, '#ffd27a', 5.2, 4.4, { to: [t.x, 1.9, t.z], cone: 5 }));
+  for (const t of BED_TREES) out.push(lamp(t.x - 0.35, 0.15, t.z - 0.25, '#ffcf90', 1.7, 4.4, { to: [t.x, 2.4, t.z], cone: 4 }));
   out.push(lamp(21.35, 0.45, -7.15, '#ffcf9c', 1.8, 6.5, { to: [20.8, 3.4, -7.65], cone: 3 }));
-  // lanterns
+  for (const t of BLOSSOMS) for (const [dx, dz] of [[-1.1, -0.8], [1.0, -1.0], [0.2, 1.3]]) out.push(lamp(t.x + dx * t.s, 0.16, t.z + dz * t.s, '#ffd3bd', 4.6 * t.s, 6.5, { to: [t.x + dx * 0.35, 3.2 * t.s, t.z + dz * 0.35], cone: 2.4 }));
+  // lanterns, candles, path lights and fence lights
   for (const l of LANTERNS) out.push(lamp(l.x, 0.2 * l.s + 0.05, l.z, CANDLE, 0.36 * l.s, 2.4));
   out.push(lamp(LOUNGE_TABLE.x, LOUNGE_TABLE.h + 0.16, LOUNGE_TABLE.z, CANDLE, 0.3, 2.2));
+  out.push(lamp(QUIET.table.x, QUIET.table.h + 0.2, QUIET.table.z, CANDLE, 0.75, 3.4));
+  for (const p of PATH_LIGHTS) out.push(lamp(p.x, 0.44, p.z, '#ffc889', 0.5, 2.9));
+  for (const f of FENCE_LIGHTS) {
+    out.push(lamp(f.x + f.nx * 0.16, 1.72, f.z + f.nz * 0.16, '#ffbd74', 0.95, 4.6));
+  }
+  // the wish circle: light under the bench, round the edge, and on the lantern stand
+  for (let i = 0; i < 9; i++) {
+    const a = -BENCH_ARC + (i / 8) * BENCH_ARC * 2;
+    out.push(lamp(WISH.x + Math.cos(a) * (WISH.bench - 0.34), 0.12, WISH.z + Math.sin(a) * (WISH.bench - 0.34), LED, 0.24, 1.9));
+  }
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2;
+    out.push(lamp(WISH.x + Math.cos(a) * (WISH.r + 0.02), 0.07, WISH.z + Math.sin(a) * (WISH.r + 0.02), LED, 0.17, 1.6));
+  }
+  out.push(lamp(WISH.x, 2.6, WISH.z, '#c8b8ff', 0.5, 6));
+  const st = WISH_STAND;
+  const fx = Math.sin(st.r);
+  const fz = Math.cos(st.r);
+  out.push(lamp(st.x + fx * 0.42, 1.72, st.z + fz * 0.42, '#ffc27c', 0.62, 3.2));
+  // the quiet corner sits in the glow of its blossom tree and two lanterns
+  out.push(lamp(QUIET.table.x, 2.5, QUIET.table.z, AMBER, 0.75, 5));
   // downlights under the club's eave, and the glow from inside through the door
-  for (const z of EAVE_ZS) out.push(lamp(12.75, 4.05, z, '#ffcb92', 4.2, 6, { to: [12.75, 0, z], cone: 7 }));
-  out.push(lamp(12.3, 2.2, 0, '#ff7fae', 1.1, 4.5));
-  out.push(lamp(12.9, 2.6, 0, '#ffc890', 2.4, 4.5, { to: [13.4, 0, 0], cone: 2 }));
+  for (const z of EAVE_ZS) out.push(lamp(12.75, 4.05, z, '#ffcb92', 3.6, 6, { to: [12.75, 0, z], cone: 7 }));
+  out.push(lamp(12.62, 2.3, -7.3, '#ffc27c', 0.9, 4));
+  out.push(lamp(12.3, 2.2, 0, '#ff9fae', 0.8, 4.5));
+  out.push(lamp(12.9, 2.6, 0, '#ffc890', 2.2, 4.5, { to: [13.4, 0, 0], cone: 2 }));
   // something is glowing beyond the gate
-  out.push(lamp(GATE.x, 0.9, GATE.z + 0.9, '#2fe0d0', 2.2, 4.6));
+  out.push(lamp(GATE.x, 0.9, GATE.z + 0.9, '#2fe0d0', 2.0, 4.6));
   out.push(lamp(GATE.x - 1.4, 0.5, GATE.z + 1.6, '#8a5cff', 1.6, 4.2));
   return out;
 }
 
-/** Points along the path side(s) of a hedge, for its strip of light. */
-function hedgeEdge(h: Box, step: number): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  if (h.w > h.d) {
-    const side = h.z < 0 ? 1 : -1;
-    for (let x = h.x - h.w / 2 + step / 2; x < h.x + h.w / 2; x += step) out.push([x, h.z + side * (h.d / 2 + 0.05)]);
-  } else {
-    const side = h.x < 23 ? 1 : -1;
-    for (let z = h.z - h.d / 2 + step / 2; z < h.z + h.d / 2; z += step) out.push([h.x + side * (h.w / 2 + 0.05), z]);
-  }
-  return out;
-}
-
-const FOOTPRINTS: Array<{ x: number; z: number; w: number; d: number; k: number }> = [
-  { x: LOUNGE_TABLE.x, z: LOUNGE_TABLE.z, w: LOUNGE_TABLE.w, d: LOUNGE_TABLE.d, k: 0.55 },
-  { x: SECTIONAL.long.x, z: SECTIONAL.long.z, w: SECTIONAL.long.length, d: SECTIONAL.depth, k: 0.75 },
-  { x: SECTIONAL.short.x, z: SECTIONAL.short.z, w: SECTIONAL.depth, d: SECTIONAL.short.length, k: 0.75 },
-  { x: FIRE.x, z: FIRE.z, w: FIRE.r * 1.3, d: FIRE.r * 1.3, k: 0.7 },
-  { x: DECK_BENCHES.back.x, z: DECK_BENCHES.back.z, w: DECK_BENCHES.back.length, d: 0.5, k: 0.6 },
-  { x: DECK_BENCHES.side.x, z: DECK_BENCHES.side.z, w: 0.5, d: DECK_BENCHES.side.length, k: 0.6 },
-  ...POSTS.map((p) => ({ x: p.x, z: p.z, w: 0.12, d: 0.12, k: 0.4 })),
-];
 /** Soft contact shadows on the ground under furniture. */
-function groundShade(x: number, _y: number, z: number): number {
+const FOOTPRINTS = SOLIDS.filter((s) => s.h < 3.1 && !BEDS.some((b) => b.x === s.x && b.z === s.z));
+function groundShade(x: number, y: number, z: number): number {
   let s = 1;
   for (const f of FOOTPRINTS) {
-    const dx = Math.max(0, Math.abs(x - f.x) - f.w / 2);
-    const dz = Math.max(0, Math.abs(z - f.z) - f.d / 2);
-    const d2 = dx * dx + dz * dz;
-    if (d2 < 0.6) s *= 1 - f.k * Math.exp(-d2 / 0.05);
+    const ox = Math.abs(x - f.x);
+    const oz = Math.abs(z - f.z);
+    if (ox > 3.8 || oz > 4.6) continue;
+    const r = f.r ?? 0;
+    const d = f.r !== undefined ? Math.max(0, Math.hypot(ox, oz) - r * 0.85) : Math.hypot(Math.max(0, ox - (f.w ?? 0) / 2 + 0.06), Math.max(0, oz - (f.d ?? 0) / 2 + 0.06));
+    if (d < 0.7) s *= 1 - 0.62 * Math.exp(-(d * d) / 0.045);
   }
-  return s;
+  return Math.max(s, y > 0.2 ? 0.45 : 0.3);
 }
 
 export interface Terrace { group: THREE.Group; sway: { value: number }; bulbs: THREE.ShaderMaterial; dispose: () => void }
+
+/** A curved block: between two radii and two angles (x = cos, z = sin), from y0 to y1. */
+function arcBlock(r0: number, r1: number, a0: number, a1: number, y0: number, y1: number, n: number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const quad = (p: number[][], m: number[]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...m); } };
+  const at = (r: number, a: number, y: number) => [Math.cos(a) * r, y, Math.sin(a) * r];
+  for (let i = 0; i < n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n;
+    const b = a0 + ((a1 - a0) * (i + 1)) / n;
+    const m = (a + b) / 2;
+    quad([at(r0, a, y1), at(r0, b, y1), at(r1, b, y1), at(r1, a, y1)], [0, 1, 0]);
+    if (y1 - y0 < 0.012) continue;
+    quad([at(r0, a, y0), at(r0, b, y0), at(r0, b, y1), at(r0, a, y1)], [-Math.cos(m), 0, -Math.sin(m)]);
+    quad([at(r1, b, y0), at(r1, a, y0), at(r1, a, y1), at(r1, b, y1)], [Math.cos(m), 0, Math.sin(m)]);
+  }
+  if (y1 - y0 >= 0.012) {
+    quad([at(r1, a0, y0), at(r0, a0, y0), at(r0, a0, y1), at(r1, a0, y1)], [Math.sin(a0), 0, -Math.cos(a0)]);
+    quad([at(r0, a1, y0), at(r1, a1, y0), at(r1, a1, y1), at(r0, a1, y1)], [-Math.sin(a1), 0, Math.cos(a1)]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+}
 
 export function buildTerrace(low: boolean): Terrace {
   const field = new LightField(buildLamps());
@@ -149,6 +173,7 @@ export function buildTerrace(low: boolean): Terrace {
 
   const plain = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
   const both = keep(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mapped = (map: THREE.Texture, side: THREE.Side = THREE.FrontSide) => keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(map), side }));
   const addMesh = (b: Baker, m: THREE.Material, noBake = true) => {
     const mesh = new THREE.Mesh(keep(b.build()), m);
     mesh.matrixAutoUpdate = false;
@@ -158,37 +183,60 @@ export function buildTerrace(low: boolean): Terrace {
   };
 
   // --- ground ---------------------------------------------------------------
-  const cell = low ? 0.3 : 0.2;
+  const cell = low ? 0.34 : 0.2;
   const stone = new Baker(field);
-  const stoneCol = C('#d8c4a8');
+  const stoneCol = C('#dccbb2');
   const S = { tile: 3, shade: groundShade, cell };
-  stone.ground(12, 21, -1.45, 1.45, 0, stoneCol, S);
-  stone.ground(12, 18.45, 1.45, TERRACE.z1, 0, stoneCol, S);
-  stone.ground(12, 15.2, -3.2, -1.45, 0, stoneCol, S);
-  stone.ground(21, 25, -2.6, TERRACE.z1 + 5, 0, stoneCol, S);
-  const stoneTex = keep(flagstoneTexture());
-  addMesh(stone, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: stoneTex })));
+  const paved: Array<readonly [number, number, number, number]> = [
+    PATHS.main, PATHS.games, PATHS.quiet, QUIET.floor, [PATHS.gate[0], PATHS.gate[1], PATHS.gate[2], TERRACE.z1 + 5],
+    [12, 18.45, 1.45, 8.8], [12, 15.2, -3.2, -1.45],
+  ];
+  for (const r of paved) stone.ground(r[0], r[1], r[2], r[3], 0, stoneCol, S);
+  addMesh(stone, mapped(flagstoneTexture(low)));
 
   const lawn = new Baker(field);
-  const lawnCol = C('#8fba5c', 0.95);
-  lawn.ground(15.2, 19.35, -3.2, -1.45, 0, lawnCol, { tile: 2, cell });
-  lawn.ground(12, 19.35, TERRACE.z0, -3.2, 0, lawnCol, { tile: 2, cell });
-  addMesh(lawn, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(lawnTexture()) })));
+  lawn.ground(TERRACE.x0 - 0.1, TERRACE.x1, TERRACE.z0, TERRACE.z1, -0.014, C('#a6c46e', 2.5), { tile: 2.4, cell: low ? 0.5 : 0.3, shade: groundShade });
+  addMesh(lawn, mapped(lawnTexture()));
 
+  // beds: river pebbles and dark mulch
   const pebbles = new Baker(field);
-  pebbles.ground(18.45, 21, 1.45, TERRACE.z1, 0.005, C('#a8957e'), { tile: 1.2, cell });
-  pebbles.ground(25, 27, -2.6, TERRACE.z1, 0.005, C('#a8957e'), { tile: 1.2, cell });
-  addMesh(pebbles, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(pebbleTexture()) })));
+  for (const b of BEDS) pebbles.ground(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2, 0.006, C('#a8957e'), { tile: 1.2, cell: low ? 0.5 : 0.3 });
+  addMesh(pebbles, mapped(pebbleTexture()));
+
+  // fine gravel for cornhole, and two sand pits for horseshoes
+  const sand = new Baker(field);
+  const court = GAME_AREAS.cornhole;
+  sand.ground(court.x0, court.x1, court.z0, court.z1, 0.004, C('#bfa98c'), { tile: 1.5, cell, shade: groundShade });
+  const PIT = 0.95;
+  for (const p of HORSESHOE_PITS) sand.ground(p.x - PIT, p.x + PIT, p.z - PIT, p.z + PIT, 0.01, C('#e2c9a0'), { tile: 1.5, cell: 0.2, shade: groundShade });
+  addMesh(sand, mapped(sandTexture()));
 
   // --- hard surfaces ----------------------------------------------------------
   const hard = new Baker(field);
+  const cutStone = new Baker(field);
   const beyond = C('#1c2a1c');
-  hard.ground(12.2, 60, TERRACE.z1, 60, -0.03, beyond, { cell: 2 });
-  hard.ground(12.2, 60, -60, TERRACE.z0, -0.03, beyond, { cell: 2 });
-  hard.ground(27, 60, TERRACE.z0, TERRACE.z1, -0.03, beyond, { cell: 2 });
+  hard.ground(12.2, 110, TERRACE.z1, 100, -0.03, beyond, { cell: 4 });
+  hard.ground(-40, 110, -100, TERRACE.z0, -0.03, beyond, { cell: 4 });
+  hard.ground(TERRACE.x1, 110, TERRACE.z0, TERRACE.z1, -0.03, beyond, { cell: 3 });
+  hard.ground(-40, 12.05, TERRACE.z0, -9, -0.03, beyond, { cell: 3 });
 
   const concrete = C('#cfc3b4', 0.78);
   const block = C('#8a8078');
+  const teak = C('#a8733f');
+  // cut stone edging where paving meets grass
+  const edging = C('#b9aa96');
+  const edge = (x0: number, x1: number, z0: number, z1: number) => cutStone.box((x0 + x1) / 2, 0.004, (z0 + z1) / 2, x1 - x0, 0.034, z1 - z0, edging, { seg: 0.5, tile: 1.6 });
+  const E = 0.11;
+  edge(15.2, 22.0, -1.45 - E, -1.45); edge(24.8, 28.9, -1.45 - E, -1.45); edge(31.1, 32.35, -1.45 - E, -1.45);
+  edge(18.45, 28.9, 1.45, 1.45 + E); edge(31.4, 32.35, 1.45, 1.45 + E);
+  edge(28.9 - E, 28.9, 1.45, 11); edge(31.4, 31.4 + E, 1.45, 7.3); edge(31.4, 31.4 + E, 9, 11);
+  edge(28.9 - E, 28.9, -20.7, -1.45); edge(31.1, 31.1 + E, -20.7, -1.45);
+  edge(12, 15.2, -3.2 - E, -3.2); edge(15.2, 15.2 + E, -3.2, -1.45);
+  edge(31.4, 33.8, 7.3 - E, 7.3); edge(31.4, 33.8, 9, 9 + E);
+  edge(33.8 - E, 33.8, 5.7, 7.3); edge(33.8 - E, 33.8, 9, 10.75); edge(33.8, 39.6, 5.7 - E, 5.7); edge(39.6, 39.6 + E, 5.7, 10.75);
+  for (const [x0, x1, z0, z1] of [[court.x0, court.x1, court.z0, court.z1]]) {
+    edge(x0 - E, x1 + E, z0 - E, z0); edge(x0 - E, x1 + E, z1, z1 + E); edge(x0 - E, x0, z0, z1); edge(x1, x1 + E, z0, z1);
+  }
   // deck: big pale slabs with fine joints, floating on a dark recess with light under the lip
   const dw = (DECK.x1 - DECK.x0) / 4;
   const dd = (DECK.z1 - DECK.z0) / 4;
@@ -224,11 +272,12 @@ export function buildTerrace(low: boolean): Terrace {
     }
   }
 
-  // fence: dark stained boards with a cap rail
+
+  // --- the fence -------------------------------------------------------------
   const board = C('#8f6246');
   const fenceRun = (x0: number, z0: number, x1: number, z1: number, face: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
-    const n = Math.round(len / 0.17);
+    const n = Math.round(len / (low ? 0.2 : 0.17));
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n;
       const g = new THREE.PlaneGeometry(len / n - 0.012, TERRACE.fence, 1, low ? 4 : 7);
@@ -236,12 +285,48 @@ export function buildTerrace(low: boolean): Terrace {
     }
     const along = Math.abs(x1 - x0) > Math.abs(z1 - z0);
     hard.add(new THREE.PlaneGeometry(len, TERRACE.fence), place((x0 + x1) / 2 - Math.sin(face) * 0.02, TERRACE.fence / 2, (z0 + z1) / 2 - Math.cos(face) * 0.02, 0, face), C('#1a120e'));
-    hard.box((x0 + x1) / 2, TERRACE.fence + 0.03, (z0 + z1) / 2, along ? len : 0.14, 0.06, along ? 0.14 : len, jitter(board, 0.1), { seg: 0.4 });
+    hard.box((x0 + x1) / 2, TERRACE.fence + 0.03, (z0 + z1) / 2, along ? len : 0.14, 0.06, along ? 0.14 : len, jitter(board, 0.1), { seg: 0.7 });
+    // posts, every few metres and at both ends (so corners close)
+    const m = Math.max(1, Math.round(len / 3.4));
+    for (let i = 0; i <= m; i++) {
+      const px = x0 + ((x1 - x0) * i) / m;
+      const pz = z0 + ((z1 - z0) * i) / m;
+      hard.box(px, TERRACE.fence / 2 + 0.05, pz, 0.15, TERRACE.fence + 0.1, 0.15, jitter(board, 0.15).multiplyScalar(0.8), { seg: 0.4 });
+      hard.box(px, TERRACE.fence + 0.12, pz, 0.2, 0.05, 0.2, jitter(board, 0.1).multiplyScalar(0.8));
+    }
   };
-  fenceRun(12.1, TERRACE.z0, 27, TERRACE.z0, 0);
-  fenceRun(27, TERRACE.z0, 27, TERRACE.z1, -Math.PI / 2);
-  fenceRun(12.1, TERRACE.z1, GATE.x - GATE.w / 2 - 0.2, TERRACE.z1, Math.PI);
-  fenceRun(GATE.x + GATE.w / 2 + 0.2, TERRACE.z1, 27, TERRACE.z1, Math.PI);
+  const { x1: FX, z0: FZ0, z1: FZ1 } = TERRACE;
+  fenceRun(12.2, FZ0, FX, FZ0, 0);
+  fenceRun(FX, FZ0, FX, FZ1, -Math.PI / 2);
+  fenceRun(12.2, FZ1, GATE.x - GATE.w / 2 - 0.2, FZ1, Math.PI);
+  fenceRun(GATE.x + GATE.w / 2 + 0.2, FZ1, FX, FZ1, Math.PI);
+  fenceRun(12.2, FZ0, 12.2, -9.2, Math.PI / 2);
+  // small lights on the fence: a brass plate with a frosted glass
+  for (const f of FENCE_LIGHTS) {
+    const yaw = Math.atan2(f.nx, f.nz);
+    const at = (y: number, z: number) => place(f.x, 0, f.z, 0, yaw).multiply(place(0, y, z));
+    hard.add(new THREE.BoxGeometry(0.12, 0.34, 0.03), at(1.72, 0.05), C('#6a4c32'));
+    hard.add(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 12), at(1.72, 0.12), C('#ffe2b8'), { glow: C('#ffb562', 1.5) });
+    for (const y of [1.6, 1.84]) hard.add(new THREE.CylinderGeometry(0.056, 0.056, 0.025, 12), at(y, 0.12), C('#6a4c32'));
+  }
+
+  // free standing slatted walls, the same from both sides
+  for (const w of WALLS) {
+    const long = w.w > w.d;
+    const len = long ? w.w : w.d;
+    const rows = 13;
+    for (let i = 0; i < rows; i++) {
+      const y = 0.12 + (i + 0.5) * ((w.h - 0.14) / rows);
+      hard.box(w.x, y, w.z, long ? len : 0.07, (w.h - 0.14) / rows - 0.014, long ? 0.07 : len, jitter(board, 0.3), { seg: low ? 0.6 : 0.35 });
+    }
+    hard.box(w.x, w.h / 2, w.z, long ? len - 0.05 : 0.03, w.h - 0.1, long ? 0.03 : len - 0.05, C('#1a120e'));
+    hard.box(w.x, w.h + 0.03, w.z, long ? len + 0.1 : 0.16, 0.06, long ? 0.16 : len + 0.1, jitter(board, 0.1), { seg: 0.5 });
+    const m = Math.max(1, Math.round(len / 2.4));
+    for (let i = 0; i <= m; i++) {
+      const o = (i / m - 0.5) * len;
+      hard.box(w.x + (long ? o : 0), w.h / 2, w.z + (long ? 0 : o), 0.11, w.h, 0.11, jitter(board, 0.1).multiplyScalar(0.75), { seg: 0.4 });
+    }
+  }
 
   // the fire bench: warm slats, charcoal end blocks
   const slat = C('#b5733f');
@@ -278,15 +363,13 @@ export function buildTerrace(low: boolean): Terrace {
   }
 
   // the sectional: teak base, deep cream cushions, rust and sand pillows
-  const teak = C('#a8733f');
   const cream = C('#dcc6a4', 0.92);
   const soft = (m: THREE.Matrix4, w: number, h: number, d: number, r: number, c: THREE.Color) =>
     hard.add(new RoundedBoxGeometry(w, h, d, low ? 2 : 4, r), m, c, { wrap: 0.3 });
-  const sofa = (b: { x: number; z: number; length: number; r: number }, seats: number, arm: number) => {
+  const sofa = (b: { x: number; z: number; length: number; r: number }, seats: number, arms: readonly number[], D: number = SECTIONAL.depth) => {
     const base = place(b.x, 0, b.z, 0, b.r);
     const at = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => base.clone().multiply(place(x, y, z, rx, ry, rz));
     const L = b.length;
-    const D = SECTIONAL.depth;
     for (let i = 0; i < 3; i++) hard.add(new THREE.BoxGeometry(L, 0.055, D, 10, 1, 3), at(0, 0.07 + i * 0.07, 0), jitter(teak, 0.2));
     for (let i = 0; i < 4; i++) hard.add(new THREE.BoxGeometry(L, 0.075, 0.035, 10, 1, 1), at(0, 0.33 + i * 0.1, -D / 2 + 0.02), jitter(teak, 0.2));
     const w = L / seats;
@@ -295,11 +378,11 @@ export function buildTerrace(low: boolean): Terrace {
       soft(at(x, 0.36, 0.06), w - 0.015, 0.2, D - 0.13, 0.065, jitter(cream, 0.05));
       soft(at(x, 0.63, -D / 2 + 0.2, -0.16), w - 0.03, 0.44, 0.2, 0.085, jitter(cream, 0.05));
     }
-    if (arm) for (let i = 0; i < 3; i++) hard.add(new THREE.BoxGeometry(0.04, 0.075, D, 1, 1, 4), at(arm * (L / 2 + 0.02), 0.3 + i * 0.1, 0), jitter(teak, 0.2));
+    for (const arm of arms) for (let i = 0; i < 3; i++) hard.add(new THREE.BoxGeometry(0.04, 0.075, D, 1, 1, 4), at(arm * (L / 2 + 0.02), 0.3 + i * 0.1, 0), jitter(teak, 0.2));
     return at;
   };
-  const longAt = sofa(SECTIONAL.long, 4, -1);
-  const shortAt = sofa(SECTIONAL.short, 3, 1);
+  const longAt = sofa(SECTIONAL.long, 4, [-1]);
+  const shortAt = sofa(SECTIONAL.short, 3, [1]);
   const pillow = (m: THREE.Matrix4, c: string, s = 0.42) => soft(m, s, s, 0.15, 0.07, C(c));
   pillow(longAt(-1.72, 0.66, 0.0, -0.3, 0.45, 0.1), '#c46f42');
   pillow(longAt(-1.38, 0.64, 0.02, -0.32, 0.1, -0.06), '#e2b98a', 0.38);
@@ -336,6 +419,22 @@ export function buildTerrace(low: boolean): Terrace {
   hard.add(new THREE.LatheGeometry([new THREE.Vector2(0.001, 0.01), new THREE.Vector2(0.07, 0), new THREE.Vector2(0.14, 0.06), new THREE.Vector2(0.15, 0.075), new THREE.Vector2(0.12, 0.05), new THREE.Vector2(0.001, 0.03)], 24), place(T.x + 0.32, T.h, T.z + 0.08), C('#c9b49a'), { wrap: 0.3 });
   for (let i = 0; i < 9; i++) hard.add(new THREE.SphereGeometry(0.032, 10, 8), place(T.x + 0.32 + (rand() - 0.5) * 0.13, T.h + 0.07 + rand() * 0.03, T.z + 0.08 + (rand() - 0.5) * 0.13), C(rand() > 0.5 ? '#c8542a' : '#e0a040'), { wrap: 0.3 });
 
+  // --- the quiet corner -----------------------------------------------------------
+  for (const [i, c] of QUIET.chairs.entries()) {
+    const at = sofa({ x: c.x, z: c.z, length: 0.78, r: c.r }, 1, [-1, 1], 0.8);
+    pillow(at(0.02, 0.64, -0.02, -0.3, 0.1, 0.05), i ? '#b9c4a0' : '#e2b98a', 0.36);
+  }
+  const love = sofa({ ...QUIET.sofa }, 2, [-1, 1], 0.85);
+  pillow(love(-0.62, 0.66, 0, -0.3, 0.35, 0.08), '#b9c4a0', 0.38);
+  pillow(love(0.62, 0.66, 0, -0.3, -0.35, -0.08), '#cf8250', 0.38);
+  const qt = QUIET.table;
+  cyl(qt.x, qt.h - 0.03, qt.z, qt.r, qt.r, 0.05, teak);
+  cyl(qt.x, qt.h / 2 - 0.03, qt.z, qt.r * 0.5, qt.r * 0.68, qt.h - 0.06, jitter(teak, 0.1).multiplyScalar(0.7));
+  for (const [dx, dz, h] of [[0.04, 0.02, 0.17], [-0.09, 0.07, 0.11], [0.02, -0.12, 0.08]] as const) {
+    cyl(qt.x + dx, qt.h + h / 2, qt.z + dz, 0.036, 0.036, h, C('#f6e2c0'), C('#ff9440', 0.55));
+    hard.add(new THREE.SphereGeometry(0.014, 8, 8), place(qt.x + dx, qt.h + h + 0.026, qt.z + dz).scale(V(0.7, 1.8, 0.7)), C('#000'), { glow: C('#ffd08a', 4) });
+  }
+
   // lanterns: black frames, a candle inside
   const iron = C('#3a3634');
   for (const l of LANTERNS) {
@@ -366,25 +465,199 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(limb([V(ORB_RING.x + Math.cos(a) * ORB_RING.r, ORB_RING.y, ORB_RING.z + Math.sin(a) * ORB_RING.r), V(ORB_RING.x + Math.cos(a) * 0.45, ORB_RING.y + 0.3, ORB_RING.z + Math.sin(a) * 0.45), V(ORB_RING.x, ORB_RING.y + 0.62, ORB_RING.z)], 0.007, 0.007, 3, 4), new THREE.Matrix4(), C('#2a2422'));
   }
 
+  // low path lights: a slim stem and a little hat
+  for (const p of PATH_LIGHTS) {
+    cyl(p.x, 0.22, p.z, 0.014, 0.018, 0.44, C('#4a3a2c'));
+    cyl(p.x, 0.425, p.z, 0.03, 0.03, 0.06, C('#ffe2b8'), C('#ffbe70', 1.7));
+    hard.add(new THREE.ConeGeometry(0.105, 0.07, 18, 1), place(p.x, 0.485, p.z), C('#7a5636'), { wrap: 0.3 });
+  }
+
+  // --- the wish circle -------------------------------------------------------------
+  // rings of cut stone, a star laid into the middle, light round the rim
+  const W = (y: number) => place(WISH.x, y, WISH.z);
+  hard.add(arcBlock(0, WISH.r + 0.1, 0, Math.PI * 2, 0, 0.004, 48), W(0.001), C('#4d443b'));
+  const rings: Array<[number, number, number, string]> = [
+    [1.34, 1.52, 30, '#8f7f70'], [1.52, 2.05, 18, '#d8c8b0'], [2.05, 2.6, 24, '#c9b8a0'], [2.6, 3.15, 30, '#dccbb2'], [3.15, 3.58, 36, '#c4b29a'],
+  ];
+  for (const [r0, r1, n, col] of rings) {
+    const turn = rand();
+    for (let i = 0; i < n; i++) {
+      const a = ((i + turn) / n) * Math.PI * 2;
+      const gap = 0.006;
+      cutStone.add(arcBlock(r0 + gap, r1 - gap, a + gap / r1, a + (Math.PI * 2) / n - gap / r1, 0, 0.022, low ? 1 : 2), W(0), jitter(C(col), 0.24), { tile: 1.6, shade: groundShade });
+    }
+  }
+  // the star: eight points in two tones, on a pale ground
+  cutStone.add(arcBlock(0, 1.33, 0, Math.PI * 2, 0, 0.004, 40), W(0.014), C('#cdbda6'), { tile: 1.6 });
+  const wedge = (a: number, tip: number, base: number, half: number, col: THREE.Color, side: number) => {
+    const g = new THREE.BufferGeometry();
+    const t = [Math.cos(a) * tip, 0, Math.sin(a) * tip];
+    const b = [Math.cos(a + side * half) * base, 0, Math.sin(a + side * half) * base];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(side > 0 ? [0, 0, 0, ...b, ...t] : [0, 0, 0, ...t, ...b], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+    cutStone.add(g, W(0.021 + (tip > 1.2 ? 0.002 : 0)), col, { tile: 1.6 });
+  };
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) wedge(Math.PI / 4 + (i * Math.PI) / 2, 0.92, 0.36, Math.PI / 4, C(s > 0 ? '#a4714a' : '#7c5237'), s);
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) wedge((i * Math.PI) / 2, 1.26, 0.3, Math.PI / 4, C(s > 0 ? '#5b5a63' : '#3f3e47'), s);
+  hard.add(arcBlock(3.6, 3.645, 0, Math.PI * 2, 0, 0.004, low ? 48 : 96), W(0.02), C('#000'), { glow: C(LED, 1.9) });
+  cutStone.add(arcBlock(3.66, 3.8, 0, Math.PI * 2, 0, 0.03, low ? 40 : 72), W(0), C('#a99a86'), { tile: 1.6 });
+  // the curved bench: a stone foot, warm slats, light underneath
+  cutStone.add(arcBlock(WISH.bench - 0.1, WISH.bench + 0.24, -BENCH_ARC + 0.06, BENCH_ARC - 0.06, 0, 0.36, low ? 16 : 28), W(0.02), C('#9a8c7c'), { tile: 1.6 });
+  hard.add(arcBlock(WISH.bench - 0.14, WISH.bench - 0.12, -BENCH_ARC + 0.08, BENCH_ARC - 0.08, 0.34, 0.358, low ? 16 : 28), W(0.02), C('#000'), { glow: C(LED, 2) });
+  for (let i = 0; i < 4; i++) {
+    const r = WISH.bench - 0.2 + i * 0.135;
+    const parts = 5;
+    for (let j = 0; j < parts; j++) {
+      const a0 = -BENCH_ARC + (j / parts) * BENCH_ARC * 2;
+      hard.add(arcBlock(r, r + 0.12, a0 + 0.002, a0 + (BENCH_ARC * 2) / parts - 0.002, 0.4, 0.45, low ? 4 : 7), W(0), jitter(slat, 0.22), { wrap: 0.1 });
+    }
+  }
+
+  // the stand: posts, a little roof, two shelves of paper lanterns waiting to be lit
+  const stand = place(WISH_STAND.x, 0, WISH_STAND.z, 0, WISH_STAND.r);
+  const onStand = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => stand.clone().multiply(place(x, y, z, rx, ry, rz));
+  const timber = C('#96643a');
+  const part = (x: number, y: number, z: number, w: number, h: number, d: number, c: THREE.Color, rx = 0) => hard.add(new THREE.BoxGeometry(w, h, d, Math.max(1, Math.round(w / 0.25)), Math.max(1, Math.round(h / 0.4)), 1), onStand(x, y, z, rx), c, { wrap: 0.1 });
+  for (const s of [-1, 1]) {
+    part(s * 0.56, 1.09, -0.14, 0.07, 2.18, 0.07, jitter(timber, 0.15));
+    part(s * 0.56, 0.42, 0.18, 0.06, 0.84, 0.06, jitter(timber, 0.15));
+  }
+  for (const [y, z, d] of [[0.36, 0.03, 0.42], [0.86, 0.03, 0.42]] as const) for (let i = 0; i < 3; i++) part(0, y, z - d / 2 + (i + 0.5) * (d / 3), 1.24, 0.03, d / 3 - 0.01, jitter(timber, 0.2));
+  for (let i = 0; i < 5; i++) part(0, 0.46 + i * 0.082, -0.17, 1.1, 0.07, 0.02, jitter(timber, 0.25).multiplyScalar(0.8));
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) part(0, 2.33 - i * 0.045, -0.1 + s * (0.06 + i * 0.1), 1.5, 0.022, 0.125, jitter(timber, 0.25).multiplyScalar(0.75), s * 0.42);
+  part(0, 1.9, -0.1, 1.2, 0.07, 0.06, timber);
+  for (const s of [-1, 1]) part(s * 0.34, 2.02, 0.0, 0.03, 0.03, 0.22, timber);
+  const cord = C('#3a2c20');
+  const waiting = new Baker(field);
+  const paper = (m: THREE.Matrix4, s: number, lit = 0) => waiting.add(paperGeometry(low ? 16 : 28, low ? 8 : 14), m.scale(V(s, s, s)), jitter(C('#e6c795', 0.5), 0.14), { wrap: 0.6, glow: C('#ff8a3a', lit) });
+  const hoop = (m: THREE.Matrix4, s: number) => hard.add(new THREE.TorusGeometry(0.158 * s, 0.009 * s + 0.002, 5, 20), m.multiply(place(0, 0.006, 0, Math.PI / 2)), C('#6e4526'), { wrap: 0.3 });
+  for (let i = 0; i < 4; i++) paper(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05, 0, rand() * 0.6), 0.5);
+  for (let i = 0; i < 3; i++) paper(onStand(-0.36 + i * 0.36, 0.38, 0.03, 0, rand() * 0.6), 0.6);
+  for (let i = 0; i < 4; i++) hoop(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05), 0.5);
+  for (let i = 0; i < 3; i++) hoop(onStand(-0.36 + i * 0.36, 0.38, 0.03), 0.6);
+  for (const x of [-0.36, 0.36]) {
+    hoop(onStand(x, 1.4, -0.1), 0.46);
+    paper(onStand(x, 1.4, -0.1, 0, 0.4), 0.46, 0.2);
+    hard.add(limb([V(0, 1.7, 0), V(0, 1.8, 0), V(0, 1.89, 0)], 0.004, 0.004, 3, 2), onStand(x, 0, -0.1), cord);
+  }
+  cyl(WISH_STAND.x, 1.83, WISH_STAND.z, 0.03, 0.05, 0.05, C('#3a3432'), C('#ffb562', 0.4));
+  const signs = new Baker(field);
+  signs.add(new THREE.PlaneGeometry(0.74, 0.185, 4, 1), onStand(0, 2.02, 0.125), C('#ffffff', 0.45), { wrap: 0.3, glow: C('#ffb060', 0.12) });
+  part(0, 2.02, 0.11, 0.78, 0.215, 0.018, timber.clone().multiplyScalar(0.6));
+
+  // --- the games -------------------------------------------------------------------
+  // pong: six red cans at each end, a chalk line to throw from, a ball waiting
+  const red = C('#dc2f22', 1.5);
+  const can = [[0.001, 0.02], [0.2, 0], [0.215, 0.03], [0.232, 0.2], [0.24, 0.215], [0.246, 0.4], [0.254, 0.415], [0.262, 0.62], [0.285, 0.635], [0.287, 0.665], [0.262, 0.67], [0.25, 0.6], [0.2, 0.06], [0.001, 0.05]].map(([a, b]) => new THREE.Vector2(a, b));
+  for (const c of pongCans()) {
+    hard.add(new THREE.LatheGeometry(can.slice(0, 11), low ? 18 : 30), place(c.x, 0, c.z), jitter(red, 0.12), { wrap: 0.35 });
+    hard.add(new THREE.LatheGeometry(can.slice(10), low ? 18 : 30), place(c.x, 0, c.z), C('#e8dccf', 0.5), { wrap: 0.2, shade: (_x, y) => 0.18 + 0.8 * Math.max(0, y / 0.67) });
+  }
+  const pong = GAME_AREAS.pong;
+  const chalk = C('#e9e4d8');
+  const line = (x0: number, x1: number, z0: number, z1: number) => hard.ground(x0, x1, z0, z1, 0.004, chalk, { cell: 0.5 });
+  line(pong.x0, pong.x1, pong.z0, pong.z0 + 0.05); line(pong.x0, pong.x1, pong.z1 - 0.05, pong.z1);
+  line(pong.x0, pong.x0 + 0.05, pong.z0, pong.z1); line(pong.x1 - 0.05, pong.x1, pong.z0, pong.z1);
+  line(pong.x0, pong.x1, pong.z0 + 2.6, pong.z0 + 2.65); line(pong.x0, pong.x1, pong.z1 - 2.65, pong.z1 - 2.6);
+  hard.add(new THREE.SphereGeometry(0.105, 22, 16), place(17.7, 0.1, -12.6), C('#f3e9d6'), { wrap: 0.35 });
+  hard.add(new THREE.TorusGeometry(0.1055, 0.003, 5, 40), place(17.7, 0.1, -12.6, 0.6, 0.3), C('#7a4a2c'));
+  hard.add(new THREE.TorusGeometry(0.1055, 0.003, 5, 40), place(17.7, 0.1, -12.6, 0.6, 1.87), C('#7a4a2c'));
+
+  // cornhole: raked boards with a painted border, and their bags
+  const PLY = C('#c99a5e');
+  for (const [bi, b] of CORNHOLE_BOARDS.entries()) {
+    const tint = C(bi ? '#2f5a5e' : '#a4482c');
+    const base = place(b.x, 0, b.z, 0, b.r);
+    const tilt = Math.atan2(0.2, 1.2);
+    const onBoard = (x: number, y: number, z: number, rx = 0, ry = 0) => base.clone().multiply(place(0, 0.19, 0, tilt)).multiply(place(x, y, z, rx, ry));
+    // the top is drawn round its hole
+    const shape = new THREE.Shape([new THREE.Vector2(-0.305, -0.61), new THREE.Vector2(0.305, -0.61), new THREE.Vector2(0.305, 0.61), new THREE.Vector2(-0.305, 0.61)]);
+    shape.holes.push(new THREE.Path().absellipse(0, 0.38, 0.078, 0.078, 0, Math.PI * 2, true));
+    hard.add(new THREE.ShapeGeometry(shape, 14), onBoard(0, 0.02, 0, -Math.PI / 2), PLY);
+    hard.add(new THREE.CylinderGeometry(0.078, 0.078, 0.05, 20, 1, true).scale(-1, 1, 1), onBoard(0, -0.005, -0.38), C('#2a1a10'));
+    for (const s of [-1, 1]) {
+      hard.add(new THREE.BoxGeometry(0.022, 0.07, 1.22), onBoard(s * 0.305, -0.012, 0), PLY.clone().multiplyScalar(0.7));
+      hard.add(new THREE.BoxGeometry(0.61, 0.07, 0.022), onBoard(0, -0.012, s * 0.61), PLY.clone().multiplyScalar(0.7));
+      hard.add(new THREE.BoxGeometry(0.03, 0.004, 1.12), onBoard(s * 0.262, 0.022, 0), tint);
+      hard.add(new THREE.BoxGeometry(0.52, 0.004, 0.03), onBoard(0, 0.022, s * 0.56), tint);
+      hard.add(new THREE.BoxGeometry(0.05, 0.28, 0.03), base.clone().multiply(place(s * 0.27, 0.14, -0.52)), PLY.clone().multiplyScalar(0.7));
+    }
+    hard.add(new THREE.TorusGeometry(0.096, 0.012, 5, 28), onBoard(0, 0.021, -0.38, Math.PI / 2), tint);
+    for (let i = 0; i < 4; i++) {
+      const m = i < 2 ? onBoard(-0.12 + i * 0.2, 0.045, 0.02 + i * 0.24, 0, rand() * 3) : base.clone().multiply(place(0.55 + i * 0.09, 0.03, 0.1 + (i - 2) * 0.24, 0, rand() * 3));
+      hard.add(new RoundedBoxGeometry(0.15, 0.045, 0.15, 2, 0.02), m, i % 2 ? C('#d9c7a8') : tint.clone().multiplyScalar(1.4), { wrap: 0.3 });
+    }
+  }
+
+  // horseshoes: a timber frame round each pit, an iron stake, a few shoes
+  const metal = C('#8b8f9a');
+  for (const p of HORSESHOE_PITS) {
+    for (const s of [-1, 1]) {
+      hard.box(p.x + s * (PIT + 0.05), 0.045, p.z, 0.1, 0.11, PIT * 2 + 0.2, jitter(teak, 0.15).multiplyScalar(0.8), { seg: 0.4 });
+      hard.box(p.x, 0.045, p.z + s * (PIT + 0.05), PIT * 2, 0.11, 0.1, jitter(teak, 0.15).multiplyScalar(0.8), { seg: 0.4 });
+    }
+    cyl(p.x, 0.2, p.z, 0.014, 0.014, 0.4, metal);
+    const shoe = (x: number, y: number, z: number, rx: number, ry: number, c: THREE.Color) => {
+      const g = new THREE.TorusGeometry(0.075, 0.012, 6, 22, Math.PI * 1.45);
+      g.rotateZ(-Math.PI * 0.225);
+      g.scale(1, 1.18, 0.6);
+      hard.add(g, place(x, y, z, rx, ry), c, { wrap: 0.3 });
+    };
+    shoe(p.x + 0.02, 0.022, p.z + 0.05, -Math.PI / 2, 0.4, metal);
+    shoe(p.x - 0.42, 0.022, p.z - 0.24, -Math.PI / 2, 1.9, C('#a9743f'));
+    shoe(p.x + 0.36, 0.022, p.z + 0.33, -Math.PI / 2, 4.1, metal);
+  }
+
+  // benches for watching: stone ends, warm slats
+  for (const b of GAME_BENCHES) {
+    for (const s of [-1, 1]) cutStone.box(b.x, 0.2, b.z + s * 0.62, 0.42, 0.4, 0.2, C('#9a8c7c'), { seg: 0.2, tile: 1.6 });
+    for (let i = 0; i < 4; i++) hard.box(b.x - 0.18 + i * 0.12, 0.425, b.z, 0.105, 0.05, 1.85, jitter(slat, 0.22), { seg: 0.3 });
+  }
+
   // --- the club from outside ----------------------------------------------------
   const wx = ROOM.halfWidth;
   const facade = C('#8a5a38');
+  const dark = C('#241a16');
   const top = 6.3;
   const eave = 4.2;
-  hard.box(wx + 0.06, (eave + top) / 2, (ROOM.back + ROOM.front) / 2, 0.1, top - eave, ROOM.front - ROOM.back + 0.3, C('#241a16'), { seg: 0.8 });
-  for (let z = ROOM.back - 0.1; z < 12; z += 0.15) hard.box(wx + 0.14, (eave + top) / 2, z, 0.05, top - eave, 0.075, jitter(facade, 0.3), { seg: 0.7 });
-  hard.box(wx + 0.55, eave + 0.09, (ROOM.back + ROOM.front) / 2, 1.1, 0.16, ROOM.front - ROOM.back + 0.3, C('#5b4a40'), { seg: 0.45 });
-  hard.box(wx + 0.12, top + 0.04, (ROOM.back + ROOM.front) / 2, 0.3, 0.09, ROOM.front - ROOM.back + 0.4, C('#4a3d36'), { seg: 0.8 });
+  const back = ROOM.back - 0.32;
+  const step = low ? 0.2 : 0.15;
+  hard.box(wx + 0.06, (eave + top) / 2, (back + ROOM.front) / 2, 0.1, top - eave, ROOM.front - back + 0.2, dark, { seg: 1.2 });
+  for (let z = back + 0.07; z < 12; z += step) hard.box(wx + 0.14, (eave + top) / 2, z, 0.05, top - eave, step / 2, jitter(facade, 0.3), { seg: 0.7 });
+  hard.box(wx + 0.55, eave + 0.09, (back + ROOM.front) / 2, 1.1, 0.16, ROOM.front - back + 0.2, C('#5b4a40'), { seg: 0.45 });
+  hard.box(wx + 0.12, top + 0.04, (back + ROOM.front) / 2, 0.3, 0.09, ROOM.front - back + 0.3, C('#4a3d36'), { seg: 0.8 });
   for (const z of EAVE_ZS) hard.add(new THREE.CircleGeometry(0.06, 16), place(12.75, eave + 0.005, z, Math.PI / 2), C('#000'), { glow: C('#ffdcae', 4) });
-  // solid wall behind the dart boards
-  for (let z = 11.65; z < 17.8; z += 0.15) hard.box(wx + 0.12, eave / 2, z, 0.05, eave, 0.13, jitter(facade, 0.3), { seg: 0.7 });
-  // two slim outdoor speakers beside the door, and slim posts at the eave
+  // the whole back of the building, and solid cladding round its corner
+  hard.box(0, top / 2, back + 0.1, wx * 2 + 0.24, top, 0.12, dark, { seg: 1.5 });
+  for (let x = wx + 0.09; x > -wx; x -= x > 4 ? step : 0.45) hard.box(x, top / 2, back + 0.02, x > 4 ? step - 0.02 : 0.42, top, 0.05, jitter(facade, 0.3), { seg: 0.9 });
+  hard.box(0, top + 0.04, back + 0.04, wx * 2 + 0.4, 0.09, 0.3, C('#4a3d36'), { seg: 1.5 });
+  const clad = (z0: number, z1: number) => {
+    hard.box(wx + 0.05, eave / 2, (z0 + z1) / 2, 0.06, eave, z1 - z0, dark, { seg: 1 });
+    for (let z = z0 + step / 2; z < z1; z += step) hard.box(wx + 0.12, eave / 2, z, 0.05, eave, step - 0.02, jitter(facade, 0.3), { seg: 0.5 });
+  };
+  clad(back, -5.6);
+  clad(11.6, 17.85);
+  // a wall lantern on that corner
+  hard.box(12.24, 2.3, -7.3, 0.14, 0.09, 0.07, C('#3a3432'));
+  cyl(12.4, 2.28, -7.3, 0.07, 0.055, 0.26, C('#ffe2b8'), C('#ffb562', 1.3));
+  hard.add(new THREE.ConeGeometry(0.11, 0.09, 6), place(12.4, 2.46, -7.3), C('#3a3432'));
+  // outdoor speakers: on brackets, tipped toward the lounge, with proper cones
   for (const s of [-1, 1]) {
-    hard.box(wx + 0.17, 2.35, s * 1.42, 0.16, 0.5, 0.18, C('#2e2b2b'));
+    const box = place(12.5, 3.05, s * 1.85, 0.2, Math.PI / 2 - s * 0.22);
+    const at = (x: number, y: number, z: number, rx = 0) => box.clone().multiply(place(x, y, z, rx));
+    const shell = C('#4a4644');
+    hard.add(new RoundedBoxGeometry(0.27, 0.46, 0.24, 3, 0.035), at(0, 0, 0), shell);
+    hard.add(new RoundedBoxGeometry(0.235, 0.425, 0.03, 2, 0.014), at(0, 0, 0.115), C('#1c1a1a'));
+    const cone = (y: number, r: number) => {
+      hard.add(new THREE.LatheGeometry([[0.001, 0.32], [0.22, 0.26], [0.27, 0.02], [0.84, 0.34], [0.92, 0.42], [1, 0.36], [1.02, 0.2]].map(([a, b]) => new THREE.Vector2(a * r, b * r * 0.8)), 26), at(0, y, 0.126, Math.PI / 2), C('#5f5a58'), { wrap: 0.2 });
+    };
+    cone(-0.065, 0.098);
+    cone(0.125, 0.045);
+    hard.box(12.28, 3.05, s * 1.85, 0.26, 0.05, 0.05, C('#2e2b2b'));
+    hard.box(12.17, 3.05, s * 1.85, 0.03, 0.2, 0.12, C('#2e2b2b'));
     hard.box(12.95, eave / 2, s * 2.6, 0.09, eave, 0.09, C('#4a3d36'), { seg: 0.4 });
   }
-  hard.box(12.95, eave / 2, 8.55, 0.09, eave, 0.09, C('#4a3d36'), { seg: 0.4 });
-  hard.box(12.95, eave / 2, -8.55, 0.09, eave, 0.09, C('#4a3d36'), { seg: 0.4 });
+  for (const z of [8.55, -8.55]) hard.box(12.95, eave / 2, z, 0.09, eave, 0.09, C('#4a3d36'), { seg: 0.4 });
 
   // --- the gate -----------------------------------------------------------------
   const G = GATE;
@@ -416,230 +689,31 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(bud, place(x, 0, z, (rand() - 0.5) * 0.4, rand() * 6, (rand() - 0.5) * 0.4, h), C('#000'), { glow: c });
   }
 
+  // --- planting ------------------------------------------------------------------
+  const sway = { value: 0 };
+  addPlants({ low, field, group, hard, rand, jitter, keep, addMesh, plain, sway });
+
   addMesh(hard, plain, false);
+  addMesh(cutStone, mapped(grainTexture()));
   addMesh(soften, both);
+  addMesh(waiting, both);
+  addMesh(signs, mapped(wishSignTexture()));
 
   // --- screens ------------------------------------------------------------------
   const screens = new Baker(field);
-  for (const s of SCREENS) {
-    screens.add(new THREE.PlaneGeometry(SCREEN_SIZE.w, SCREEN_SIZE.h, 8, 8), place(s.x + Math.sin(s.r) * 0.05, SCREEN_SIZE.y, s.z + Math.cos(s.r) * 0.05, 0, s.r), C('#e2935a', 1.1));
-  }
-  addMesh(screens, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(screenTexture()), alphaTest: 0.5, side: THREE.DoubleSide })));
   const fittings = new Baker(field);
   for (const s of SCREENS) {
-    const x = s.x + Math.sin(s.r) * 0.1;
-    const z = s.z + Math.cos(s.r) * 0.1;
-    fittings.add(new THREE.CylinderGeometry(0.03, 0.055, 0.07, 14), place(x, SCREEN_SIZE.y + 0.5, z), C('#3a3432'), { glow: C('#3a2410') });
-    fittings.add(new THREE.CircleGeometry(0.045, 14), place(x, SCREEN_SIZE.y + 0.462, z, Math.PI / 2), C('#000'), { glow: C('#ffd9a0', 5) });
+    const nx = Math.sin(s.r);
+    const nz = Math.cos(s.r);
+    screens.add(new THREE.PlaneGeometry(SCREEN_SIZE.w, SCREEN_SIZE.h, 8, 8), place(s.x + nx * 0.05, SCREEN_SIZE.y, s.z + nz * 0.05, 0, s.r), C('#e2935a', 1.1));
+    fittings.add(new THREE.CylinderGeometry(0.03, 0.055, 0.07, 14), place(s.x + nx * 0.1, SCREEN_SIZE.y + 0.5, s.z + nz * 0.1), C('#3a3432'), { glow: C('#3a2410') });
+    fittings.add(new THREE.CircleGeometry(0.045, 14), place(s.x + nx * 0.1, SCREEN_SIZE.y + 0.462, s.z + nz * 0.1, Math.PI / 2), C('#000'), { glow: C('#ffd9a0', 5) });
   }
+  addMesh(screens, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(screenTexture()), alphaTest: 0.5, side: THREE.DoubleSide })));
   addMesh(fittings, plain);
 
-  // --- trees and planting ----------------------------------------------------------
-  const sway = { value: 0 };
-  const leafMat = (map: THREE.Texture, amount: number) => {
-    const m = keep(new THREE.MeshBasicMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide }));
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uSway = sway;
-      sh.vertexShader = `uniform float uSway;\n${sh.vertexShader}`.replace(
-        '#include <project_vertex>',
-        `#ifdef USE_INSTANCING
-           float ph = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2] * 1.3;
-           transformed.xy += vec2(sin(uSway * 1.1 + ph), cos(uSway * 0.9 + ph * 1.4)) * ${amount.toFixed(3)} * (0.4 + position.y);
-         #endif
-         #include <project_vertex>`,
-      );
-    };
-    m.customProgramCacheKey = () => `garden-leaf-${amount}`;
-    return m;
-  };
-  const card = keep(new THREE.PlaneGeometry(1, 1));
-  const small = new Scatter(field);   // box hedge, topiary, shrubs
-  const broad = new Scatter(field);   // tree leaves
-  const needle = new Scatter(field);  // evergreens
-  const blades = new Scatter(field);  // grasses
-  const flowers = new Scatter(field);
-  const k = low ? 0.5 : 1;
-  const grow = low ? 1.32 : 1;
-  const q = new THREE.Quaternion();
-  const face = new THREE.Vector3();
-  const Z = V(0, 0, 1);
-  /** A card facing roughly along (nx, ny, nz). */
-  const cardAt = (x: number, y: number, z: number, nx: number, ny: number, nz: number, loose: number, size: number) => {
-    face.set(nx + (rand() - 0.5) * loose, ny + (rand() - 0.5) * loose, nz + (rand() - 0.5) * loose).normalize();
-    q.setFromUnitVectors(Z, face);
-    const spin = new THREE.Quaternion().setFromAxisAngle(Z, rand() * 6.28);
-    return new THREE.Matrix4().compose(V(x, y, z), q.clone().multiply(spin), V(size, size, size));
-  };
-
-  // clipped hedges: a dark core dressed in small leaves
-  const cores = new Baker(field);
-  const boxwood = C('#86b552');
-  for (const h of HEDGES) {
-    cores.box(h.x, h.h / 2, h.z, h.w - 0.08, h.h - 0.05, h.d - 0.08, C('#55763a'), { seg: 0.3 });
-    const faces: Array<[number, () => [number, number, number, number, number, number]]> = [
-      [h.w * h.d, () => [h.x + (rand() - 0.5) * h.w, h.h, h.z + (rand() - 0.5) * h.d, 0, 1, 0]],
-      [h.w * h.h, () => [h.x + (rand() - 0.5) * h.w, rand() * h.h, h.z + h.d / 2, 0, 0, 1]],
-      [h.w * h.h, () => [h.x + (rand() - 0.5) * h.w, rand() * h.h, h.z - h.d / 2, 0, 0, -1]],
-      [h.d * h.h, () => [h.x + h.w / 2, rand() * h.h, h.z + (rand() - 0.5) * h.d, 1, 0, 0]],
-      [h.d * h.h, () => [h.x - h.w / 2, rand() * h.h, h.z + (rand() - 0.5) * h.d, -1, 0, 0]],
-    ];
-    for (const [area, at] of faces) {
-      for (let i = 0; i < area * 185 * k; i++) {
-        const [x, y, z, nx, ny, nz] = at();
-        small.put(cardAt(x - nx * 0.03, y - ny * 0.03, z - nz * 0.03, nx, ny, nz, 1.1, (0.18 + rand() * 0.08) * grow), jitter(boxwood, 0.5), nx, ny * 0.8 + 0.2, nz, 0.75 + rand() * 0.4);
-      }
-    }
-    for (const [x, z] of hedgeEdge(h, 0.45)) cores.box(x, 0.012, z, h.w > h.d ? 0.45 : 0.02, 0.018, h.w > h.d ? 0.02 : 0.45, C('#000'), { glow: C(LED, 1.9) });
-  }
-  // round leafy crowns
-  const crown = (into: Scatter, x: number, y: number, z: number, rx: number, ry: number, n: number, size: number, c: THREE.Color, hollow = 0.72) => {
-    for (let i = 0; i < n * k; i++) {
-      const u = rand() * 2 - 1;
-      const a = rand() * 6.283;
-      const s = Math.sqrt(1 - u * u);
-      const d = hollow + (1 - hollow) * rand();
-      const nx = s * Math.cos(a);
-      const nz = s * Math.sin(a);
-      into.put(cardAt(x + nx * rx * d, y + u * ry * d, z + nz * rx * d, nx, u, nz, 1.6, size * grow * (0.75 + rand() * 0.5)), jitter(c, 0.45), nx, u, nz, 0.45 + 0.6 * ((d - hollow) / (1 - hollow)));
-    }
-  };
-  const bark = C('#ffe0bd', 1.5);
-  const wood = new Baker(field);
-  const green = C('#96c25a');
-  for (const t of BED_TREES) {
-    wood.add(limb([V(t.x, 0, t.z), V(t.x + 0.03, 0.9, t.z - 0.02), V(t.x - 0.02, 1.75, t.z + 0.03), V(t.x, 2.4, t.z)], 0.06, 0.04, 9, 14, 0.12), new THREE.Matrix4(), bark, { wrap: 0.2 });
-    crown(broad, t.x, 2.85, t.z, 0.82, 0.74, 520, 0.4, green);
-  }
-  // topiary balls and shrubs in the beds, roses between them
-  const ball = (x: number, z: number, r: number) => {
-    cores.add(new THREE.IcosahedronGeometry(r * 0.9, 2), place(x, r * 0.92, z), C('#55763a'));
-    crown(small, x, r * 0.95, z, r, r, 420 * r * r * 5, 0.17, boxwood, 0.94);
-  };
-  for (const [x, z, r] of [[19.0, 2.35, 0.36], [20.1, 4.3, 0.4], [18.95, 6.6, 0.38], [20.1, 6.7, 0.34], [26.0, 4.9, 0.42], [26.35, 5.9, 0.34], [25.95, 7.9, 0.4], [13.35, 8.3, 0.36]] as const) ball(x, z, r);
-  const rose = (x: number, y: number, z: number, nx: number, nz: number, s: number, c: string) =>
-    flowers.put(cardAt(x, y, z, nx, 0.35, nz, 0.7, s), C(c), nx, 0.4, nz, 1.1, 0.7);
-  const bush = (x: number, z: number, r: number, h: number, c: string, n: number) => {
-    crown(broad, x, h * 0.55, z, r, h * 0.55, 90 * r * 4, 0.24, C('#7fae52'), 0.35);
-    for (let i = 0; i < n; i++) {
-      const a = rand() * 6.28;
-      rose(x + Math.cos(a) * r * 1.02, h * (0.35 + rand() * 0.75), z + Math.sin(a) * r * 1.02, Math.cos(a), Math.sin(a), 0.11 + rand() * 0.05, c);
-    }
-  };
-  for (const [x, z] of [[19.1, 4.3], [20.0, 5.6], [19.0, 7.4]] as const) bush(x, z, 0.36, 0.7, '#ffb9a8', 9);
-  for (const [x, z] of [[26.3, 6.9], [26.1, 5.0]] as const) bush(x, z, 0.36, 0.75, '#ffd9c0', 8);
-  // deck planters: low shrubs with small pink flowers
-  for (const p of DECK_PLANTERS) {
-    cores.box(p.x, p.h - 0.06, p.z, p.w - 0.3, 0.04, p.d - 0.3, C('#6b4e3a'));
-    const n = Math.round(p.w * p.d * 1.9);
-    for (let i = 0; i < n; i++) {
-      const x = p.x + (rand() - 0.5) * (p.w - 0.42);
-      const z = p.z + (rand() - 0.5) * (p.d - 0.42);
-      crown(broad, x, p.h + 0.15, z, 0.24, 0.24, 46, 0.2, C('#8abb5a'), 0.3);
-      for (let j = 0; j < 4; j++) rose(x + (rand() - 0.5) * 0.4, p.h + 0.3 + rand() * 0.12, z + (rand() - 0.5) * 0.4, rand() - 0.5, rand() - 0.5, 0.07, '#ff9fc0');
-    }
-  }
-  // climbing roses over the fence behind the lounge, and over the gate's arch
-  for (let i = 0; i < 620 * k; i++) {
-    const x = 13 + rand() * 7.6;
-    const reach = 1.05 + 1.25 * Math.abs(Math.sin(x * 1.35 + 0.6)) + Math.sin(x * 4.1) * 0.15;
-    const y = Math.pow(rand(), 0.8) * reach;
-    broad.put(cardAt(x, y + 0.1, TERRACE.z1 - 0.1 - rand() * 0.18, 0, 0.25, -1, 1.2, (0.24 + rand() * 0.12) * grow), jitter(C('#7dab50'), 0.5), 0, 0.3, -1, 0.7 + rand() * 0.4);
-    if (i % 7 === 0) rose(x, y + 0.15, TERRACE.z1 - 0.3, 0, -1, 0.13 + rand() * 0.06, rand() > 0.35 ? '#ffc2ae' : '#fff0dc');
-  }
-  for (let i = 0; i < 460 * k; i++) {
-    const a = Math.PI * rand();
-    const R = GATE.w / 2 + 0.1;
-    const side = rand() < 0.42;
-    const x = side ? GATE.x + (rand() < 0.5 ? -1 : 1) * (R + (rand() - 0.5) * 0.24) : GATE.x - Math.cos(a) * (R + (rand() - 0.5) * 0.3);
-    const y = side ? 0.3 + rand() * 2.2 : 2.4 + Math.sin(a) * (0.95 + (rand() - 0.4) * 0.28);
-    const front = rand() < 0.75 ? -1 : 1;
-    broad.put(cardAt(x, y, GATE.z + front * (0.1 + rand() * 0.14), (x - GATE.x) * 0.3, 0.4, front, 1.5, (0.2 + rand() * 0.1) * grow), jitter(C('#7dab50'), 0.5), 0, 0.3, front, 0.75 + rand() * 0.4);
-    if (i % 6 === 0) rose(x, y, GATE.z - 0.28, 0, -1, 0.12 + rand() * 0.06, rand() > 0.3 ? '#ffb5a4' : '#fff0dc');
-  }
-
-  // evergreens lit from below
-  for (const t of CYPRESSES) {
-    cores.add(new THREE.ConeGeometry(0.26, t.h * 0.9, 10, 6), place(t.x, t.h * 0.5, t.z), C('#16241a'));
-    for (let i = 0; i < 560 * k; i++) {
-      const u = Math.pow(rand(), 1.25);
-      const r = 0.4 * Math.pow(1 - u, 0.75) * (0.85 + 0.25 * Math.sin(u * 22 + rand()));
-      const a = rand() * 6.283;
-      const nx = Math.cos(a);
-      const nz = Math.sin(a);
-      needle.put(cardAt(t.x + nx * r, 0.12 + u * t.h, t.z + nz * r, nx, 0.7, nz, 0.7, (0.28 + rand() * 0.14) * grow * (1 - u * 0.45)), jitter(C('#8db86a'), 0.4), nx, 0.25, nz, 0.7 + rand() * 0.45);
-    }
-  }
-
-  // ornamental grass
-  const tuft = keep(grassTuft());
-  const grass = (x: number, z: number, y: number, s: number, c: string) => blades.put(place(x, y, z, 0, rand() * 6.28, 0, s), jitter(C(c), 0.3), 0, 0.8, 0, 1, 0.8);
-  for (const [x, z] of [[18.85, 5.1], [20.25, 3.4], [20.25, 7.8], [18.8, 8.25], [26.45, 6.5], [25.85, -0.6], [26.4, 7.4], [25.8, 6.6], [12.6, -8.3], [13.3, -8.45], [12.5, 8.4], [14.9, -8.45], [18.2, -8.45], [16.6, -8.45]] as const) grass(x, z, 0, 0.8 + rand() * 0.35, '#c9c47c');
-  // short lawn tufts, so the grass has depth up close
-  const nTufts = low ? 900 : 3800;
-  for (let i = 0; i < nTufts; i++) {
-    const x = 12.3 + rand() * 6.95;
-    const z = TERRACE.z0 + 0.1 + rand() * 7.1;
-    if (z > -3.25 && x < 15.3) continue;
-    blades.put(place(x, 0, z, 0, rand() * 6.28, 0, 0.06 + rand() * 0.035), jitter(C('#7fae4e'), 0.3), 0, 1, 0, 0.85, 0.6);
-  }
-
-  // the big shade tree over the deck
-  const tx = SHADE_TREE.x;
-  const tz = SHADE_TREE.z;
-  const trunkTop = V(tx + 0.5, 3.1, tz + 0.35);
-  wood.add(limb([V(tx - 0.12, 0, tz - 0.05), V(tx, 0.9, tz), V(tx + 0.18, 2, tz + 0.12), trunkTop], SHADE_TREE.r, 0.24, 28, 40, 0.13), new THREE.Matrix4(), bark, { wrap: 0.25 });
-  const arms: Array<{ pts: THREE.Vector3[]; r: number; leaves: number }> = [
-    { pts: [trunkTop.clone().add(V(-0.05, -0.3, 0)), V(22.0, 4.15, -6.7), V(23.1, 4.75, -5.6), V(24.8, 5.35, -4.4)], r: 0.17, leaves: 1 },
-    { pts: [trunkTop.clone().add(V(-0.05, -0.2, 0)), V(21.6, 4.6, -7.9), V(23.2, 5.7, -8.6), V(25, 6.3, -8.4)], r: 0.14, leaves: 1 },
-    { pts: [trunkTop.clone().add(V(-0.1, -0.3, 0)), V(20.6, 4.3, -6.6), V(19.6, 5.3, -5.2), V(18.6, 5.8, -4.2)], r: 0.15, leaves: 1 },
-    { pts: [trunkTop.clone().add(V(-0.1, -0.2, 0)), V(20.7, 4.7, -8.2), V(19.6, 5.8, -8.9), V(18.2, 6.2, -9.4)], r: 0.13, leaves: 1 },
-    { pts: [trunkTop.clone().add(V(0, -0.2, 0)), V(21.5, 5, -7), V(21.8, 6.4, -6.6), V(22, 7.3, -6.4)], r: 0.16, leaves: 1 },
-  ];
-  for (const a of arms) {
-    wood.add(limb(a.pts, a.r, 0.035, 12, 26, 0.12), new THREE.Matrix4(), bark, { wrap: 0.25 });
-    const curve = new THREE.CatmullRomCurve3(a.pts);
-    for (let i = 0; i < 6; i++) {
-      const p = curve.getPoint(0.45 + (i / 5) * 0.55);
-      const off = V((rand() - 0.5) * 2, 0.35 + rand() * 0.75, (rand() - 0.5) * 2);
-      const e = p.clone().add(off);
-      wood.add(limb([p, p.clone().lerp(e, 0.5).add(V(0, 0.12, 0)), e], 0.035, 0.012, 5, 6), new THREE.Matrix4(), bark, { wrap: 0.25 });
-      crown(broad, e.x, e.y + 0.1, e.z, 0.95, 0.6, 130, 0.52, C('#8ab656'), 0.25);
-    }
-  }
-
-  // trees beyond the fence, dark against the sky
-  const far = C('#6f9070', 0.8);
-  const outside: Array<[number, number, number, number]> = [
-    [29.4, -8.5, 4.4, 1.9], [30.8, -5.2, 5.4, 2.4], [29.6, -1.8, 3.9, 1.7], [31.5, 1.2, 5.0, 2.2], [29.8, 4.4, 4.2, 1.9], [31.2, 7.8, 5.6, 2.5],
-    [26.5, -11.4, 5.2, 2.2], [22.6, -11.8, 5.8, 2.4], [18.8, -11.4, 4.6, 2.1], [15.2, -11.9, 5.4, 2.4], [11.6, -11.6, 4.8, 2.2],
-    [27.6, 11.6, 4.9, 2.2], [18.4, 11.6, 4.8, 2.1], [15.0, 12.6, 5.6, 2.3], [16.6, 16.4, 5.0, 2.4], [19.6, 14.5, 5.4, 2.2], [26.4, 15, 5.8, 2.6],
-  ];
-  for (const [x, z, h, r] of outside) {
-    wood.add(limb([V(x, 0, z), V(x + 0.1, h * 0.4, z), V(x, h * 0.85, z + 0.1)], 0.2, 0.1, 7, 6, 0.1), new THREE.Matrix4(), C('#4a3d34'));
-    crown(broad, x, h, z, r, r * 0.86, 250, 0.92, far, 0.45);
-    crown(broad, x + (rand() - 0.5) * 3, 2.1 + rand() * 0.8, z + (rand() - 0.5) * 1.6, r * 1.1, 1.3, 150, 0.9, far, 0.4);
-    crown(broad, x + (rand() - 0.5) * r * 1.4, h - r * 0.55, z + (rand() - 0.5) * r * 1.4, r * 0.75, r * 0.6, 110, 0.85, far, 0.5);
-  }
-  addMesh(cores, plain, false);
-  addMesh(wood, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(barkTexture()) })), true);
-  const inst = (s: Scatter, g: THREE.BufferGeometry, m: THREE.Material) => { const x = s.build(g, m); x.userData.noBake = true; trash.push(x); group.add(x); };
-  inst(small, card, leafMat(keep(sprigTexture(3, 58, 17, 0.75)), 0.012));
-  inst(broad, card, leafMat(keep(sprigTexture(9, 40, 25, 0.62)), 0.05));
-  inst(needle, card, leafMat(keep(sprigTexture(21, 90, 24, 0.17)), 0.02));
-  inst(flowers, card, leafMat(keep(roseTexture()), 0.03));
-  const bladeMat = keep(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-  bladeMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uSway = sway;
-    sh.vertexShader = `uniform float uSway;\n${sh.vertexShader}`.replace('#include <project_vertex>', `#ifdef USE_INSTANCING
-      float ph = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2] * 1.3;
-      transformed.x += sin(uSway * 1.3 + ph) * 0.07 * position.y * position.y;
-    #endif
-    #include <project_vertex>`);
-  };
-  inst(blades, tuft, bladeMat);
-
   // --- bulbs --------------------------------------------------------------------
-const bulbs = keep(bulbMaterial());
+  const bulbs = keep(bulbMaterial());
   const glass = keep(new THREE.LatheGeometry([[0.001, -0.062], [0.018, -0.056], [0.029, -0.036], [0.031, -0.018], [0.024, 0.008], [0.014, 0.026], [0.011, 0.034]].map(([x, y]) => new THREE.Vector2(x, y)), low ? 8 : 12));
   const cap = keep(new THREE.CylinderGeometry(0.012, 0.015, 0.045, 7));
   const spots: THREE.Matrix4[] = [];
@@ -679,38 +753,3 @@ function bulbMaterial(): THREE.ShaderMaterial {
       }`,
   });
 }
-
-/** One clump of arching grass, about 1 m tall. */
-function grassTuft(): THREE.BufferGeometry {
-  const rand = seededRandom(77);
-  const pos: number[] = [];
-  const col: number[] = [];
-  const idx: number[] = [];
-  for (let b = 0; b < 26; b++) {
-    const a = rand() * 6.283;
-    const lean = 0.12 + rand() * 0.42;
-    const h = 0.55 + rand() * 0.5;
-    const w = 0.012 + rand() * 0.008;
-    const base = pos.length / 3;
-    const N = 4;
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      const r = 0.04 + lean * t * t;
-      const y = h * t * (1 - 0.22 * t * t);
-      const ww = w * (1 - t * 0.92);
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      pos.push(x - Math.sin(a) * ww, y, z + Math.cos(a) * ww, x + Math.sin(a) * ww, y, z - Math.cos(a) * ww);
-      const l = 0.35 + 0.75 * t;
-      col.push(l, l, l * 0.9, l, l, l * 0.9);
-      if (i < N) { const o = base + i * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  return g;
-}
-
-export { GARDEN_DOOR };

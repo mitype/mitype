@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as THREE from 'three';
-import { CHAT_MAX } from './lobbyMath';
+import { CHAT_MAX, isOutside } from './lobbyMath';
 import type { LobbyVoice, MicState } from './lobbyVoice';
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -82,11 +82,19 @@ function glowTagTexture(text: string, speaking: boolean, style?: TagStyle): { te
 export const GLOW_TAG_HEIGHT = 0.22;
 const TAG_BRIGHT = new THREE.Color(1.25, 1.25, 1.25);
 
+/**
+ * Tags show over furniture, but not through the club's walls: with one of you
+ * inside and the other out on the terrace, a wall between you hides the tag.
+ */
+function hideBehindWalls(this: THREE.Object3D, _r: THREE.WebGLRenderer, _s: THREE.Scene, camera: THREE.Camera, _g: THREE.BufferGeometry, material: THREE.Material) {
+  material.depthTest = isOutside(camera.matrixWorld.elements[12]) !== isOutside(this.matrixWorld.elements[12]);
+}
+
 export function GlowTag({ text, speaking, style }: { text: string; speaking: boolean; style?: TagStyle }) {
   const tag = useMemo(() => glowTagTexture(text, speaking, style), [text, speaking, style]);
   useEffect(() => () => tag.texture.dispose(), [tag]);
   return (
-    <sprite scale={[GLOW_TAG_HEIGHT * tag.aspect, GLOW_TAG_HEIGHT, 1]} renderOrder={10}>
+    <sprite scale={[GLOW_TAG_HEIGHT * tag.aspect, GLOW_TAG_HEIGHT, 1]} renderOrder={10} onBeforeRender={hideBehindWalls}>
       {/* brighter than white, so the bloom makes it glow */}
       <spriteMaterial map={tag.texture} color={TAG_BRIGHT} transparent depthTest={false} depthWrite={false} toneMapped={false} fog={false} />
     </sprite>
@@ -170,7 +178,7 @@ export function SpeechBubble({ text }: { text: string }) {
   useEffect(() => () => b.texture.dispose(), [b]);
   const height = 0.22 + 0.12 * (b.aspect < 2 ? 1 : 0);
   return (
-    <sprite position={[0, 0.34, 0]} scale={[height * 1.25 * b.aspect, height * 1.25, 1]} renderOrder={11}>
+    <sprite position={[0, 0.34, 0]} scale={[height * 1.25 * b.aspect, height * 1.25, 1]} renderOrder={11} onBeforeRender={hideBehindWalls}>
       <spriteMaterial map={b.texture} transparent depthTest={false} depthWrite={false} toneMapped={false} fog={false} />
     </sprite>
   );

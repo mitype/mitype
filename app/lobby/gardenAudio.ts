@@ -8,7 +8,7 @@
 // is hidden, and obeys the volume and mute in the music panel.
 
 import { onUserGesture, wakeContext } from './audioUnlock';
-import { DECK, FIRE } from './gardenLayout';
+import { FIRE, underfoot } from './gardenLayout';
 import { clamp, isOutside, seededRandom } from './lobbyMath';
 
 export interface Place { level: number; cutoff: number }
@@ -210,8 +210,7 @@ export class GardenSound {
     const stride = speed > 2.6 ? 1.15 : 0.74;
     if (this.walked > stride) {
       this.walked = 0;
-      const onLawn = x < 19.3 && z < -1.5 && !(x < 15.2 && z > -3.2);
-      this.play(onLawn ? 'grass' : 'stone', (speed > 2.6 ? 0.5 : 0.32) * (x > DECK.x0 && z < DECK.z1 ? 1.1 : 1));
+      this.play(underfoot(x, z), speed > 2.6 ? 0.5 : 0.32);
     }
   }
 

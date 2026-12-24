@@ -17,6 +17,7 @@ import type { RemoteSample } from './useLobbyChannel';
 import { SEATS, floorHeightAt, isAtBar } from './clubLayout';
 import { walkRoute, type Step } from './gardenLayout';
 import { personAt, type OnScreen } from './socialMath';
+import { lanternAt, type Lantern } from './wishes';
 import type { SelfState } from './Club';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
@@ -46,6 +47,8 @@ export interface PlayerActions {
   walkTo: { x: number; z: number; face?: { x: number; z: number }; pitch?: number } | null;
   /** Pick up (true) or put down (false) a drink, wherever you are (cups on tables, Bunny's counter). */
   drinkSet: boolean | null;
+  /** A lantern you just lit: your view follows it up until you look around or walk off. */
+  watch: Pick<Lantern, 'x' | 'y' | 'z' | 'seed' | 'at'> | null;
 }
 
 /** What the buttons should offer right now. */
@@ -62,6 +65,8 @@ export interface PlayerStatus {
 }
 
 const STOP_DISTANCE = 0.3;
+/** How long your view follows your own lantern (seconds). */
+const WATCH_FOR = 17;
 
 /** How long a walk may take before giving up (ms), from its length. */
 function walkTime(x: number, z: number, via: Step[], tx: number, tz: number): number {
@@ -174,6 +179,7 @@ interface Props {
 
 export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus, onTapPerson }: Props) {
   const tapPerson = useRef(onTapPerson);
+  const watched = useRef<{ yaw: number; pitch: number } | null>(null);
   const turnTo = useRef<{ yaw: number; pitch: number } | null>(null);
   const fill = useRef<THREE.PointLight>(null);
   useEffect(() => { tapPerson.current = onTapPerson; }, [onTapPerson]);
@@ -576,6 +582,27 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       look.yaw += dy * k;
       look.pitch += (turn.pitch - look.pitch) * k;
       if (Math.abs(dy) < 0.01 && Math.abs(turn.pitch - look.pitch) < 0.01) turnTo.current = null;
+    }
+
+    // Watching your lantern rise. Any drag, step or walk of your own ends it.
+    if (acts.watch) {
+      const age = (now - acts.watch.at) / 1000;
+      const w = watched.current;
+      const moved = w && (Math.abs(wrapAngle(look.yaw - w.yaw)) > 0.004 || Math.abs(look.pitch - w.pitch) > 0.004);
+      if (moved || age > WATCH_FOR || walking || target.current || turnTo.current || inStudio) {
+        acts.watch = null;
+        watched.current = null;
+      } else {
+        const p = lanternAt(acts.watch, age);
+        const dx = p.x - cam.position.x;
+        const dz = p.z - cam.position.z;
+        const flat = Math.hypot(dx, dz);
+        // eases in as it fills, and lets go softly at the end
+        const k = damp(2.2 * Math.min(1, age / 2) * Math.min(1, (WATCH_FOR - age) / 3), dt);
+        if (flat > 0.8) look.yaw += wrapAngle(yawToward(cam.position.x, cam.position.z, p.x, p.z) - look.yaw) * k;
+        look.pitch += (Math.min(0.95, Math.atan2(p.y + 0.2 - cam.position.y, flat)) - look.pitch) * k;
+        watched.current = { yaw: look.yaw, pitch: look.pitch };
+      }
     }
 
     // In the look studio, a soft light on you from the camera's side.

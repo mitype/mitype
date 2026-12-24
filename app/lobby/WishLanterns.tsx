@@ -19,9 +19,7 @@ const HEIGHT = 0.66;
 const HALF = 0.21;
 
 /** The paper: a soft square bag, open at the bottom and domed on top. */
-function paperGeometry(): THREE.BufferGeometry {
-  const around = 40;
-  const up = 22;
+export function paperGeometry(around = 40, up = 22): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];

@@ -22,7 +22,7 @@ export const ROOM = {
  * or outside, and nowhere else.
  */
 export const OUTSIDE = {
-  x0: 12.6, x1: 26.6, z0: -8.4, z1: 8.4,
+  x0: 12.6, x1: 41.5, z0: -21.5, z1: 11.5,
   doorX0: 10.4, doorX1: 13.6, doorHalf: 0.8,
 } as const;
 
