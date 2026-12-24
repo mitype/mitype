@@ -14,6 +14,8 @@ import { RemotePlayers } from './RemotePlayers';
 import { MitypeHost, mitypeHear, mitypeHold, mitypeInvited, mitypeWaved } from './ClubMitype';
 import { isMitypeId, mitypeId } from './mitypeNpc';
 import { TestBots, testBotsWanted } from './TestBots';
+import { GardenLights } from './GardenLights';
+import { SceneWarm } from './SceneWarm';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
@@ -61,8 +63,13 @@ import type { RemoteSample } from './useLobbyChannel';
 
 // The terrace outside is its own download, fetched once the club is up. If it
 // cannot load, the club carries on without it.
-type GardenModule = { default: (props: { quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky> }) => React.ReactNode };
-const Garden = lazy((): Promise<GardenModule> => import('./Garden').catch(() => ({ default: () => null })));
+type GardenModule = { default: (props: { quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky>; onReady?: () => void }) => React.ReactNode };
+/** If the garden cannot load, the club opens without it. */
+function NoGarden({ onReady }: { onReady?: () => void }) {
+  useEffect(() => { onReady?.(); }, [onReady]);
+  return null;
+}
+const Garden = lazy((): Promise<GardenModule> => import('./Garden').catch(() => ({ default: NoGarden })));
 
 const TOUCH_TIPS = [
   'Drag anywhere to look around.',
@@ -304,6 +311,18 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [bots] = useState(testBotsWanted);
   // Phones start on the lighter look; any device steps down if it struggles.
   const [quality, setQuality] = useState<Quality>(startingQuality);
+  // What the lights and the garden were built for. It never changes during a
+  // visit: adding or removing lights would make the page freeze while every
+  // material is prepared again.
+  const [built] = useState<Quality>(quality);
+  // A computer that struggles first draws a little less finely, and only then
+  // gives up the mirror floor and the soft shading.
+  const [sharp, setSharp] = useState(2);
+  const easeOff = useCallback(() => {
+    if (quality === 'low') setSharp((v) => Math.max(1, v - 0.25));
+    else if (sharp > 1.3) setSharp(sharp - 0.35);
+    else setQuality('low');
+  }, [quality, sharp]);
   const [showTips, setShowTips] = useState(() => !tipsSeen());
   const [showPeople, setShowPeople] = useState(false);
   const [showMoves, setShowMoves] = useState(false);
@@ -397,11 +416,32 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null, watch: null });
   const goTo = (place: Place) => requestWalk(actionsRef.current, place);
   const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
-  const { progress } = useProgress();
+  const { progress, active: loadingFiles } = useProgress();
   // The loading card covers only the first load of the room; people arriving
   // later load in quietly (a simple figure stands in until they are ready).
   const [roomReady, setRoomReady] = useState(false);
   const markReady = useCallback(() => setRoomReady(true), []);
+  // First load, in order: the room, the garden, the people in it; then the
+  // graphics card gets ready (SceneWarm); then drawing starts; then the room shows.
+  const [mounted, setMounted] = useState(false);
+  const markMounted = useCallback(() => setMounted(true), []);
+  const [gardenIn, setGardenIn] = useState(false);
+  const markGarden = useCallback(() => setGardenIn(true), []);
+  const [waited, setWaited] = useState(false);
+  const [warm, setWarm] = useState(false);
+  const markWarm = useCallback(() => setWarm(true), []);
+  useEffect(() => {
+    if (!mounted) return;
+    // on a slow connection, do not hold the door for the last file
+    const t = window.setTimeout(() => setWaited(true), 12000);
+    return () => window.clearTimeout(t);
+  }, [mounted]);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!mounted || !gardenIn || loadingFiles) return;
+    const t = window.setTimeout(() => setSettled(true), 250);
+    return () => window.clearTimeout(t);
+  }, [mounted, gardenIn, loadingFiles]);
 
   // --- games ---
   const store = useGameStore(userId, { status: link, peers, sendGame, onGame });
@@ -805,7 +845,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     <div className="lb-stage" data-no-swipe-back="true">
       <KeyboardControls map={KEYS}>
         <Canvas
-          dpr={quality === 'high' ? [1, 2] : [1, 1.5]}
+          frameloop={warm ? 'always' : 'never'}
+          dpr={[1, quality === 'high' ? sharp : Math.min(sharp, 1.5)]}
           shadows={false}
           gl={{ antialias: true, powerPreference: 'high-performance' }}
           camera={{ fov: 60, near: 0.05, far: 120, position: [spawn[0], 1.6, spawn[1]] }}
@@ -813,16 +854,18 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
-          <PerformanceMonitor onDecline={() => setQuality('low')} />
-          <Club quality={quality} crowd={crowd} />
+          {roomReady && <PerformanceMonitor onDecline={easeOff} />}
+          <Club quality={quality} built={built} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={quality === 'high' ? 0.75 : 0.95} />
-          {roomReady && <Suspense fallback={null}><Garden quality={quality} selfRef={selfRef} sky={skyRef} /></Suspense>}
-          <SceneReady onReady={markReady} />
+          <GardenLights selfRef={selfRef} />
+          {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} /></Suspense>}
+          <SceneReady onReady={markMounted} />
+          <SceneWarm go={settled || waited} onWarm={markWarm} onShown={markReady} />
           <DevHook />
           <ClubColliders />
           <Effects quality={quality} />
           <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
-          <GamesScene quality={quality} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
+          <GamesScene quality={built} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
           <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} styles={tagStyles} />
           {mitypeAccount && !allBlocked.has(mitypeAccount) && accountOf(userId) !== mitypeAccount && !studio && (
             <MitypeHost accountId={mitypeAccount} myName={tagText(username)} samples={samples} selfRef={selfRef} drinking={status.drink} onSay={mitypeSays} />
@@ -1033,7 +1076,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       {!roomReady && (
         <div className="lb-loading lb-loading-logo" aria-live="polite">
           <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={200} height={200} />
-          <span className="lb-chip">Setting up the room {Math.round(progress)}%</span>
+          <span className="lb-chip">{!mounted ? `Setting up the room ${Math.round(progress)}%` : settled || waited ? 'Lighting the lanterns' : 'Planting the garden'}</span>
+          <span className="lb-loading-bar" aria-hidden="true"><i /></span>
         </div>
       )}
 

@@ -77,7 +77,7 @@ export function addPlants(kit: Kit): void {
   }
 
   /** A round leafy crown; `keepOut` skips leaves that would poke through something. */
-  const crown = (into: Scatter, x: number, y: number, z: number, rx: number, ry: number, n: number, size: number, c: THREE.Color, hollow = 0.72, keepOut?: (px: number, py: number, pz: number, s: number) => boolean) => {
+  const crown = (into: Scatter, x: number, y: number, z: number, rx: number, ry: number, n: number, size: number, c: THREE.Color, hollow = 0.72, keepOut?: (px: number, py: number, pz: number, s: number) => boolean, most = 0) => {
     for (let i = 0; i < n * k; i++) {
       const u = rand() * 2 - 1;
       const a = rand() * 6.283;
@@ -90,7 +90,7 @@ export function addPlants(kit: Kit): void {
       const pz = z + nz * rx * d;
       const sz = size * grow * (0.75 + rand() * 0.5);
       if (py < 0.03 || keepOut?.(px, py, pz, sz)) continue;
-      into.put(cardAt(px, py, pz, nx, u, nz, 1.6, sz), jitter(c, 0.45), nx, u, nz, 0.45 + 0.6 * ((d - hollow) / (1 - hollow)));
+      into.put(cardAt(px, py, pz, nx, u, nz, 1.6, sz), jitter(c, 0.45), nx, u, nz, 0.45 + 0.6 * ((d - hollow) / (1 - hollow)), 0.55, most);
     }
   };
   /** Keeps bed plants on the garden side of the fence. */
@@ -116,11 +116,43 @@ export function addPlants(kit: Kit): void {
     const open = 0.8 + rand() * 0.35;
     roses.put(new THREE.Matrix4().compose(V(x, y, z), turn, V(s * open, s, s * open)), jitter(C(c), 0.16), nx, 0.5, nz, 0.95, 0.7, 0.62);
   };
+  /**
+   * A shrub with a natural outline: a solid leafy heart, then rounded masses of
+   * leaves of different sizes set round and on top of it.
+   */
+  const shrub = (x: number, z: number, w: number, h: number, c: THREE.Color, size = 0.2) => {
+    cores.add(new THREE.IcosahedronGeometry(1, 2), place(x, h * 0.44, z).scale(V(w * 0.62, h * 0.42, w * 0.62)), c.clone().multiplyScalar(0.95), { tile: 0.5, wrap: 0.25 });
+    const lobes = 7;
+    const start = rand() * 6.28;
+    for (let i = 0; i < lobes; i++) {
+      // low ones spread out, high ones lean in
+      const up = i / (lobes - 1);
+      const a = start + i * 2.4;
+      const out = w * (0.52 - 0.38 * up) * (0.8 + rand() * 0.4);
+      const lr = w * (0.5 - 0.12 * up) * (0.85 + rand() * 0.3);
+      crown(broad, x + Math.cos(a) * out, h * (0.24 + 0.56 * up), z + Math.sin(a) * out, lr, Math.min(lr * 0.9, h * 0.3), 250 * lr + 18, size * (0.85 + rand() * 0.3), jitter(c, 0.24).multiplyScalar(1.45), 0.5, inside);
+    }
+  };
+  /** A point on a shrub's outside, facing (nx, nz) or anywhere on top. */
+  const onShrub = (x: number, z: number, w: number, h: number): [number, number, number, number, number] => {
+    const u = -0.15 + rand() * 1.0;
+    const s = Math.sqrt(1 - u * u);
+    const a = rand() * 6.28;
+    return [x + Math.cos(a) * s * w * 0.9, h * (0.46 + 0.46 * u), z + Math.sin(a) * s * w * 0.9, Math.cos(a) * s, Math.sin(a) * s];
+  };
   const bush = (x: number, z: number, r: number, h: number, c: string, n: number) => {
-    crown(broad, x, h * 0.55, z, r, h * 0.55, 420 * r, 0.2, C('#6f964a', 1.7), 0.3, inside);
+    shrub(x, z, r, h, C('#6f964a', 1.7), 0.18);
     for (let i = 0; i < n; i++) {
-      const a = rand() * 6.28;
-      rose(x + Math.cos(a) * r * 0.98, h * (0.4 + rand() * 0.7), z + Math.sin(a) * r * 0.98, Math.cos(a), Math.sin(a), 0.055 + rand() * 0.025, c);
+      const [px, py, pz, nx, nz] = onShrub(x, z, r, h);
+      if (!inside(px, py, pz, 0.2)) rose(px, py, pz, nx, nz, 0.055 + rand() * 0.025, c);
+    }
+  };
+  /** Hydrangeas: round heads of many small flowers. */
+  const hydrangea = (x: number, z: number, r: number, h: number, c: string) => {
+    shrub(x, z, r, h, C('#64904a', 1.6), 0.21);
+    for (let i = 0; i < 9; i++) {
+      const [px, py, pz] = onShrub(x, z, r, h);
+      if (!inside(px, py, pz, 0.3)) crown(blossom, px, py + 0.02, pz, 0.085, 0.07, low ? 16 : 13, 0.085, C(c, 1.1), 0.6, undefined, 0.62);
     }
   };
 
@@ -129,7 +161,6 @@ export function addPlants(kit: Kit): void {
   const grass = (x: number, z: number, y: number, s: number, c: string) => blades.put(place(x, y, z, 0, rand() * 6.28, 0, s), jitter(C(c), 0.3), 0, 0.8, 0, 1, 0.8);
   const clump = (x: number, z: number, s: number) => { for (let i = 0; i < 3; i++) grass(x + (rand() - 0.5) * 0.2 * s, z + (rand() - 0.5) * 0.2 * s, 0, s * (0.8 + rand() * 0.3), '#b9b47a'); };
 
-  // the bed beside the lounge
   for (const [x, z, r] of [[19.0, 2.4, 0.34], [20.1, 4.3, 0.38], [18.95, 6.6, 0.36], [20.1, 6.7, 0.32]] as const) ball(x, z, r);
   for (const [i, [x, z]] of ([[19.1, 4.3], [20.0, 5.6], [19.0, 7.4], [20.1, 8.2]] as const).entries()) bush(x, z, 0.36, 0.7, ROSE[i % 4], 9);
   for (const [x, z] of [[18.85, 5.2], [20.25, 3.3], [20.2, 7.5], [18.85, 8.3], [19.6, 2.4]] as const) clump(x, z, 0.85);
@@ -137,24 +168,39 @@ export function addPlants(kit: Kit): void {
   // --- the beds along the fence: tall at the back, low in front ------------------------
   const border = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
-    const n = Math.round(len / 0.82);
+    const n = Math.round(len / (low ? 0.84 : 0.7));
     for (let i = 0; i < n; i++) {
-      const t = (i + 0.5 + (rand() - 0.5) * 0.35) / n;
+      const t = (i + 0.5 + (rand() - 0.5) * 0.3) / n;
       const x = x0 + (x1 - x0) * t;
       const z = z0 + (z1 - z0) * t;
-      if (EVERGREENS.some((e) => Math.hypot(e.x - x, e.z - z) < 0.75)) { clump(x + nx * 0.36, z + nz * 0.36, 0.6); continue; }
-      const lamp = FENCE_LIGHTS.some((f) => Math.abs(f.x - x) + Math.abs(f.z - z) < 1.0);
-      const what = (i * 7 + Math.floor(rand() * 2)) % 5;
-      const bx = x - nx * 0.18;
-      const bz = z - nz * 0.18;
-      const fx = x + nx * 0.34;
-      const fz = z + nz * 0.34;
-      if (lamp) { ball(x + nx * 0.1, z + nz * 0.1, 0.3); clump(fx + nz * 0.4, fz + nx * 0.4, 0.55); }
-      else if (what === 0) { crown(broad, bx, 0.66, bz, 0.48, 0.7, 210, 0.26, C('#6b8f4a', 1.6), 0.25, inside); clump(fx, fz, 0.6); }
-      else if (what === 1) { bush(bx + nx * 0.1, bz + nz * 0.1, 0.42, 0.95, ROSE[i % 4], 11); }
-      else if (what === 2) { clump(bx, bz, 1.15); ball(fx - nx * 0.05, fz - nz * 0.05, 0.24); }
-      else if (what === 3) { crown(broad, bx, 0.85, bz, 0.42, 0.9, 230, 0.24, C('#5f8648', 1.6), 0.25, inside); lavender(fx, fz); }
-      else { crown(broad, bx, 0.52, bz, 0.5, 0.55, 190, 0.22, C('#86a152', 1.4), 0.25, inside); lavender(fx - nz * 0.3, fz - nx * 0.3); }
+      const fx = x + nx * 0.36;
+      const fz = z + nz * 0.36;
+      // low plants run all along the front, so no bare soil shows
+      for (const o of [-0.25, 0.2]) crown(broad, fx + nx * 0.1 - nz * o, 0.05, fz + nz * 0.1 + nx * o, 0.2, 0.13, 38, 0.13, C(i % 2 ? '#9dbb62' : '#7aa862', 2.0), 0.3);
+      if (EVERGREENS.some((e) => Math.hypot(e.x - x, e.z - z) < 0.72)) { lavender(fx, fz); continue; }
+      const light = FENCE_LIGHTS.some((f) => Math.abs(f.x - x) + Math.abs(f.z - z) < 1.0);
+      const what = (i * 7 + Math.floor(rand() * 2)) % 6;
+      const bx = x - nx * 0.06;
+      const bz = z - nz * 0.06;
+      if (light) { shrub(x, z, 0.4, 0.55, C('#86a152', 1.4), 0.17); clump(fx + nz * 0.36, fz + nx * 0.36, 0.5); }
+      else if (what === 0) { shrub(bx, bz, 0.47, 1.25 + rand() * 0.25, C('#6b8f4a', 1.6), 0.22); clump(fx, fz, 0.6); }
+      else if (what === 1) bush(bx, bz, 0.44, 0.95, ROSE[i % 4], 11);
+      else if (what === 2) { clump(bx, bz, 1.2); ball(fx - nx * 0.05, fz - nz * 0.05, 0.24); }
+      else if (what === 3) { shrub(bx, bz, 0.45, 1.5 + rand() * 0.25, C('#5f8648', 1.6), 0.21); lavender(fx, fz); }
+      else if (what === 4) hydrangea(bx, bz, 0.46, 0.92, i % 3 ? '#c3ccff' : '#f4efff');
+      else { shrub(bx, bz, 0.48, 0.95, C('#86a152', 1.4), 0.2); lavender(fx - nz * 0.3, fz - nx * 0.3); }
+    }
+    // ivy climbs the fence in drifts, and leaves the lights clear
+    const phase = rand() * 6;
+    for (let i = 0; i < len * 150 * k; i++) {
+      const t = rand();
+      const along = t * len;
+      const reach = 0.35 + 1.75 * Math.pow(Math.max(0, 0.5 + 0.5 * Math.sin(along * 0.95 + phase) * Math.sin(along * 0.37 + phase * 2)), 2.2) + 0.12 * Math.sin(along * 5.3);
+      const x = x0 + (x1 - x0) * t - nx * 0.58;
+      const z = z0 + (z1 - z0) * t - nz * 0.58;
+      const y = 0.15 + rand() * reach;
+      if (reach < 0.55 || y > 2.15 || FENCE_LIGHTS.some((f) => Math.hypot(f.x - x, f.z - z) < 0.32 && y > 1.2)) continue;
+      broad.put(cardAt(x, y, z, nx, 0.25, nz, 0.9, (0.13 + rand() * 0.07) * grow), jitter(C('#6a9a50', 1.7), 0.5), nx, 0.3, nz, 0.7 + rand() * 0.4);
     }
   };
   const lavender = (x: number, z: number) => {
@@ -191,7 +237,7 @@ export function addPlants(kit: Kit): void {
     const reach = 1.0 + 1.2 * Math.abs(Math.sin(x * 1.35 + 0.6)) + Math.sin(x * 4.1) * 0.15;
     const y = Math.pow(rand(), 0.8) * reach;
     broad.put(cardAt(x, y + 0.1, wallZ - 0.06 - rand() * 0.16, 0, 0.25, -1, 0.9, (0.18 + rand() * 0.08) * grow), jitter(C('#6f964a', 1.7), 0.5), 0, 0.3, -1, 0.7 + rand() * 0.4);
-    if (i % 9 === 0) rose(x, y + 0.15, wallZ - 0.25, 0, -1, 0.06 + rand() * 0.025, ROSE[Math.floor(rand() * 4)]);
+    if (i % 9 === 0) rose(x, y + 0.12, wallZ - 0.19, 0, -1, 0.06 + rand() * 0.025, ROSE[Math.floor(rand() * 4)]);
   }
   for (let i = 0; i < 640 * k; i++) {
     const a = Math.PI * rand();
@@ -201,7 +247,7 @@ export function addPlants(kit: Kit): void {
     const y = side ? 0.3 + rand() * 2.2 : 2.4 + Math.sin(a) * (0.95 + (rand() - 0.4) * 0.28);
     const front = rand() < 0.75 ? -1 : 1;
     broad.put(cardAt(x, y, GATE.z + front * (0.1 + rand() * 0.14), (x - GATE.x) * 0.3, 0.4, front, 1.5, (0.16 + rand() * 0.08) * grow), jitter(C('#6f964a', 1.7), 0.5), 0, 0.3, front, 0.75 + rand() * 0.4);
-    if (i % 8 === 0) rose(x, y, GATE.z - 0.28, 0, -1, 0.055 + rand() * 0.025, ROSE[Math.floor(rand() * 4)]);
+    if (i % 8 === 0) rose(x, y, GATE.z - 0.23, 0, -1, 0.055 + rand() * 0.025, ROSE[Math.floor(rand() * 4)]);
   }
 
   // --- evergreens lit from below ----------------------------------------------------------
@@ -278,7 +324,7 @@ export function addPlants(kit: Kit): void {
   for (const a of arms) dress(a.pts, a.r, 6, 0.45, 1, (x, y, z) => crown(broad, x, y, z, 0.95, 0.6, 175, 0.44, canopy, 0.2));
 
   // --- blossom trees -----------------------------------------------------------------------------------
-  const pink = C('#ffd6dc', 1.75);
+  const pink = C('#ffe2e8', 2.3);
   for (const t of BLOSSOMS) {
     const s = t.s;
     const at = (x: number, y: number, z: number) => V(t.x + x * s, y * s, t.z + z * s);
@@ -293,9 +339,9 @@ export function addPlants(kit: Kit): void {
       dress([
         fork.clone().add(V(0, -0.12 * s, 0)), at(0.12 + c * reach * 0.4, 1.75 + rise * 0.25, z * reach * 0.4),
         at(0.12 + c * reach * 0.8, 2.05 + rise * 0.55, z * reach * 0.8), at(0.12 + c * reach * 1.2, 2.2 + rise * 0.75, z * reach * 1.2),
-      ], 0.085 * s, 5, 0.4, 0.5 * s, (x, y, zz) => crown(blossom, x, y, zz, 0.52 * s, 0.4 * s, 88, 0.27 * s, pink, 0.2, inside));
+      ], 0.085 * s, 5, 0.4, 0.5 * s, (x, y, zz) => crown(blossom, x, y, zz, 0.52 * s, 0.4 * s, 88, 0.27 * s, pink, 0.2, inside, 0.86));
     }
-    crown(blossom, t.x + 0.12, 2.95 * s, t.z, 0.8 * s, 0.6 * s, 170, 0.27 * s, pink, 0.2);
+    crown(blossom, t.x + 0.12, 2.95 * s, t.z, 0.8 * s, 0.6 * s, 170, 0.27 * s, pink, 0.2, undefined, 0.86);
     // fallen petals on the grass
     for (let i = 0; i < 90 * k; i++) {
       const a = rand() * 6.28;

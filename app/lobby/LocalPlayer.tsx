@@ -31,7 +31,7 @@ import {
 } from './lobbyMath';
 
 /** Where a tap sent us. With a seat, we sit down on arrival. */
-interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number; via: Step[] }
+interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number; via: Step[]; /** Turns the view along the way; holds the yaw it last set. */ lead?: { yaw: number } }
 
 /** Requests from the buttons and keys, read and cleared every frame. */
 export interface PlayerActions {
@@ -543,7 +543,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       if (!sitting && !inStudio) {
         const [x, z] = clampWalkTarget(w.x, w.z);
         const via = walkRoute(pos.x, pos.z, x, z);
-        target.current = { x, z, until: now + 6000 + walkTime(pos.x, pos.z, via, x, z), face: w.face, pitch: w.pitch, via };
+        target.current = { x, z, until: now + 6000 + walkTime(pos.x, pos.z, via, x, z), face: w.face, pitch: w.pitch, via, lead: { yaw: look.yaw } };
       }
     }
 
@@ -566,6 +566,16 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
         }
         stopSteering();
       } else {
+        // Sent by a button: look where you are going, unless you look around yourself.
+        const lead = goal.lead;
+        if (lead) {
+          if (Math.abs(wrapAngle(look.yaw - lead.yaw)) > 0.004) goal.lead = undefined;
+          else {
+            look.yaw += wrapAngle(yawToward(pos.x, pos.z, next.x, next.z) - look.yaw) * damp(2.6, dt);
+            look.pitch += (0.02 - look.pitch) * damp(1.4, dt);
+            lead.yaw = look.yaw;
+          }
+        }
         cam.getWorldDirection(scratch.fwd);
         ctl.setMovement({ joystick: joystickToward(dx, dz, scratch.fwd.x, scratch.fwd.z) });
         steering.current = true;

@@ -220,7 +220,80 @@ export function pebbleTexture(): THREE.CanvasTexture {
   return repeating(c);
 }
 
-/** Raked sand for the horseshoe pits, and fine gravel for the cornhole court (tiles every 1.5 m). */
+/** Small crushed stone for the cornhole court (tiles every 1 m): every stone has a lit side, a dark side and a shadow. */
+export function gravelTexture(): THREE.CanvasTexture {
+  const S = 1024;
+  const [c, ctx] = canvas(S, S);
+  if (ctx) {
+    const rand = seededRandom(29);
+    ctx.fillStyle = '#7d7061';
+    ctx.fillRect(0, 0, S, S);
+    const N = 6200;
+    for (let i = 0; i < N; i++) {
+      const x = rand() * S;
+      const y = rand() * S;
+      const r = 5 + Math.pow(rand(), 2) * 8;
+      const a = rand() * 6.28;
+      const n = 5 + Math.floor(rand() * 3);
+      const pts: Array<[number, number]> = [];
+      for (let k = 0; k < n; k++) {
+        const t = a + (k / n) * 6.283;
+        const q = r * (0.72 + rand() * 0.4);
+        pts.push([Math.cos(t) * q * 1.15, Math.sin(t) * q * 0.88]);
+      }
+      const l = 140 + rand() * 72;
+      const warm = rand();
+      const tint = (m: number) => `rgb(${l * m * (0.98 + warm * 0.06)}, ${l * m * (0.94 - warm * 0.02)}, ${l * m * (0.88 - warm * 0.14)})`;
+      const draw = (ox: number, oy: number, k: number, fill: string) => {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        pts.forEach(([px, py], j) => { if (j) ctx.lineTo(ox + px * k, oy + py * k); else ctx.moveTo(ox + px * k, oy + py * k); });
+        ctx.fill();
+      };
+      for (const ox of x < 16 ? [x, x + S] : x > S - 16 ? [x, x - S] : [x]) for (const oy of y < 16 ? [y, y + S] : y > S - 16 ? [y, y - S] : [y]) {
+        draw(ox + 1.6, oy + 2.4, 1.04, 'rgba(40, 32, 26, 0.42)');
+        draw(ox, oy, 1, tint(0.82));
+        draw(ox - r * 0.1, oy - r * 0.14, 0.74, tint(1));
+        draw(ox - r * 0.2, oy - r * 0.24, 0.34, tint(1.14));
+      }
+    }
+  }
+  return repeating(c);
+}
+
+/**
+ * Rice paper over a wire frame, folded and waiting: soft pleats down the
+ * sides, two hoops showing through, fibres in the sheet (once round the lantern).
+ */
+export function lanternPaperTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const [c, ctx] = canvas(S, S);
+  if (!ctx) return repeating(c);
+  const cloud = tileNoise(S, 5, 4, 141);
+  const fibre = tileNoise(S, 40, 3, 142, 0.25);
+  const img = ctx.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const p = y * S + x;
+    const v = 1 - y / S;
+    // pleats: sharp valley, soft ridge, wandering a little on the way up
+    const f = mod((x / S) * 12 + (cloud[p] - 0.5) * 0.9 + 0.1 * Math.sin(v * 7), 1);
+    const fold = f < 0.05 ? 0.93 + f * 1.2 : 1 - Math.abs(f - 0.5) * 0.09;
+    let l = 232 * fold + (cloud[p] - 0.5) * 26 + (fibre[p] - 0.5) * 34;
+    // the hoops inside, and the taped seams at the four corners
+    for (const h of [0.72]) l *= 1 - 0.07 * Math.exp(-Math.pow((v - h - 0.006 * Math.sin((x / S) * 40)) / 0.008, 2));
+    const seam = Math.abs(mod((x / S) * 4 + 0.5, 1) - 0.5) / 4;
+    l *= 1 - 0.16 * Math.exp(-Math.pow(seam / 0.004, 2));
+    l *= 0.8 + 0.2 * Math.min(1, v * 6);
+    img.data[p * 4] = Math.min(255, l * 1.03);
+    img.data[p * 4 + 1] = l * 0.955;
+    img.data[p * 4 + 2] = l * 0.83;
+    img.data[p * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return repeating(c);
+}
+
+/** Raked sand for the horseshoe pits (tiles every 1.5 m). */
 export function sandTexture(): THREE.CanvasTexture {
   const S = 256;
   const [c, ctx] = canvas(S, S);

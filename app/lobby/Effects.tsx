@@ -46,7 +46,7 @@ export function Effects({ quality }: { quality: Quality }) {
   if (quality === 'high') {
     return (
       <EffectComposer multisampling={4}>
-        <N8AO halfRes aoRadius={1.1} intensity={2.6} distanceFalloff={1.2} quality="medium" />
+        <N8AO halfRes aoRadius={0.8} intensity={1.5} distanceFalloff={1.2} quality="medium" />
         {bloom}
         <ChromaticAberration offset={FRINGE} radialModulation modulationOffset={0.45} />
         {grade}

@@ -75,7 +75,7 @@ export function starField(low: boolean): THREE.BufferGeometry {
     info.push(mag, rand());
   };
   for (const [ra, dec, mag, bv] of BRIGHT) add(starDirection(ra, dec), mag, bv);
-  const want = low ? 1500 : 4200;
+  const want = low ? 1900 : 7000;
   let made = 0;
   while (made < want) {
     const y = rand();
@@ -84,9 +84,9 @@ export function starField(low: boolean): THREE.BufferGeometry {
     const d: [number, number, number] = [Math.cos(a) * f, y, Math.sin(a) * f];
     // far more of them along the Milky Way
     const lat = Math.asin(d[0] * POLE[0] + d[1] * POLE[1] + d[2] * POLE[2]);
-    if (rand() > 0.3 + 0.7 * Math.exp(-(lat * lat) / 0.05)) continue;
+    if (rand() > 0.2 + 0.8 * Math.exp(-(lat * lat) / 0.03)) continue;
     // each step fainter has about three times as many stars
-    const mag = 3.3 + 3.1 * Math.pow(rand(), 0.36);
+    const mag = 3.3 + 3.5 * Math.pow(rand(), 0.33);
     add(d, mag, -0.2 + 1.7 * Math.pow(rand(), 1.4));
     made++;
   }
@@ -141,7 +141,84 @@ float vn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vn(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
 `;
 
-export function skyMaterial(): THREE.ShaderMaterial {
+/** The painted band covers this far either side of the galaxy's middle line (radians). */
+const BAND = 0.72;
+
+/**
+ * The Milky Way: glowing star clouds, brighter knots, and the dark dust lanes
+ * that split it down the middle. Worked out on a sphere, so nothing is
+ * stretched and the two ends meet. Red, green and blue are square roots of the
+ * light, which keeps the faint parts smooth.
+ */
+function milkyWay(low: boolean): THREE.DataTexture {
+  const W = low ? 512 : 1024;
+  const H = low ? 128 : 256;
+  const N = 32;
+  const rand = seededRandom(909);
+  const grid = Float32Array.from({ length: N * N * N }, () => rand());
+  const noise = (x: number, y: number, z: number): number => {
+    const xi = Math.floor(x); const yi = Math.floor(y); const zi = Math.floor(z);
+    let u = x - xi; let v = y - yi; let w = z - zi;
+    u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
+    const x0 = xi & 31; const x1 = (xi + 1) & 31;
+    const y0 = (yi & 31) << 5; const y1 = ((yi + 1) & 31) << 5;
+    const z0 = (zi & 31) << 10; const z1 = ((zi + 1) & 31) << 10;
+    const a = grid[z0 + y0 + x0] * (1 - u) + grid[z0 + y0 + x1] * u;
+    const b = grid[z0 + y1 + x0] * (1 - u) + grid[z0 + y1 + x1] * u;
+    const c = grid[z1 + y0 + x0] * (1 - u) + grid[z1 + y0 + x1] * u;
+    const d = grid[z1 + y1 + x0] * (1 - u) + grid[z1 + y1 + x1] * u;
+    return (a * (1 - v) + b * v) * (1 - w) + (c * (1 - v) + d * v) * w;
+  };
+  const fbm = (x: number, y: number, z: number, octaves: number): number => {
+    let sum = 0; let amp = 0.5; let all = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += noise(x, y, z) * amp;
+      all += amp;
+      amp *= 0.55;
+      const nx = x * 1.62 + z * 1.18 + 7.3;
+      z = z * 1.62 - x * 1.18 + 3.1;
+      x = nx;
+      y = y * 2.01 + 11.7;
+    }
+    return sum / all;
+  };
+  const step = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const data = new Uint8Array(W * H * 4);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const lon = ((i + 0.5) / W - 0.5) * Math.PI * 2;
+    const lat = ((j + 0.5) / H - 0.5) * 2 * BAND;
+    const f = Math.cos(lat);
+    const x = Math.cos(lon) * f + 40;
+    const y = Math.sin(lat) + 40;
+    const z = Math.sin(lon) * f + 40;
+    const drift = fbm(x * 2.6, y * 2.6, z * 2.6, 2) - 0.5;
+    const l = lat + drift * 0.16;
+    const cloud = fbm(x * 4 + drift * 1.2, y * 5, z * 4 + drift * 1.2, 5);
+    const knots = fbm(x * 21, y * 23, z * 21 + drift * 3, 4);
+    const lace = fbm(x * 9 + knots * 0.7, y * 15, z * 9, 5);
+    const wide = 0.1 + 0.16 * cloud;
+    let glow = Math.exp(-(l * l) / (wide * wide)) * (0.42 + 1.0 * step(0.3, 0.8, cloud)) * (0.7 + 0.6 * step(0.3, 0.72, knots));
+    // dust: one broken lane near the middle, and threads that branch from it
+    const lane = Math.exp(-Math.pow((l - 0.012) / 0.05, 2)) * step(0.4, 0.62, lace);
+    const thread = step(0.13, 0.02, Math.abs(lace - 0.5)) * Math.exp(-(l * l) / 0.022) * step(0.42, 0.6, cloud);
+    glow *= (1 - 0.82 * lane) * (1 - 0.42 * thread);
+    glow *= 1 - step(0.8, 1, Math.abs(lat) / BAND);
+    const heart = Math.exp(-(l * l) / 0.012) * step(0.4, 0.7, cloud);
+    const p = (j * W + i) * 4;
+    data[p] = Math.min(255, 255 * Math.sqrt(glow * (0.6 + 0.26 * heart) * 0.62));
+    data[p + 1] = Math.min(255, 255 * Math.sqrt(glow * (0.66 + 0.1 * heart) * 0.62));
+    data[p + 2] = Math.min(255, 255 * Math.sqrt(glow * (0.98 - 0.16 * heart) * 0.62));
+    data[p + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  t.wrapS = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+export function skyMaterial(low: boolean): THREE.ShaderMaterial {
   const n = new THREE.Vector3(...POLE).normalize();
   // measured from the side away from the galaxy's centre, so the join is below the horizon
   const x = new THREE.Vector3(...CENTRE).normalize().negate();
@@ -153,11 +230,11 @@ export function skyMaterial(): THREE.ShaderMaterial {
     toneMapped: false,
     uniforms: {
       t: { value: 0 }, shoot: { value: -1 },
-      gx: { value: x }, gy: { value: y }, gn: { value: n }, moon: { value: moon },
+      gx: { value: x }, gy: { value: y }, gn: { value: n }, galaxy: { value: milkyWay(low) }, moon: { value: moon },
     },
     vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform float t; uniform float shoot; uniform vec3 gx; uniform vec3 gy; uniform vec3 gn; uniform vec3 moon; varying vec3 d;
+      uniform float t; uniform float shoot; uniform vec3 gx; uniform vec3 gy; uniform vec3 gn; uniform vec3 moon; uniform sampler2D galaxy; varying vec3 d;
       ${NOISE}
       void main() {
         vec3 r = normalize(d);
@@ -173,14 +250,11 @@ export function skyMaterial(): THREE.ShaderMaterial {
         c = mix(c, mid, smoothstep(0.12, 0.36, y));
         c = mix(c, zenith, smoothstep(0.24, 0.8, y));
 
-        // the Milky Way: a soft uneven band, split by dark dust
+        // the Milky Way, painted once (milkyWay below) and laid across the sky
         float lat = asin(clamp(dot(r, gn), -1.0, 1.0));
         float lon = atan(dot(r, gy), dot(r, gx));
-        float cloud = fbm(vec2(lon * 2.4, lat * 5.0) + 20.0);
-        float knots = fbm(vec2(lon * 6.5, lat * 13.0) + 41.0);
-        float dust = smoothstep(0.42, 0.72, fbm(vec2(lon * 4.2, lat * 15.0) + 63.0)) * exp(-lat * lat / 0.006);
-        float way = exp(-lat * lat / (0.022 + 0.03 * cloud)) * (0.35 + 1.1 * cloud * knots * 1.6) * (1.0 - 0.72 * dust);
-        c += way * smoothstep(0.10, 0.5, y) * vec3(0.060, 0.062, 0.088);
+        vec3 way = texture2D(galaxy, vec2(lon / 6.2831853 + 0.5, lat / ${(BAND * 2).toFixed(4)} + 0.5)).rgb;
+        c += way * way * 0.15 * smoothstep(0.10, 0.5, y);
 
         // long thin clouds that catch the last light
         vec2 cp = r.xz / (max(y, 0.0) + 0.16);
@@ -220,7 +294,9 @@ export function skyMaterial(): THREE.ShaderMaterial {
         float a2 = atan(-r.z, -r.x);
         float ridge = 0.030 + 0.045 * fbm(vec2(a2 * 3.0 + 14.0, 0.5)) + 0.018 * fbm(vec2(a2 * 14.0 + 50.0, 3.0));
         c = mix(vec3(0.022, 0.02, 0.055), c, smoothstep(ridge - 0.002, ridge + 0.002, y));
-        gl_FragColor = vec4(c, 1.0);
+        // a grain too fine to see keeps the dark blues smooth, with no rings
+        c += (h21(gl_FragCoord.xy * 0.7313) - 0.5) * 0.0042;
+        gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
       }`,
   });
 }

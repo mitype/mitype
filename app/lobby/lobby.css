@@ -790,6 +790,11 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   background: #0b0809;
 }
 .lb-loading-logo img { width: min(200px, 46vw); height: auto; }
+/* moves with transform only, so it keeps going while the page is busy */
+.lb-loading-bar { width: 160px; height: 3px; border-radius: 999px; overflow: hidden; background: rgba(255, 226, 176, 0.14); }
+.lb-loading-bar i { display: block; width: 40%; height: 100%; border-radius: inherit; background: #ffc27c; animation: lb-load 1.5s cubic-bezier(0.77, 0, 0.175, 1) infinite; }
+@keyframes lb-load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .lb-loading-bar i { width: 100%; animation: none; opacity: 0.6; } }
 
 /* ---------- Seven Oaks: social features ---------- */
 .lb-status { flex-wrap: wrap; gap: 6px; }

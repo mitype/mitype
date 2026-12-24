@@ -534,29 +534,35 @@ function Floor({ quality }: { quality: Quality }) {
     const out = camera.position.x > W + (away ? 0.8 : 1.6);
     if (out !== away) setAway(out);
   });
+  const mirror = quality === 'high' && !away;
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, ZC]}>
-      <planeGeometry args={[W * 2, DEPTH]} />
-      {quality === 'high' && !away ? (
-        <MeshReflectorMaterial
-          map={tex.map}
-          normalMap={tex.relief}
-          normalScale={FLOOR_NORMAL_SCALE}
-          color="#3a3644"
-          envMap={env ?? undefined}
-          envMapIntensity={0.18}
-          roughness={0.38}
-          metalness={0.1}
-          resolution={1024}
-          blur={[300, 90]}
-          mixBlur={0.9}
-          mixStrength={0.7}
-          mirror={0.3}
-          depthScale={0.5}
-          minDepthThreshold={0.6}
-          maxDepthThreshold={1.2}
-        />
-      ) : (
+    <>
+      {mirror && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, ZC]}>
+          <planeGeometry args={[W * 2, DEPTH]} />
+          <MeshReflectorMaterial
+            map={tex.map}
+            normalMap={tex.relief}
+            normalScale={FLOOR_NORMAL_SCALE}
+            color="#4a4558"
+            envMap={env ?? undefined}
+            envMapIntensity={0.18}
+            roughness={0.24}
+            metalness={0.1}
+            resolution={1024}
+            blur={[300, 90]}
+            mixBlur={0.9}
+            mixStrength={2.6}
+            mirror={0.3}
+            depthScale={0.5}
+            minDepthThreshold={0.6}
+            maxDepthThreshold={1.2}
+          />
+        </mesh>
+      )}
+      {/* always here, just hidden, so switching to it needs no preparing */}
+      <mesh visible={!mirror} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, ZC]}>
+        <planeGeometry args={[W * 2, DEPTH]} />
         <meshPhysicalMaterial
           map={tex.map}
           normalMap={tex.relief}
@@ -568,8 +574,8 @@ function Floor({ quality }: { quality: Quality }) {
           clearcoat={1}
           clearcoatRoughness={0.14}
         />
-      )}
-    </mesh>
+      </mesh>
+    </>
   );
 }
 
@@ -1451,7 +1457,8 @@ const DJ_DECKS: DeckTargets = (() => {
 
 // ---------------------------------------------------------------------------
 
-export function Club({ quality, crowd }: { quality: Quality; crowd: Crowd }) {
+/** `quality` may drop during a visit; `built` is what it was at the start, and decides which lights there are. */
+export function Club({ quality, built, crowd }: { quality: Quality; built: Quality; crowd: Crowd }) {
   return (
     <group>
       <Reflections />
@@ -1461,19 +1468,19 @@ export function Club({ quality, crowd }: { quality: Quality; crowd: Crowd }) {
       <Ceiling />
       <SideWalls />
       <EndWalls />
-      <ScreenWall quality={quality} crowd={crowd} />
-      <NeonSeals quality={quality} />
+      <ScreenWall quality={built} crowd={crowd} />
+      <NeonSeals quality={built} />
       <TopicTables />
-      <PlanterLights quality={quality} />
+      <PlanterLights quality={built} />
       <BoothSigns />
       <Stage />
       <StageBeams />
       <DjBooth />
       <Bar />
       <Seating />
-      <FloorLamps quality={quality} />
+      <FloorLamps quality={built} />
       <Staff decks={DJ_DECKS} pulse={pulseAt} />
-      <Sparkles count={quality === 'high' ? 70 : 30} scale={[13, 4, 5]} position={[0, 2.6, -6]} size={2.2} speed={0.25} opacity={0.5} color="#bfe8ff" />
+      <Sparkles count={built === 'high' ? 70 : 30} scale={[13, 4, 5]} position={[0, 2.6, -6]} size={2.2} speed={0.25} opacity={0.5} color="#bfe8ff" />
     </group>
   );
 }

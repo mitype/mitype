@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { Quality, SelfState } from './Club';
 import { buildTerrace, ORBS, type Terrace } from './gardenBuild';
-import { DECK, FIRE, GATE, QUIET, WISH, terraceHeightAt } from './gardenLayout';
+import { DECK, FIRE, GATE, terraceHeightAt } from './gardenLayout';
 import { PLANT_LAYER } from './gardenPlants';
 import { NOISE, skyMaterial, starField, starMaterial } from './gardenSky';
 import { GardenSound, gardenSound, musicOutside } from './gardenAudio';
@@ -243,41 +243,17 @@ function settle(c: Calm, m: THREE.ShaderMaterial, x: number, z: number, camera: 
     m.uniforms.ahead.value += wrapAngle(look - m.uniforms.ahead.value) * Math.min(1, dt * 0.25);
   }
 }
-function setLight(l: THREE.PointLight | null, v: number) { if (l) l.intensity = v; }
 /** The sky goes with you, so it is always just as far away. */
 function follow(g: THREE.Object3D | null, camera: THREE.Camera) {
   camera.layers.enable(PLANT_LAYER);
   if (g) g.position.set(camera.position.x, 0, camera.position.z);
 }
 
-/** Places with their own warm light on people: x, y, z. One real light serves them all, moving to the one nearest you. */
-const POOLS: ReadonlyArray<readonly [number, number, number]> = [
-  [17.2, 3.2, 2.6], [WISH.x - 0.6, 3.0, WISH.z], [QUIET.table.x, 2.9, QUIET.table.z], [16.4, 3.4, -15], [25.3, 3.4, -15.4], [36.4, 3.4, -14.4], [30, 3, -4],
-];
-interface Glow { at: number; k: number }
-function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number) {
-  if (!l) return;
-  let best = 0;
-  let bestD = Infinity;
-  POOLS.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[2] - z) - (i === g.at ? 1.5 : 0); if (d < bestD) { bestD = d; best = i; } });
-  // fade down, move, fade up
-  if (best !== g.at) { g.k -= dt * 2.5; if (g.k <= 0) { g.k = 0; g.at = best; } } else g.k = Math.min(1, g.k + dt * 2.5);
-  const p = POOLS[g.at];
-  l.position.set(p[0], p[1], p[2]);
-  l.intensity = 30 * g.k;
-}
-/** Evening light on people outside, so nobody is a dark shape. It comes up as you step out, and leaves the club's own lighting alone. */
-function dusk(sky: THREE.HemisphereLight | null, key: THREE.DirectionalLight | null, out: { k: number }, outside: boolean, dt: number) {
-  out.k += ((outside ? 1 : 0) - out.k) * Math.min(1, dt * 2.5);
-  if (sky) sky.intensity = 1.5 * out.k;
-  if (key) key.intensity = 0.9 * out.k;
-}
-
 /** Seconds between shooting stars, and how long one takes. */
 const STAR_EVERY = 47;
 const STAR_TIME = 0.9;
 
-export default function Garden({ quality, selfRef, sky }: { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky> }) {
+export default function Garden({ quality, selfRef, sky, onReady }: { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void }) {
   const low = quality === 'low';
   const terrace = useMemo(() => buildTerrace(low), [low]);
   useEffect(() => () => terrace.dispose(), [terrace]);
@@ -286,7 +262,7 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
     ORBS.forEach((o, i) => orbs.setMatrixAt(i, new THREE.Matrix4().makeScale(o.r, o.r, o.r).setPosition(o.x, o.y, o.z)));
     orbs.computeBoundingSphere();
     return {
-      sky: skyMaterial(), dome: new THREE.SphereGeometry(95, 32, 20),
+      sky: skyMaterial(low), dome: new THREE.SphereGeometry(95, 32, 20),
       star: starMaterial(), stars: starField(low),
       flame: flameMaterial(), flames: flameGeometry(low),
       orbs,
@@ -297,15 +273,10 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
   }, [low]);
   useEffect(() => () => {
     fx.seal.map?.dispose();
+    (fx.sky.uniforms.galaxy.value as THREE.Texture).dispose();
     fx.seal.dispose();
     for (const x of [fx.sky, fx.dome, fx.star, fx.stars, fx.flame, fx.flames, fx.mote, fx.motes, fx.haze, fx.orbs.geometry, fx.orbs.material as THREE.Material, fx.orbs]) x.dispose();
   }, [fx]);
-  const fire = useRef<THREE.PointLight>(null);
-  const pool = useRef<THREE.PointLight>(null);
-  const poolAt = useRef<Glow>({ at: 0, k: 1 });
-  const duskSky = useRef<THREE.HemisphereLight>(null);
-  const duskKey = useRef<THREE.DirectionalLight>(null);
-  const outNow = useRef({ k: 0 });
   const heavens = useRef<THREE.Group>(null);
   const beat = useRef(0);
   const calm = useRef<Calm>({ x: 0, z: 0, still: 0, calm: 0 });
@@ -320,6 +291,7 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
       music.player?.setPlace(1, 20000);
     };
   }, []);
+  useEffect(() => { onReady?.(); }, [onReady]);
   useEffect(() => { if (process.env.NODE_ENV !== 'production') Object.assign(window, { __gardenReady: true }); }, []);
 
   useFrame(({ clock, size, gl, camera }, dt) => {
@@ -341,8 +313,6 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
     setTime(fx.star, t);
     setUniform(fx.star, 'dpr', gl.getPixelRatio());
     follow(heavens.current, camera);
-    dusk(duskSky.current, duskKey.current, outNow.current, isOutside(me.x), dt);
-    glowNearby(pool.current, poolAt.current, me.x, me.z, dt);
     const s = t % STAR_EVERY;
     setUniform(fx.sky, 'shoot', s < STAR_TIME ? s / STAR_TIME : -1);
     setTime(fx.flame, t);
@@ -351,7 +321,6 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
     setTime(fx.mote, t);
     setUniform(fx.mote, 'px', size.height * gl.getPixelRatio() * 0.8);
     setTime(fx.haze, t);
-    setLight(fire.current, 16 + 2.2 * Math.sin(t * 9.1) + 0.8 * Math.sin(t * 14.7 + 1) + 1.5 * beat.current);
   });
 
   return (
@@ -371,11 +340,6 @@ export default function Garden({ quality, selfRef, sky }: { quality: Quality; se
       <mesh material={fx.seal} position={[12.21, 5.25, 0]} rotation={[0, Math.PI / 2, 0]} renderOrder={4} userData={{ noBake: true }}>
         <planeGeometry args={[1.95, 1.95]} />
       </mesh>
-      {/* real lights, so people outside are lit like the garden around them */}
-      <pointLight ref={fire} position={[FIRE.x, DECK.height + 1, FIRE.z]} intensity={16} distance={9} decay={2} color="#ff9a55" />
-      <hemisphereLight ref={duskSky} args={['#ffd9bd', '#6a4a44', 0]} />
-      <directionalLight ref={duskKey} position={[20, 14, 8]} intensity={0} color="#ffc79a" />
-      <pointLight ref={pool} position={[17.2, 3.2, 2.6]} intensity={26} distance={13} decay={2} color="#ffc489" />
     </group>
   );
 }

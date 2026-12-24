@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Baker, C, LED, LightField, V, lamp, limb, place, type Lamp } from './gardenBake';
-import { flagstoneTexture, grainTexture, lawnTexture, pebbleTexture, sandTexture, screenTexture, wishSignTexture } from './gardenTextures';
+import { flagstoneTexture, grainTexture, gravelTexture, lanternPaperTexture, lawnTexture, pebbleTexture, sandTexture, screenTexture, wishSignTexture } from './gardenTextures';
 import {
   BEDS, BED_TREES, BLOSSOMS, CORNHOLE_BOARDS, DECK, DECK_BENCHES, DECK_PLANTERS, DECK_STEPS, EVERGREENS, FENCE_LIGHTS, FIRE, GAME_AREAS, GAME_BENCHES, GATE, HEDGES,
   HORSESHOE_PITS, LANTERNS, LOUNGE_TABLE, PATHS, PATH_LIGHTS, POSTS, QUIET, SECTIONAL, SOLIDS, STRINGS, TERRACE, WALLS, WISH, WISH_STAND, hedgeEdge, pongCans,
@@ -91,6 +91,20 @@ function buildLamps(): Lamp[] {
   out.push(lamp(LOUNGE_TABLE.x, LOUNGE_TABLE.h + 0.16, LOUNGE_TABLE.z, CANDLE, 0.3, 2.2));
   out.push(lamp(QUIET.table.x, QUIET.table.h + 0.2, QUIET.table.z, CANDLE, 0.75, 3.4));
   for (const p of PATH_LIGHTS) out.push(lamp(p.x, 0.44, p.z, '#ffc889', 0.5, 2.9));
+  // soft uplights hidden among the plants along the fence
+  const bed = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
+    const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 2.3);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / n;
+      const z = z0 + ((z1 - z0) * (i + 0.5)) / n;
+      out.push(lamp(x + nx * 0.75, 0.3, z + nz * 0.75, '#ffd9a0', 1.25, 2.6, { to: [x, 0.75, z], cone: 1.1 }));
+    }
+  };
+  bed(41.35, -20.6, 41.35, 11, -1, 0);
+  bed(13.5, -21.35, 41, -21.35, 0, 1);
+  bed(12.85, -20.4, 12.85, -9.6, 1, 0);
+  bed(21, 11.4, 28.4, 11.4, 0, -1);
+  bed(31.8, 11.4, 41, 11.4, 0, -1);
   for (const f of FENCE_LIGHTS) {
     out.push(lamp(f.x + f.nx * 0.16, 1.72, f.z + f.nz * 0.16, '#ffbd74', 0.95, 4.6));
   }
@@ -206,7 +220,9 @@ export function buildTerrace(low: boolean): Terrace {
   // fine gravel for cornhole, and two sand pits for horseshoes
   const sand = new Baker(field);
   const court = GAME_AREAS.cornhole;
-  sand.ground(court.x0, court.x1, court.z0, court.z1, 0.004, C('#bfa98c'), { tile: 1.5, cell, shade: groundShade });
+  const gravel = new Baker(field);
+  gravel.ground(court.x0, court.x1, court.z0, court.z1, 0.004, C('#dccbb0', 1.75), { tile: 1, cell, shade: groundShade });
+  addMesh(gravel, mapped(gravelTexture()));
   const PIT = 0.95;
   for (const p of HORSESHOE_PITS) sand.ground(p.x - PIT, p.x + PIT, p.z - PIT, p.z + PIT, 0.01, C('#e2c9a0'), { tile: 1.5, cell: 0.2, shade: groundShade });
   addMesh(sand, mapped(sandTexture()));
@@ -529,7 +545,8 @@ export function buildTerrace(low: boolean): Terrace {
   for (const s of [-1, 1]) part(s * 0.34, 2.02, 0.0, 0.03, 0.03, 0.22, timber);
   const cord = C('#3a2c20');
   const waiting = new Baker(field);
-  const paper = (m: THREE.Matrix4, s: number, lit = 0) => waiting.add(paperGeometry(low ? 16 : 28, low ? 8 : 14), m.scale(V(s, s, s)), jitter(C('#e6c795', 0.5), 0.14), { wrap: 0.6, glow: C('#ff8a3a', lit) });
+  const PAPERS = ['#fbf1dc', '#f8e3c2', '#f6d6c2', '#f3ece2'];
+  const paper = (m: THREE.Matrix4, s: number, lit = 0) => waiting.add(paperGeometry(low ? 16 : 28, low ? 8 : 14), m.scale(V(s, s, s)), C(PAPERS[Math.floor(rand() * PAPERS.length)], 0.8), { wrap: 0.6, glow: C('#ff8a3a', lit) });
   const hoop = (m: THREE.Matrix4, s: number) => hard.add(new THREE.TorusGeometry(0.158 * s, 0.009 * s + 0.002, 5, 20), m.multiply(place(0, 0.006, 0, Math.PI / 2)), C('#6e4526'), { wrap: 0.3 });
   for (let i = 0; i < 4; i++) paper(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05, 0, rand() * 0.6), 0.5);
   for (let i = 0; i < 3; i++) paper(onStand(-0.36 + i * 0.36, 0.38, 0.03, 0, rand() * 0.6), 0.6);
@@ -547,11 +564,31 @@ export function buildTerrace(low: boolean): Terrace {
 
   // --- the games -------------------------------------------------------------------
   // pong: six red cans at each end, a chalk line to throw from, a ball waiting
-  const red = C('#dc2f22', 1.5);
-  const can = [[0.001, 0.02], [0.2, 0], [0.215, 0.03], [0.232, 0.2], [0.24, 0.215], [0.246, 0.4], [0.254, 0.415], [0.262, 0.62], [0.285, 0.635], [0.287, 0.665], [0.262, 0.67], [0.25, 0.6], [0.2, 0.06], [0.001, 0.05]].map(([a, b]) => new THREE.Vector2(a, b));
+  const red = C('#dc2f22', 1.35);
+  // moulded plastic: a foot, a waist with two raised hoops, a rolled rim
+  const can = [
+    [0.001, 0.02], [0.19, 0], [0.206, 0.012], [0.212, 0.05], [0.226, 0.215], [0.24, 0.225], [0.243, 0.25], [0.232, 0.262], [0.243, 0.41], [0.257, 0.42], [0.26, 0.445], [0.249, 0.457],
+    [0.259, 0.6], [0.284, 0.61], [0.293, 0.63], [0.293, 0.655], [0.282, 0.672], [0.264, 0.668], [0.25, 0.6], [0.2, 0.06], [0.001, 0.05],
+  ].map(([a, b]) => new THREE.Vector2(a, b));
+  const LIP = 17;
+  /** Smooth plastic catches the lights in two soft streaks. */
+  const gloss = (cx: number, cz: number) => (x: number, y: number, z: number) => {
+    const a = Math.atan2(z - cz, x - cx);
+    const near = (at: number, tight: number) => Math.exp(-Math.pow(Math.atan2(Math.sin(a - at), Math.cos(a - at)) / tight, 2));
+    return (0.82 + 0.9 * near(0.9, 0.2) + 0.55 * near(-2.1, 0.34)) * (0.72 + 0.28 * Math.min(1, y / 0.25));
+  };
   for (const c of pongCans()) {
-    hard.add(new THREE.LatheGeometry(can.slice(0, 11), low ? 18 : 30), place(c.x, 0, c.z), jitter(red, 0.12), { wrap: 0.35 });
-    hard.add(new THREE.LatheGeometry(can.slice(10), low ? 18 : 30), place(c.x, 0, c.z), C('#e8dccf', 0.5), { wrap: 0.2, shade: (_x, y) => 0.18 + 0.8 * Math.max(0, y / 0.67) });
+    const col = jitter(red, 0.1);
+    const seg = low ? 22 : 48;
+    hard.add(new THREE.LatheGeometry(can.slice(0, LIP + 1), seg), place(c.x, 0, c.z), col, { wrap: 0.4, shade: gloss(c.x, c.z) });
+    hard.add(new THREE.LatheGeometry(can.slice(LIP), low ? 18 : 30), place(c.x, 0, c.z), C('#efe4d6', 0.62), { wrap: 0.2, shade: (_x, y) => 0.16 + 0.84 * Math.max(0, y / 0.67) });
+    // two grab handles, turned a little differently on each can
+    const turn = rand() * 3.14;
+    for (const s of [0, Math.PI]) {
+      const at = (x: number, y: number, z: number, rz = 0) => place(c.x, 0, c.z, 0, turn + s).multiply(place(x, y, z, 0, 0, rz));
+      hard.add(new RoundedBoxGeometry(0.035, 0.03, 0.15, 2, 0.012), at(0.315, 0.535, 0), col, { wrap: 0.4 });
+      for (const e of [-0.062, 0.062]) hard.add(new RoundedBoxGeometry(0.07, 0.03, 0.026, 2, 0.01), at(0.282, 0.538, e), col.clone().multiplyScalar(0.85), { wrap: 0.4 });
+    }
   }
   const pong = GAME_AREAS.pong;
   const chalk = C('#e9e4d8');
@@ -696,7 +733,7 @@ export function buildTerrace(low: boolean): Terrace {
   addMesh(hard, plain, false);
   addMesh(cutStone, mapped(grainTexture()));
   addMesh(soften, both);
-  addMesh(waiting, both);
+  addMesh(waiting, mapped(lanternPaperTexture(), THREE.DoubleSide));
   addMesh(signs, mapped(wishSignTexture()));
 
   // --- screens ------------------------------------------------------------------
