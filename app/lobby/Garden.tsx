@@ -243,6 +243,8 @@ function settle(c: Calm, m: THREE.ShaderMaterial, x: number, z: number, camera: 
     m.uniforms.ahead.value += wrapAngle(look - m.uniforms.ahead.value) * Math.min(1, dt * 0.25);
   }
 }
+/** The club's mirror floor leaves the terrace out: drawing it all twice cost more than its faint reflection was worth. */
+function onlyForYou(g: THREE.Object3D) { g.traverse((o) => o.layers.set(PLANT_LAYER)); }
 /** The sky goes with you, so it is always just as far away. */
 function follow(g: THREE.Object3D | null, camera: THREE.Camera) {
   camera.layers.enable(PLANT_LAYER);
@@ -256,7 +258,10 @@ const STAR_TIME = 0.9;
 export default function Garden({ quality, selfRef, sky, onReady }: { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void }) {
   const low = quality === 'low';
   const terrace = useMemo(() => buildTerrace(low), [low]);
-  useEffect(() => () => terrace.dispose(), [terrace]);
+  useEffect(() => {
+    onlyForYou(terrace.group);
+    return () => terrace.dispose();
+  }, [terrace]);
   const fx = useMemo(() => {
     const orbs = new THREE.InstancedMesh(new THREE.SphereGeometry(1, low ? 20 : 32, low ? 14 : 22), orbMaterial(), ORBS.length);
     ORBS.forEach((o, i) => orbs.setMatrixAt(i, new THREE.Matrix4().makeScale(o.r, o.r, o.r).setPosition(o.x, o.y, o.z)));

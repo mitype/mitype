@@ -241,6 +241,10 @@ void main() {
   col += white * vein * smoothstep(0.3, 0.75, f) * 0.9;
   col += vec3(1.0, 0.18, 0.55) * smoothstep(0.78, 1.0, r.y) * 0.45;
   col += cyan * max(ripple, 0.0) * 0.22;
+  // the lightest marbling stays a rich sky blue, so the stage and the name tags in front of it read
+  float bright = dot(col, vec3(0.3, 0.55, 0.15));
+  col = mix(col, col * vec3(0.42, 0.66, 0.98), smoothstep(0.25, 0.9, bright));
+  col = col / (1.0 + 0.55 * max(bright - 0.25, 0.0));
   col *= 0.78 + 0.22 * uBeat * (0.4 + uEnergy) + 0.25 * uEnergy;
 
   // Seams between the LED tiles.
@@ -549,8 +553,8 @@ function Floor({ quality }: { quality: Quality }) {
             envMapIntensity={0.18}
             roughness={0.24}
             metalness={0.1}
-            resolution={1024}
-            blur={[300, 90]}
+            resolution={512}
+            blur={[150, 45]}
             mixBlur={0.9}
             mixStrength={2.6}
             mirror={0.3}

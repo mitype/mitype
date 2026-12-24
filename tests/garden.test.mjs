@@ -177,3 +177,23 @@ test('a lantern lit anywhere in the circle, facing any way, is accepted by every
     assert.ok(wishes.lanternFrom({ x, y: 1.2, z, s: 0.5 }, 'someone', 1000, []));
   }
 });
+
+test('a tap outside stops at the first thing it touches', () => {
+  const aim = (from, to) => {
+    const d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    const l = Math.hypot(...d);
+    return garden.touchOutside(...from, d[0] / l, d[1] / l, d[2] / l);
+  };
+  // each seat, tapped from two steps in front of it, seats you there or right beside it
+  for (const s of garden.TERRACE_SEATS) {
+    const eye = [s.x + Math.sin(s.r) * 2.2, 1.62 + garden.terraceHeightAt(s.x, s.z), s.z + Math.cos(s.r) * 2.2];
+    const t = aim(eye, [s.x, s.height, s.z]);
+    assert.ok(t, s.id);
+    const best = garden.TERRACE_SEATS.map((q) => Math.hypot(q.x - t.x, q.z - t.z)).sort((a, b) => a - b)[0];
+    assert.ok(best < 1.1, `${s.id} ${best}`);
+  }
+  // a wall is not walked through, and open lawn is just the ground
+  const wall = aim([23.6, 1.62, -12], [23.6, 1, -5]);
+  assert.ok(wall.solid && wall.z < -8.7);
+  assert.equal(aim([30, 1.62, 0], [33, 0, 3.4]).solid, false);
+});

@@ -19,21 +19,22 @@ const HEIGHT = 0.66;
 const HALF = 0.21;
 
 /** The paper: a soft square bag, open at the bottom and domed on top. */
-export function paperGeometry(around = 40, up = 22): THREE.BufferGeometry {
+/** `square`: how boxy it is seen from above; `belly`: how much it widens on the way up. */
+export function paperGeometry(around = 40, up = 22, square = 4.2, belly = 0.26): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
   for (let i = 0; i <= up; i++) {
     const v = i / up;
     // narrow mouth, full shoulders, then the dome closes
-    const wide = v < 0.72 ? 0.74 + 0.26 * Math.sin((v / 0.72) * (Math.PI / 2)) : Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.72) / 0.28, 2.4)));
+    const wide = v < 0.72 ? 1 - belly + belly * Math.sin((v / 0.72) * (Math.PI / 2)) : Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.72) / 0.28, 2.4)));
     const y = HEIGHT * (v < 0.72 ? v * 1.08 : 0.7776 + 0.2224 * Math.sin(((v - 0.72) / 0.28) * (Math.PI / 2)));
     for (let j = 0; j <= around; j++) {
       const a = (j / around) * Math.PI * 2;
       const c = Math.cos(a);
       const s = Math.sin(a);
       // between a circle and a square
-      const k = Math.pow(Math.pow(Math.abs(c), 4.2) + Math.pow(Math.abs(s), 4.2), -1 / 4.2);
+      const k = Math.pow(Math.pow(Math.abs(c), square) + Math.pow(Math.abs(s), square), -1 / square);
       const crease = 1 + 0.012 * Math.sin(a * 16) * (1 - v) + 0.01 * Math.sin(v * 19 + a * 3);
       pos.push(c * k * wide * HALF * crease, y, s * k * wide * HALF * crease);
       uv.push(j / around, v);

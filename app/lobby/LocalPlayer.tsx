@@ -15,7 +15,7 @@ import { EYE_HEIGHT, PLAYER_CAPSULE, PLAYER_CENTER_Y, SEATED_EYE } from './Avata
 import type { LookState } from './LookLayer';
 import type { RemoteSample } from './useLobbyChannel';
 import { SEATS, floorHeightAt, isAtBar } from './clubLayout';
-import { walkRoute, type Step } from './gardenLayout';
+import { touchOutside, walkRoute, type Step } from './gardenLayout';
 import { personAt, type OnScreen } from './socialMath';
 import { lanternAt, type Lantern } from './wishes';
 import type { SelfState } from './Club';
@@ -28,6 +28,7 @@ import type { GameView } from './games/Games';
 import {
   POSE_HEARTBEAT_MS, POSE_SEND_MS, STALE_MS, yawToward, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
   DANCES, fovFor, joystickToward, showCamera, type ShowKind, lerp, nearestFreeSeat, occupiedSeats, poseChanged, wrapAngle, type Pose, type Seat,
+  isOutside,
 } from './lobbyMath';
 
 /** Where a tap sent us. With a seat, we sit down on arrival. */
@@ -520,10 +521,19 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       } else if (!sitting && !t.aim) {
         scratch.ndc.set(((t.x - rect.left) / rect.width) * 2 - 1, -((t.y - rect.top) / rect.height) * 2 + 1);
         scratch.ray.setFromCamera(scratch.ndc, cam);
-        const hit = scratch.ray.ray.intersectPlane(FLOOR, scratch.hit);
+        const ray = scratch.ray.ray;
+        let hit = ray.intersectPlane(FLOOR, scratch.hit);
+        // Outside, a tap stops at the first thing it touches: tapping a bench
+        // seats you there, tapping a wall walks you up to it, not past it.
+        let reach = 0.75;
+        if (isOutside(pos.x)) {
+          const t = touchOutside(ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x, ray.direction.y, ray.direction.z);
+          hit = t ? scratch.hit.set(t.x, 0, t.z) : null;
+          if (t?.solid) reach = 1.1;
+        }
         if (hit && hit.distanceTo(cam.position) < 30) {
           // Tapped a free seat? Walk to it and sit down when there.
-          const chosen = nearestFreeSeat(SEATS, hit.x, hit.z, occupied.current.ids, 0.75);
+          const chosen = nearestFreeSeat(SEATS, hit.x, hit.z, occupied.current.ids, reach);
           if (chosen) {
             const via = walkRoute(pos.x, pos.z, chosen.exitX, chosen.exitZ);
             target.current = { x: chosen.exitX, z: chosen.exitZ, until: now + walkTime(pos.x, pos.z, via, chosen.exitX, chosen.exitZ), seat: chosen, via };

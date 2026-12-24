@@ -469,3 +469,30 @@ export function hedgeEdge(h: Box, step: number): Array<[number, number]> {
   }
   return out;
 }
+
+/** What a tap on the screen touches outside: the ground, or the first solid thing in the way. */
+export interface Touch { x: number; z: number; y: number; solid: boolean }
+
+/**
+ * Follows a tap from the eye at (ox, oy, oz) along (dx, dy, dz) until it meets
+ * something: a bench, a wall, a hedge, a fence, or the ground.
+ */
+export function touchOutside(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far = 40): Touch | null {
+  const STEP = 0.06;
+  for (let t = 0.3; t < far; t += STEP) {
+    const x = ox + dx * t;
+    const y = oy + dy * t;
+    const z = oz + dz * t;
+    if (y <= terraceHeightAt(x, z)) return { x, z, y: 0, solid: false };
+    if (y > 4.2 && dy > 0) return null;
+    const beyond = x > TERRACE.x1 || z < TERRACE.z0 || z > TERRACE.z1 || (x < 12.2 && z < -9);
+    if (beyond) { if (y < TERRACE.fence) return { x, z, y, solid: true }; continue; }
+    if (y > 3) continue;
+    for (const s of SOLIDS) {
+      if (y > s.h) continue;
+      const inside = s.r !== undefined ? Math.hypot(x - s.x, z - s.z) < s.r : Math.abs(x - s.x) < (s.w ?? 0) / 2 && Math.abs(z - s.z) < (s.d ?? 0) / 2;
+      if (inside) return { x, z, y, solid: true };
+    }
+  }
+  return null;
+}

@@ -93,6 +93,26 @@ export function addPlants(kit: Kit): void {
       into.put(cardAt(px, py, pz, nx, u, nz, 1.6, sz), jitter(c, 0.45), nx, u, nz, 0.45 + 0.6 * ((d - hollow) / (1 - hollow)), 0.55, most);
     }
   };
+  /** Trees beyond the fence turn their leaves toward the garden: seen edge on, a leaf card is just a dark streak. */
+  const farCrown = (x: number, y: number, z: number, rx: number, ry: number, n: number, size: number, c: THREE.Color, hollow: number, keepOut: (px: number, py: number, pz: number, s: number) => boolean) => {
+    const fx = 27 - x;
+    const fz = -5 - z;
+    const fl = Math.hypot(fx, fz);
+    for (let i = 0; i < n * k; i++) {
+      const u = rand() * 2 - 1;
+      const a = rand() * 6.283;
+      const s = Math.sqrt(1 - u * u);
+      const d = hollow + (1 - hollow) * rand();
+      const nx = s * Math.cos(a);
+      const nz = s * Math.sin(a);
+      const px = x + nx * rx * d;
+      const py = y + u * ry * d;
+      const pz = z + nz * rx * d;
+      const sz = size * grow * (0.75 + rand() * 0.5);
+      if (py < 0.03 || keepOut(px, py, pz, sz)) continue;
+      distant.put(cardAt(px, py, pz, fx / fl, 0.05, fz / fl, 0.75, sz), jitter(c, 0.45), nx, u, nz, 0.45 + 0.6 * ((d - hollow) / (1 - hollow)));
+    }
+  };
   /** Keeps bed plants on the garden side of the fence. */
   const inside = (px: number, _y: number, pz: number, s: number) => px < 12.3 + s / 2 || px > TERRACE.x1 - 0.06 - s / 2 || pz < TERRACE.z0 + 0.06 + s / 2 || pz > TERRACE.z1 - 0.06 - s / 2;
 
@@ -369,9 +389,9 @@ export function addPlants(kit: Kit): void {
   ring(34.2, 18.6);
   for (const [x, z, h, r] of outside) {
     wood.add(limb([V(x, 0, z), V(x + 0.1, h * 0.4, z), V(x, h * 0.85, z + 0.1)], 0.2, 0.1, 6, 5, 0.1), IDENTITY, C('#4a3d34'));
-    crown(distant, x, h, z, r, r * 0.86, 250, 0.8, far, 0.4, clearOfFence);
-    crown(distant, x + (rand() - 0.5) * 2, 2.1 + rand() * 0.8, z + (rand() - 0.5) * 1.2, r * 1.1, 1.3, 140, 0.8, far, 0.4, clearOfFence);
-    crown(distant, x + (rand() - 0.5) * r * 1.4, h - r * 0.55, z + (rand() - 0.5) * r * 1.4, r * 0.75, r * 0.6, 100, 0.75, far, 0.45, clearOfFence);
+    farCrown(x, h, z, r, r * 0.86, 250, 0.8, far, 0.4, clearOfFence);
+    farCrown(x + (rand() - 0.5) * 2, 2.1 + rand() * 0.8, z + (rand() - 0.5) * 1.2, r * 1.1, 1.3, 140, 0.8, far, 0.4, clearOfFence);
+    farCrown(x + (rand() - 0.5) * r * 1.4, h - r * 0.55, z + (rand() - 0.5) * r * 1.4, r * 0.75, r * 0.6, 100, 0.75, far, 0.45, clearOfFence);
   }
 
   // --- into the scene -----------------------------------------------------------------------------------------
@@ -395,7 +415,7 @@ export function addPlants(kit: Kit): void {
   };
   const card = keep(new THREE.PlaneGeometry(1, 1));
   const inst = (s: Scatter, g: THREE.BufferGeometry, m: THREE.Material) => {
-    for (const x of s.build(g, m)) { x.userData.noBake = true; x.layers.set(PLANT_LAYER); keep(x); group.add(x); }
+    for (const x of s.build(g, m)) { x.userData.noBake = true; keep(x); group.add(x); }
   };
   inst(small, card, swaying(sprigTexture(3, 190, 25, 0.66), 0.012));
   inst(broad, card, swaying(sprigTexture(9, 120, 36, 0.5), 0.045));

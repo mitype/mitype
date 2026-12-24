@@ -231,6 +231,19 @@ function isTouchFirst(): boolean {
 }
 
 /** Phones start on the lighter look. Locally, /lobby?quality=low previews it on a computer. */
+const SHARP_KEY = 'seven_oaks_sharp';
+/** How finely this device drew the club last time (1 to 2 screen dots per point). */
+function startingSharpness(): number {
+  try {
+    const v = Number(window.localStorage.getItem(SHARP_KEY));
+    if (v >= 1 && v <= 2) return v;
+  } catch { /* ignore */ }
+  return 1.5;
+}
+function saveSharpness(v: number) {
+  try { window.localStorage.setItem(SHARP_KEY, v.toFixed(2)); } catch { /* ignore */ }
+}
+
 function startingQuality(): Quality {
   if (process.env.NODE_ENV !== 'production') {
     const q = new URLSearchParams(window.location.search).get('quality');
@@ -317,11 +330,19 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [built] = useState<Quality>(quality);
   // A computer that struggles first draws a little less finely, and only then
   // gives up the mirror floor and the soft shading.
-  const [sharp, setSharp] = useState(2);
+  const [sharp, setSharp] = useState(startingSharpness);
   const easeOff = useCallback(() => {
     if (quality === 'low') setSharp((v) => Math.max(1, v - 0.25));
     else if (sharp > 1.3) setSharp(sharp - 0.35);
     else setQuality('low');
+  }, [quality, sharp]);
+  // Next time, start where this device was comfortable, or a little sharper
+  // if a good while went by without trouble.
+  useEffect(() => { saveSharpness(sharp); }, [sharp]);
+  useEffect(() => {
+    if (quality !== 'high') return;
+    const t = window.setTimeout(() => saveSharpness(Math.min(2, sharp + 0.25)), 120000);
+    return () => window.clearTimeout(t);
   }, [quality, sharp]);
   const [showTips, setShowTips] = useState(() => !tipsSeen());
   const [showPeople, setShowPeople] = useState(false);

@@ -257,19 +257,25 @@ export function buildTerrace(low: boolean): Terrace {
   const dw = (DECK.x1 - DECK.x0) / 4;
   const dd = (DECK.z1 - DECK.z0) / 4;
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-    hard.box(DECK.x0 + dw * (i + 0.5), DECK.height - 0.045, DECK.z0 + dd * (j + 0.5), dw - 0.015, 0.09, dd - 0.015, jitter(concrete, 0.08), { seg: low ? 0.35 : 0.22, shade: groundShade });
+    // honed stone slabs, each cut from a different part of the block, with a fine shadow joint
+    cutStone.box(DECK.x0 + dw * (i + 0.5), DECK.height - 0.045, DECK.z0 + dd * (j + 0.5), dw - 0.012, 0.09, dd - 0.012, jitter(C('#d2c6b6', 1.0), 0.16), { seg: low ? 0.35 : 0.22, shade: groundShade, tile: 1.35 + ((i * 3 + j) % 4) * 0.13 });
   }
   hard.box((DECK.x0 + DECK.x1) / 2, 0.1, (DECK.z0 + DECK.z1) / 2 - 0.12, DECK.x1 - DECK.x0 - 0.2, 0.2, DECK.z1 - DECK.z0 - 0.2, C('#2a2623'));
   const led = C(LED, 2.1);
   const stepW = DECK_STEPS.x1 - DECK_STEPS.x0;
   const stepX = (DECK_STEPS.x0 + DECK_STEPS.x1) / 2;
   const strip = (x: number, y: number, z: number, w: number, d: number) => hard.box(x, y, z, w, 0.018, d, C('#000000'), { glow: led });
-  strip(stepX, DECK.height - 0.105, DECK.z1 - 0.05, stepW, 0.02);
+  hard.box((DECK.x0 + DECK.x1) / 2, (DECK.height - 0.09) / 2, DECK.z1 - 0.13, DECK.x1 - DECK.x0 - 0.1, DECK.height - 0.09, 0.1, C('#6b6056'), { seg: 0.2 });
+  strip(stepX, DECK.height - 0.1, DECK.z1 - 0.05, stepW, 0.02);
   for (let k = 0; k < DECK_STEPS.count; k++) {
     const top = DECK.height - 0.1 * (k + 1);
     const z = DECK.z1 + DECK_STEPS.depth * (k + 0.5);
-    hard.box(stepX, top - 0.035, z, stepW + (k === 1 ? 0.35 : 0), 0.07, DECK_STEPS.depth + 0.04, jitter(concrete, 0.05), { seg: 0.15 });
-    strip(stepX, top - 0.08, z + DECK_STEPS.depth / 2 - 0.05, stepW + (k === 1 ? 0.25 : -0.1), 0.02);
+    const w = stepW + (k === 1 ? 0.35 : 0);
+    cutStone.box(stepX, top - 0.035, z, w, 0.07, DECK_STEPS.depth + 0.04, jitter(C('#d2c6b6', 1.0), 0.1), { seg: 0.15, tile: 1.5 });
+    // a solid stone base set back under each step, with light washing down it
+    hard.box(stepX, (top - 0.07) / 2, z - 0.02, w - 0.09, Math.max(0.02, top - 0.07), DECK_STEPS.depth - 0.05, C('#6b6056'), { seg: 0.12 });
+    strip(stepX, top - 0.079, z + DECK_STEPS.depth / 2 - 0.02, w - 0.1, 0.02);
+    for (const s of [-1, 1]) strip(stepX + s * (w / 2 - 0.022), top - 0.079, z - 0.01, 0.02, DECK_STEPS.depth - 0.06);
   }
   // planters: block walls, a white cap, recessed lights
   for (const p of DECK_PLANTERS) {
@@ -300,7 +306,7 @@ export function buildTerrace(low: boolean): Terrace {
       hard.add(g, place(x0 + (x1 - x0) * t, TERRACE.fence / 2, z0 + (z1 - z0) * t, 0, face), jitter(board, 0.35));
     }
     const along = Math.abs(x1 - x0) > Math.abs(z1 - z0);
-    hard.add(new THREE.PlaneGeometry(len, TERRACE.fence), place((x0 + x1) / 2 - Math.sin(face) * 0.02, TERRACE.fence / 2, (z0 + z1) / 2 - Math.cos(face) * 0.02, 0, face), C('#1a120e'));
+    hard.add(new THREE.PlaneGeometry(len, TERRACE.fence), place((x0 + x1) / 2 - Math.sin(face) * 0.06, TERRACE.fence / 2, (z0 + z1) / 2 - Math.cos(face) * 0.06, 0, face), C('#1a120e'));
     hard.box((x0 + x1) / 2, TERRACE.fence + 0.03, (z0 + z1) / 2, along ? len : 0.14, 0.06, along ? 0.14 : len, jitter(board, 0.1), { seg: 0.7 });
     // posts, every few metres and at both ends (so corners close)
     const m = Math.max(1, Math.round(len / 3.4));
@@ -546,7 +552,7 @@ export function buildTerrace(low: boolean): Terrace {
   const cord = C('#3a2c20');
   const waiting = new Baker(field);
   const PAPERS = ['#fbf1dc', '#f8e3c2', '#f6d6c2', '#f3ece2'];
-  const paper = (m: THREE.Matrix4, s: number, lit = 0) => waiting.add(paperGeometry(low ? 16 : 28, low ? 8 : 14), m.scale(V(s, s, s)), C(PAPERS[Math.floor(rand() * PAPERS.length)], 0.8), { wrap: 0.6, glow: C('#ff8a3a', lit) });
+  const paper = (m: THREE.Matrix4, s: number, lit = 0) => waiting.add(paperGeometry(low ? 24 : 40, low ? 10 : 16, 7, 0.17), m.scale(V(s, s, s)), C(PAPERS[Math.floor(rand() * PAPERS.length)], 0.8), { wrap: 0.6, glow: C('#ff8a3a', lit) });
   const hoop = (m: THREE.Matrix4, s: number) => hard.add(new THREE.TorusGeometry(0.158 * s, 0.009 * s + 0.002, 5, 20), m.multiply(place(0, 0.006, 0, Math.PI / 2)), C('#6e4526'), { wrap: 0.3 });
   for (let i = 0; i < 4; i++) paper(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05, 0, rand() * 0.6), 0.5);
   for (let i = 0; i < 3; i++) paper(onStand(-0.36 + i * 0.36, 0.38, 0.03, 0, rand() * 0.6), 0.6);

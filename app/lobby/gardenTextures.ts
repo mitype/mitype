@@ -275,14 +275,15 @@ export function lanternPaperTexture(): THREE.CanvasTexture {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const p = y * S + x;
     const v = 1 - y / S;
-    // pleats: sharp valley, soft ridge, wandering a little on the way up
-    const f = mod((x / S) * 12 + (cloud[p] - 0.5) * 0.9 + 0.1 * Math.sin(v * 7), 1);
-    const fold = f < 0.05 ? 0.93 + f * 1.2 : 1 - Math.abs(f - 0.5) * 0.09;
-    let l = 232 * fold + (cloud[p] - 0.5) * 26 + (fibre[p] - 0.5) * 34;
-    // the hoops inside, and the taped seams at the four corners
-    for (const h of [0.72]) l *= 1 - 0.07 * Math.exp(-Math.pow((v - h - 0.006 * Math.sin((x / S) * 40)) / 0.008, 2));
-    const seam = Math.abs(mod((x / S) * 4 + 0.5, 1) - 0.5) / 4;
-    l *= 1 - 0.16 * Math.exp(-Math.pow(seam / 0.004, 2));
+    // flat panels between four taped corners, with the crisp creases of paper that was folded flat
+    const u = x / S;
+    const corner = Math.abs(mod(u * 4 + 0.5, 1) - 0.5) / 4;
+    const mid = Math.abs(mod(u * 4, 1) - 0.5) / 4;
+    const crease = (d: number, w: number) => Math.exp(-Math.pow(d / w, 2));
+    let l = 232 + (cloud[p] - 0.5) * 22 + (fibre[p] - 0.5) * 30;
+    l *= 1 - 0.2 * crease(corner, 0.0035) + 0.07 * crease(corner - 0.007, 0.004);
+    l *= 1 - 0.13 * crease(mid, 0.0022) + 0.06 * crease(mid - 0.004, 0.003);
+    for (const h of [0.24, 0.48, 0.72]) l *= 1 - 0.12 * crease(v - h, 0.0028) + 0.06 * crease(v - h - 0.006, 0.004);
     l *= 0.8 + 0.2 * Math.min(1, v * 6);
     img.data[p * 4] = Math.min(255, l * 1.03);
     img.data[p * 4 + 1] = l * 0.955;
