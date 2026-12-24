@@ -4,10 +4,11 @@
 // cups (they travel with your presence), until you pick them up again or
 // leave the club. Pure (no React, no three.js), so the tests can check it.
 
-import { BAR, LOUNGES, PIT_TABLE } from './clubLayout';
+import { BAR, LOUNGES, PIT_TABLE, floorHeightAt } from './clubLayout';
 import { BOOTHS } from './games/stations';
 import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
-import { ROOM } from './lobbyMath';
+import { clampToRoom } from './lobbyMath';
+import { LOUNGE_TABLE } from './gardenLayout';
 
 export type CupKind = 'coffee' | 'lemonade' | 'water' | 'oaks';
 const KINDS: readonly CupKind[] = ['coffee', 'lemonade', 'water', 'oaks'];
@@ -38,6 +39,7 @@ export const SURFACES: readonly Surface[] = [
   ...TOPIC_TABLES.filter((t) => t.high).map((t) => ({ id: t.id, x: t.x, z: t.z, r: HIGH_TABLE.r, h: HIGH_TABLE.h })),
   ...LOUNGES.map((l, i) => ({ id: `lounge-${i}`, x: l.table.x, z: l.table.z, w: l.table.w, d: l.table.d, h: l.table.h })),
   ...BOOTHS.map((b, i) => ({ id: `booth-${i}`, x: b.table.x, z: b.table.z, w: 0.9, d: 0.5, h: 0.4 })),
+  { id: 'terrace', x: LOUNGE_TABLE.x, z: LOUNGE_TABLE.z, w: LOUNGE_TABLE.w, d: LOUNGE_TABLE.d, h: LOUNGE_TABLE.h },
 ];
 
 const EDGE = 0.1;
@@ -97,13 +99,11 @@ export function placeCup(x: number, z: number, yaw: number, others: readonly Cup
     fx = x;
     fz = z;
   }
-  const [px, pz] = clearOf(
-    Math.min(Math.max(fx, -ROOM.walkHalfWidth), ROOM.walkHalfWidth),
-    Math.min(Math.max(fz, ROOM.walkBack), ROOM.walkFront),
-    others,
-    0,
-  );
-  return { x: px, y: 0, z: pz };
+  const [cx, cz] = clampToRoom(fx, fz, 0);
+  // the floor you are standing on: the fire deck outside is a little raised
+  const y = cx > 12 ? floorHeightAt(cx, cz) : 0;
+  const [px, pz] = clearOf(cx, cz, others, y);
+  return { x: px, y, z: pz };
 }
 
 /** Where Bunny sets a drink down for you: the customer side of the counter, level with you. */
@@ -152,7 +152,9 @@ export function cleanCups(raw: unknown): Cup[] {
     const z = Number(o.z);
     if (typeof o.id !== 'string' || o.id.length > 40 || !KINDS.includes(k)) continue;
     if (![x, y, z].every(Number.isFinite)) continue;
-    if (Math.abs(x) > ROOM.halfWidth || z < ROOM.back || z > ROOM.front || y < 0 || y > 1.5) continue;
+    // somewhere people can actually be, give or take a table's width
+    const [cx, cz] = clampToRoom(x, z, 0);
+    if (Math.hypot(cx - x, cz - z) > 0.9 || y < 0 || y > 1.5) continue;
     out.push({ id: o.id, k, x, y, z, ...(o.s === true ? { s: true } : {}) });
   }
   return out;

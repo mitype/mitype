@@ -2,7 +2,7 @@
 // The 3D lobby. Loaded only on /lobby, only after the access check passes
 // (see page.tsx), so three.js never ships to any other page.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { KeyboardControls, PerformanceMonitor, useProgress } from '@react-three/drei';
@@ -31,7 +31,7 @@ import type { PoolAim } from './games/Pool3D';
 import type { DartAim } from './games/Darts3D';
 import type { BowlAim } from './games/Bowling3D';
 import { BakedShadows } from './BakedShadows';
-import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
+import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, clamp, isOutside, spawnFor, tagText, withinChat, yawToward } from './lobbyMath';
 import { useRouter } from 'next/navigation';
 import { flickerNeonOn } from './Club';
 import { DjTagSwitch, staffSay, staffServe, staffWave } from './ClubStaff';
@@ -39,9 +39,13 @@ import { CupsLayer } from './CupsLayer';
 import { cupNear, placeCup, servedSpot, withCup, type Cup, type CupKind } from './clubCups';
 import { say, setStaffSilent, spoken, startClubVoice } from './clubVoice';
 import { isAtBar } from './clubLayout';
+import type { Sky } from './WishLanterns';
+import { WISH_GAP_MS, cleanWish, lanternFrom, withLantern, type Lantern } from './wishes';
+import { terraceHeightAt } from './gardenLayout';
+import { gardenSound } from './gardenAudio';
 import { PERKS } from './clubPerks';
 import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
-import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, type DrinkChoice, type Toast } from './ClubSocial';
+import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, WishPanel, type DrinkChoice, type Toast } from './ClubSocial';
 import { TriviaPanel, useTrivia } from './TriviaGame';
 import {
   EMPTY_BOARD, accountOf, blockMember, ensureConversation, loadBoard, loadMitypeId, recordGame, recordVisit, reportMember, type Board,
@@ -55,6 +59,11 @@ import { LANE_FOUL_Z, LANE_XS } from './games/stations';
 import type { TagStyle } from './Social';
 import type { RemoteSample } from './useLobbyChannel';
 
+// The terrace outside is its own download, fetched once the club is up. If it
+// cannot load, the club carries on without it.
+type GardenModule = { default: (props: { quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky> }) => React.ReactNode };
+const Garden = lazy((): Promise<GardenModule> => import('./Garden').catch(() => ({ default: () => null })));
+
 const TOUCH_TIPS = [
   'Drag anywhere to look around.',
   'Use the circle, or tap the floor, to walk.',
@@ -62,6 +71,7 @@ const TOUCH_TIPS = [
   'Open Moves to wave, cheer or dance.',
   'Tap someone to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
+  'Step out the garden door to sit by the fire and light a wish lantern.',
 ];
 const DESKTOP_TIPS = [
   'Click to look around. Esc lets go of the mouse.',
@@ -70,6 +80,7 @@ const DESKTOP_TIPS = [
   'Open Moves to wave, cheer or dance (G, C, V and H).',
   'Aim at someone and click to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
+  'Step out the garden door to sit by the fire and light a wish lantern.',
 ];
 
 /** Where the "take me there" buttons walk you. */
@@ -80,6 +91,8 @@ const PLACES = {
   bar: { x: -8.0, z: 0.6, face: { x: -10.9, z: 0.6 }, pitch: 0.02 },
   // at the lanes, looking down them
   games: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: LANE_FOUL_Z + 1.5, face: { x: (LANE_XS[0] + LANE_XS[1]) / 2, z: 9 }, pitch: 0 },
+  // just past the door, looking across to the fire
+  terrace: { x: 14.6, z: 0.2, face: { x: 23, z: -2.2 }, pitch: 0.04 },
 } as const;
 type Place = keyof typeof PLACES;
 
@@ -104,6 +117,14 @@ const POUR_MS = 1400;
 const nearBar = isAtBar;
 /** Bunny says hello again only after this long. */
 const BUNNY_AGAIN_MS = 45000;
+
+/** A lantern lit an arm's length in front of you, turned so your writing faces you. */
+function lanternAhead(x: number, z: number, yaw: number, id: string): Lantern {
+  const lx = clamp(x - Math.sin(yaw) * 1.4, 13.4, 26.4);
+  const lz = clamp(z - Math.cos(yaw) * 1.4, -8.2, 8.2);
+  const turn = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  return { id: `${id}-${Date.now()}`, from: id, x: lx, y: terraceHeightAt(x, z) + 1.12, z: lz, seed: turn / (Math.PI * 2), at: performance.now(), mine: true };
+}
 
 /** Asks your character to walk somewhere (read by LocalPlayer on the next frame). */
 function requestWalk(acts: PlayerActions, place: Place) {
@@ -600,12 +621,41 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [addToast]);
 
+  // Wish lanterns: yours and everyone else's, in the sky over the terrace.
+  const skyRef = useRef<Sky>({ lanterns: [], wish: null });
+  const [outside, setOutside] = useState(false);
+  const [wishOpen, setWishOpen] = useState(false);
+  const wishedAt = useRef(-Infinity);
+  const openWish = () => {
+    const wait = Math.ceil((wishedAt.current + WISH_GAP_MS - performance.now()) / 1000);
+    if (wait > 0) addToast({ text: `Your lantern is still rising. You can light another in ${wait} seconds.` }, 3500);
+    else setWishOpen(true);
+    setShowMoves(false);
+  };
+  const lightLantern = (raw: string) => {
+    setWishOpen(false);
+    const me = selfRef.current;
+    if (!isOutside(me.x)) return;
+    const l = lanternAhead(me.x, me.z, lookRef.current.yaw, userId);
+    wishedAt.current = l.at;
+    skyRef.current = { lanterns: withLantern(skyRef.current.lanterns, l), wish: { id: l.id, text: cleanWish(raw) } };
+    sendGame({ t: 'lantern', x: l.x, y: l.y, z: l.z, s: l.seed });
+    gardenSound.current?.wish();
+  };
+  useEffect(() => onGame((msg, from) => {
+    if (msg.t !== 'lantern') return;
+    const l = lanternFrom(msg, from, performance.now(), skyRef.current.lanterns);
+    if (l) skyRef.current = { ...skyRef.current, lanterns: withLantern(skyRef.current.lanterns, l) };
+  }), [onGame]);
+
   // Private booths: a little note while you are inside one.
   const [booth, setBooth] = useState<string | null>(null);
   useEffect(() => {
     const timer = window.setInterval(() => {
       const me = selfRef.current;
       setBooth(boothAt(me.x, me.z));
+      setOutside(isOutside(me.x));
+      if (!isOutside(me.x)) setWishOpen(false);
     }, 500);
     return () => window.clearInterval(timer);
   }, []);
@@ -755,6 +805,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <PerformanceMonitor onDecline={() => setQuality('low')} />
           <Club quality={quality} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={quality === 'high' ? 0.75 : 0.95} />
+          {roomReady && <Suspense fallback={null}><Garden quality={quality} selfRef={selfRef} sky={skyRef} /></Suspense>}
           <SceneReady onReady={markReady} />
           <DevHook />
           <ClubColliders />
@@ -887,6 +938,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             {status.seated ? 'Stand up' : 'Sit'}
           </button>
         )}
+        {outside && (
+          <button type="button" className="lb-action so-wish-btn" onClick={openWish}>Make a wish</button>
+        )}
         {(status.atBar || status.drink || !!nearCup) && (
           <button type="button" className="lb-action" onClick={toggleDrink}>
             {status.drink ? 'Put the drink down' : nearCup ? 'Pick up your drink' : 'Order a drink'}
@@ -949,6 +1003,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           onClose={() => setShowMenu(false)}
         />
       )}
+
+      {wishOpen && !studio && !session && <WishPanel onLight={lightLantern} onClose={() => setWishOpen(false)} />}
 
       {drinkMenu && !studio && !session && (
         <DrinkMenu

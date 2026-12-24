@@ -15,16 +15,16 @@ import {
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
 test('positions stay inside the round room', () => {
-  const [x, z] = clampToRoom(100, 0, 0);
-  near(x, ROOM.walkHalfWidth); near(z, 0);
-  const [dx, dz] = clampToRoom(70, -70, 0);
-  near(dx, ROOM.walkHalfWidth); near(dz, ROOM.walkBack);
+  const [x, z] = clampToRoom(-100, 0, 0);
+  near(x, -ROOM.walkHalfWidth); near(z, 0);
+  const [dx, dz] = clampToRoom(-70, -70, 0);
+  near(dx, -ROOM.walkHalfWidth); near(dz, ROOM.walkBack);
   assert.deepEqual(clampToRoom(1, 2), [1, 2]);
 });
 
 test('walk targets stay a little away from the walls', () => {
-  const [x, z] = clampWalkTarget(50, -50);
-  near(x, ROOM.walkHalfWidth - 0.5); near(z, ROOM.walkBack + 0.5);
+  const [x, z] = clampWalkTarget(-50, -50);
+  near(x, -ROOM.walkHalfWidth + 0.5); near(z, ROOM.walkBack + 0.5);
   assert.deepEqual(clampWalkTarget(6, 0), [6, 0]);
 });
 
@@ -54,8 +54,8 @@ test('poses are rounded on the way out and checked on the way in', () => {
   assert.equal(decodePose({ x: 'a', z: 1, r: 0 }), null);
   assert.equal(decodePose({ x: NaN, z: 1, r: 0 }), null);
   assert.equal(decodePose({ x: Infinity, z: 1, r: 0 }), null);
-  const far = decodePose({ x: 999, z: -999, r: 0, a: 'x' });
-  near(far.x, ROOM.walkHalfWidth);
+  const far = decodePose({ x: -999, z: -999, r: 0, a: 'x' });
+  near(far.x, -ROOM.walkHalfWidth);
   assert.equal(far.a, 'i');
 });
 

@@ -10,6 +10,7 @@ import {
   hasReminder, inviteText, loadCard, loadFriends, sendInvite, setReminder,
   type Board, type Card, type Friend,
 } from './clubData';
+import { WISH_LENGTH } from './wishes';
 
 // --- pop-ups ------------------------------------------------------------------------------
 
@@ -173,7 +174,7 @@ interface MenuProps {
   onQuiet: (on: boolean) => void;
   canStartTrivia: boolean;
   onStartTrivia: () => void;
-  onGo: (where: 'stage' | 'games' | 'bar') => void;
+  onGo: (where: 'stage' | 'games' | 'bar' | 'terrace') => void;
   onClose: () => void;
 }
 
@@ -197,6 +198,7 @@ export function ClubMenu({ myId, stats, board, quiet, onQuiet, canStartTrivia, o
         {section === 'perks' && <PerksSection stats={stats} />}
         {section === 'leaders' && <LeadersSection board={board} onGo={onGo} />}
       </div>
+      <button type="button" className="so-btn so-outside" onClick={() => onGo('terrace')}>Walk out to the terrace</button>
       <label className="so-quiet">
         <input type="checkbox" checked={quiet} onChange={(e) => onQuiet(e.target.checked)} />
         <span>
@@ -408,5 +410,38 @@ export function Greeting({ username, onTour, onClose }: { username: string; onTo
         </div>
       </div>
     </div>
+  );
+}
+
+// --- wish lanterns -------------------------------------------------------------------------
+
+/** Write a wish (only you see it) and send a lantern up from the terrace. */
+export function WishPanel({ onLight, onClose }: { onLight: (wish: string) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      className="so-drinks so-wish"
+      role="dialog"
+      aria-label="Make a wish"
+      onSubmit={(e) => { e.preventDefault(); onLight(text); }}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}
+    >
+      <div className="so-drinks-head">
+        <span>Wish lantern</span>
+        <button type="button" className="so-card-x" aria-label="Close" onClick={onClose}>×</button>
+      </div>
+      <div className="so-drinks-q">Make a wish</div>
+      <input
+        className="so-textarea so-wish-text"
+        value={text}
+        maxLength={WISH_LENGTH}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Write it on your lantern"
+        aria-label="Your wish"
+        autoFocus
+      />
+      <p className="so-muted">Only you can see what you write. Everyone outside sees your lantern rise.</p>
+      <button type="submit" className="so-btn so-btn-main so-wish-go">Light the lantern</button>
+    </form>
   );
 }

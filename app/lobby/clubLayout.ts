@@ -15,6 +15,7 @@
 
 import { ROOM, type Seat } from './lobbyMath';
 import { SECTIONAL_SEAT, boothSeats } from './games/stations';
+import { TERRACE_SEATS, terraceHeightAt } from './gardenLayout';
 
 export interface Box { x: number; z: number; w: number; d: number; h: number; y?: number }
 export interface Spot { x: number; z: number; r: number }
@@ -120,6 +121,7 @@ export const SEATS: Seat[] = [
     exitX: p.x - Math.sin(p.r) * 0.85, exitZ: p.z - Math.cos(p.r) * 0.85,
   })),
   ...boothSeats().map((b) => ({ ...b, height: SECTIONAL_SEAT, ...exitFrom(b, 0.95) })),
+  ...TERRACE_SEATS,
 ];
 
 /** True when standing at the bar counter, close enough to order a drink. */
@@ -134,9 +136,11 @@ export function onStage(x: number, z: number): boolean {
 
 /**
  * Height of the floor at (x, z): 0 on the main floor, the stage height on the
- * stage, and in between on its steps. Used to stand other people on the stage.
+ * stage, and in between on its steps; outside, the fire deck and its steps.
+ * Used to stand other people on the stage and the deck.
  */
 export function floorHeightAt(x: number, z: number): number {
+  if (x > ROOM.halfWidth) return terraceHeightAt(x, z);
   if (x < STAGE.x0 || x > STAGE.x1) return 0;
   if (z >= STAGE.z0 && z <= STAGE.z1) return STAGE.height;
   const steps = STEP_DEPTH * 2;

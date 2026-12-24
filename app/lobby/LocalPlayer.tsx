@@ -14,7 +14,8 @@ import BVHEcctrl, { characterStatus, useJoystickStore, type BVHEcctrlApi } from 
 import { EYE_HEIGHT, PLAYER_CAPSULE, PLAYER_CENTER_Y, SEATED_EYE } from './Avatar';
 import type { LookState } from './LookLayer';
 import type { RemoteSample } from './useLobbyChannel';
-import { SEATS, STAGE, floorHeightAt, isAtBar, onStage } from './clubLayout';
+import { SEATS, floorHeightAt, isAtBar } from './clubLayout';
+import { walkRoute, type Step } from './gardenLayout';
 import { personAt, type OnScreen } from './socialMath';
 import type { SelfState } from './Club';
 import { stationNear } from './games/stations';
@@ -29,7 +30,7 @@ import {
 } from './lobbyMath';
 
 /** Where a tap sent us. With a seat, we sit down on arrival. */
-interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number }
+interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number; via: Step[] }
 
 /** Requests from the buttons and keys, read and cleared every frame. */
 export interface PlayerActions {
@@ -61,6 +62,15 @@ export interface PlayerStatus {
 }
 
 const STOP_DISTANCE = 0.3;
+
+/** How long a walk may take before giving up (ms), from its length. */
+function walkTime(x: number, z: number, via: Step[], tx: number, tz: number): number {
+  let d = 0;
+  let px = x;
+  let pz = z;
+  for (const p of [...via, { x: tx, z: tz }]) { d += Math.hypot(p.x - px, p.z - pz); px = p.x; pz = p.z; }
+  return 7000 + (d / 1.3) * 1000;
+}
 
 // --- tapping a person ---------------------------------------------------------
 const pick = { foot: new THREE.Vector3(), head: new THREE.Vector3() };
@@ -330,7 +340,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       if (current) {
         seat.current = null;
         ctl.resetLinVel();
-        const floor = onStage(current.exitX, current.exitZ) ? STAGE.height : 0;
+        const floor = floorHeightAt(current.exitX, current.exitZ);
         pos.set(current.exitX, floor + PLAYER_CENTER_Y + 0.05, current.exitZ);
         setSeated(false);
       } else {
@@ -509,10 +519,12 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
           // Tapped a free seat? Walk to it and sit down when there.
           const chosen = nearestFreeSeat(SEATS, hit.x, hit.z, occupied.current.ids, 0.75);
           if (chosen) {
-            target.current = { x: chosen.exitX, z: chosen.exitZ, until: now + 12000, seat: chosen };
+            const via = walkRoute(pos.x, pos.z, chosen.exitX, chosen.exitZ);
+            target.current = { x: chosen.exitX, z: chosen.exitZ, until: now + walkTime(pos.x, pos.z, via, chosen.exitX, chosen.exitZ), seat: chosen, via };
           } else {
             const [x, z] = clampWalkTarget(hit.x, hit.z);
-            target.current = { x, z, until: now + 8000 };
+            const via = walkRoute(pos.x, pos.z, x, z);
+            target.current = { x, z, until: now + walkTime(pos.x, pos.z, via, x, z), via };
           }
         }
       }
@@ -524,21 +536,26 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       acts.walkTo = null;
       if (!sitting && !inStudio) {
         const [x, z] = clampWalkTarget(w.x, w.z);
-        target.current = { x, z, until: now + 20000, face: w.face, pitch: w.pitch };
+        const via = walkRoute(pos.x, pos.z, x, z);
+        target.current = { x, z, until: now + 6000 + walkTime(pos.x, pos.z, via, x, z), face: w.face, pitch: w.pitch, via };
       }
     }
 
     // Steer toward the target with a virtual joystick until close enough.
     const goal = target.current;
+    // Round a corner: on to the next one.
+    if (goal && goal.via.length && Math.hypot(goal.via[0].x - pos.x, goal.via[0].z - pos.z) < 0.55) goal.via.shift();
     if (goal && !sitting) {
-      const dx = goal.x - pos.x;
-      const dz = goal.z - pos.z;
+      const next = goal.via[0] ?? goal;
+      const dx = next.x - pos.x;
+      const dz = next.z - pos.z;
       const toSeat = goal.seat ? Math.hypot(goal.seat.x - pos.x, goal.seat.z - pos.z) : Infinity;
-      if (goal.seat && (Math.hypot(dx, dz) < 0.45 || toSeat < 1.05) && !occupied.current.ids.has(goal.seat.id)) {
+      const last = goal.via.length === 0;
+      if (last && goal.seat && (Math.hypot(dx, dz) < 0.45 || toSeat < 1.05) && !occupied.current.ids.has(goal.seat.id)) {
         sitOn(goal.seat);
-      } else if (useJoystickStore.getState().joystickActive || now > goal.until || Math.hypot(dx, dz) < STOP_DISTANCE) {
+      } else if (useJoystickStore.getState().joystickActive || now > goal.until || (last && Math.hypot(dx, dz) < STOP_DISTANCE)) {
         // Arrived somewhere a button sent you: turn to face what you came for.
-        if (goal.face && Math.hypot(dx, dz) < 1.2 && !useJoystickStore.getState().joystickActive) {
+        if (goal.face && last && Math.hypot(dx, dz) < 1.2 && !useJoystickStore.getState().joystickActive) {
           turnTo.current = { yaw: yawToward(pos.x, pos.z, goal.face.x, goal.face.z), pitch: goal.pitch ?? 0 };
         }
         stopSteering();

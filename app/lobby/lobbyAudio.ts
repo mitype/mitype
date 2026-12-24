@@ -45,6 +45,9 @@ export class LobbyMusic {
   private ctx: AudioContext | null = null;
   private gain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private tone: BiquadFilterNode | null = null;
+  /** How it sounds from where you are (outside it is softer and rounder). */
+  private place = { level: 1, cutoff: 20000 };
   private bins: Uint8Array<ArrayBuffer> | null = null;
   private readonly order: number[];
   private index = 0;
@@ -106,7 +109,12 @@ export class LobbyMusic {
       this.analyser.smoothingTimeConstant = 0.6;
       this.bins = new Uint8Array(this.analyser.frequencyBinCount);
       source.connect(this.analyser);
-      this.analyser.connect(this.gain);
+      this.tone = this.ctx.createBiquadFilter();
+      this.tone.type = 'lowpass';
+      this.tone.Q.value = 0.4;
+      this.tone.frequency.value = this.place.cutoff;
+      this.analyser.connect(this.tone);
+      this.tone.connect(this.gain);
       this.gain.connect(this.ctx.destination);
       this.applyVolume();
     }
@@ -133,6 +141,19 @@ export class LobbyMusic {
     this.ducked = on;
     this.recording = on;
     this.applyVolume();
+  }
+
+  /** Where the listener is: 1 and 20000 inside the club, less of both out on the terrace. */
+  setPlace(level: number, cutoff: number) {
+    if (Math.abs(level - this.place.level) < 0.005 && Math.abs(cutoff - this.place.cutoff) < 40) return;
+    this.place = { level, cutoff };
+    if (this.tone && this.ctx) this.tone.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.15);
+    this.applyVolume();
+  }
+
+  /** How loud other sounds should be to sit with the music (0 when muted, less while your mic is on). */
+  get loudness(): number {
+    return this.prefs.muted ? 0 : Math.sqrt(this.prefs.volume) * (this.ducked ? 0.35 : 1);
   }
 
   /** Pauses while the app is hidden (another tab, or the phone locked), and picks up after. */
@@ -204,7 +225,7 @@ export class LobbyMusic {
   private applyVolume() {
     if (this.gain && this.ctx) {
       const duck = this.ducked ? 0.35 : 1;
-      this.gain.gain.setTargetAtTime(gainFor(this.prefs.volume, this.prefs.muted) * duck, this.ctx.currentTime, 0.05);
+      this.gain.gain.setTargetAtTime(gainFor(this.prefs.volume, this.prefs.muted) * duck * this.place.level, this.ctx.currentTime, 0.05);
     }
   }
 }

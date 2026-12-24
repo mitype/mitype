@@ -12,13 +12,13 @@
 // Collisions use a separate set of plain hidden shapes (ClubColliders), built
 // once, so they never depend on quality settings or on anything loading.
 
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, MeshReflectorMaterial, RoundedBox, Sparkles } from '@react-three/drei';
 import { StaticCollider } from 'bvhecctrl';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
-import { ROOM, STALE_MS, seededRandom } from './lobbyMath';
+import { ROOM, STALE_MS, isOutside, seededRandom } from './lobbyMath';
 import {
   BAR, BAR_STOOLS, BENCHES, BENCH_SIZE, DJ_BOOTH, DJ_GEAR, DJ_SPOT, LOUNGES, PILLARS, PIT_POUFS,
   PIT_TABLE, PLANTERS, POUF_SIZE, SCREEN, SOFA_SIZE, STAGE, STEP_DEPTH, floorHeightAt, type Box,
@@ -31,6 +31,8 @@ import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
 import { BoothSigns, PlanterLights, TopicTables } from './ClubExtras';
 import { HOST_SPOT, HOST_RADIUS, Staff } from './ClubStaff';
 import { DART_PANEL } from './games/stations';
+import { GARDEN_DOOR } from './gardenLayout';
+import { TerraceColliders } from './GardenColliders';
 import { GameColliders } from './games/Games';
 import type { RemoteSample } from './useLobbyChannel';
 import { music } from './lobbyAudio';
@@ -113,7 +115,10 @@ export function ClubColliders() {
         <BoxCollider box={{ x: 0, z: ZC, w: W * 2 + 2, d: DEPTH + 2, h: 0.2, y: -0.2 }} />
         {/* walls */}
         <BoxCollider box={{ x: -W - 0.25, z: ZC, w: 0.5, d: DEPTH, h: 4 }} />
-        <BoxCollider box={{ x: W + 0.25, z: ZC, w: 0.5, d: DEPTH, h: 4 }} />
+        {/* the right wall, either side of the garden door */}
+        <BoxCollider box={{ x: W + 0.25, z: (Z0 + GARDEN_DOOR.z0) / 2, w: 0.5, d: GARDEN_DOOR.z0 - Z0, h: 4 }} />
+        <BoxCollider box={{ x: W + 0.25, z: (GARDEN_DOOR.z1 + Z1) / 2, w: 0.5, d: Z1 - GARDEN_DOOR.z1, h: 4 }} />
+        <TerraceColliders />
         <BoxCollider box={{ x: 0, z: Z0 - 0.25, w: W * 2, d: 0.5, h: 4 }} />
         <BoxCollider box={{ x: 0, z: Z1 + 0.25, w: W * 2, d: 0.5, h: 4 }} />
         {/* stage, and a gentle ramp over the steps so walking up is smooth */}
@@ -283,10 +288,10 @@ class ScreenFeed {
     const list: Array<{ x: number; z: number; boost: number }> = [];
     let dancers = 0;
     const me = crowd.self.current;
-    list.push({ x: me.x, z: me.z, boost: me.dancing ? 1 : me.gesture > 1 ? 0.8 : 0 });
+    if (!isOutside(me.x)) list.push({ x: me.x, z: me.z, boost: me.dancing ? 1 : me.gesture > 1 ? 0.8 : 0 });
     if (me.dancing) dancers++;
     for (const s of crowd.samples.current.values()) {
-      if (now - s.at > STALE_MS) continue;
+      if (now - s.at > STALE_MS || isOutside(s.pose.x)) continue;
       const p = s.pose;
       const lively = p.m ? 1 : p.g > 1 ? 0.8 : 0;
       if (p.m) dancers++;
@@ -394,7 +399,8 @@ varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vV;
 void main() {
-  float along = pow(vUv.y, 1.8);
+  // never below 0: at the edge of a beam vUv.y can dip under it, and one bad pixel would bloom the whole screen black
+  float along = pow(max(vUv.y, 0.0), 1.8);
   float edge = pow(abs(dot(vN, vV)), 2.2);
   gl_FragColor = vec4(uColor, along * edge * uOpacity);
 }`;
@@ -521,10 +527,17 @@ function Floor({ quality }: { quality: Quality }) {
   // big they show the LED wall everywhere. Keep them faint here: the floor's
   // shine comes from the lights in the room instead.
   const env = useThree((st) => st.scene.environment);
+  // The mirror draws the whole room a second time. Out on the terrace nobody
+  // can see it, so the floor turns into the plain polished one.
+  const [away, setAway] = useState(false);
+  useFrame(({ camera }) => {
+    const out = camera.position.x > W + (away ? 0.8 : 1.6);
+    if (out !== away) setAway(out);
+  });
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, ZC]}>
       <planeGeometry args={[W * 2, DEPTH]} />
-      {quality === 'high' ? (
+      {quality === 'high' && !away ? (
         <MeshReflectorMaterial
           map={tex.map}
           normalMap={tex.relief}
@@ -686,28 +699,32 @@ function SideWalls() {
         // The left wall has the back bar where the glass would be.
         const glassRuns = side < 0
           ? [[Z0, BAR.z0 - 0.6], [BAR.z1 + 0.6, Z1]]
-          : [[Z0, DART_PANEL.z0], [DART_PANEL.z1, Z1]];
+          : [[Z0, GARDEN_DOOR.z0], [GARDEN_DOOR.z1, DART_PANEL.z0], [DART_PANEL.z1, Z1]];
         return (
           <group key={side}>
-            {/* the room next door, seen through the glass */}
-            <mesh position={[side * (W + 3), GLASS_TOP / 2, ZC]} rotation={[0, -side * Math.PI / 2, 0]}>
-              <planeGeometry args={[DEPTH, GLASS_TOP]} />
-              <meshBasicMaterial map={views[si]} toneMapped={false} />
-            </mesh>
-            <mesh position={[side * (W + 1.5), 0, ZC]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[3, DEPTH]} />
-              <meshLambertMaterial color="#120c1a" />
-            </mesh>
-            {[-1, 1].map((end) => (
-              <mesh key={end} position={[side * (W + 1.5), GLASS_TOP / 2, end > 0 ? Z1 : Z0]} rotation={[0, end > 0 ? Math.PI : 0, 0]}>
-                <planeGeometry args={[3, GLASS_TOP]} />
-                <meshBasicMaterial color="#0d0918" />
-              </mesh>
-            ))}
-            <mesh position={[side * (W + 1.5), GLASS_TOP, ZC]} rotation={[Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[3, DEPTH]} />
-              <meshStandardMaterial color="#0a0810" />
-            </mesh>
+            {/* left: the room next door, seen through the glass. Right: the real terrace (Garden.tsx) */}
+            {side < 0 && (
+              <>
+                <mesh position={[side * (W + 3), GLASS_TOP / 2, ZC]} rotation={[0, -side * Math.PI / 2, 0]}>
+                  <planeGeometry args={[DEPTH, GLASS_TOP]} />
+                  <meshBasicMaterial map={views[si]} toneMapped={false} />
+                </mesh>
+                <mesh position={[side * (W + 1.5), 0, ZC]} rotation={[-Math.PI / 2, 0, 0]}>
+                  <planeGeometry args={[3, DEPTH]} />
+                  <meshLambertMaterial color="#120c1a" />
+                </mesh>
+                {[-1, 1].map((end) => (
+                  <mesh key={end} position={[side * (W + 1.5), GLASS_TOP / 2, end > 0 ? Z1 : Z0]} rotation={[0, end > 0 ? Math.PI : 0, 0]}>
+                    <planeGeometry args={[3, GLASS_TOP]} />
+                    <meshBasicMaterial color="#0d0918" />
+                  </mesh>
+                ))}
+                <mesh position={[side * (W + 1.5), GLASS_TOP, ZC]} rotation={[Math.PI / 2, 0, 0]}>
+                  <planeGeometry args={[3, DEPTH]} />
+                  <meshStandardMaterial color="#0a0810" />
+                </mesh>
+              </>
+            )}
             {glassRuns.map(([z0, z1], k) => (
               <group key={k}>
                 <mesh position={[x, GLASS_TOP / 2, (z0 + z1) / 2]} rotation={[0, side * Math.PI / 2, 0]} material={mats.glass}>
@@ -732,12 +749,15 @@ function SideWalls() {
               <planeGeometry args={[0.04, DEPTH]} />
             </mesh>
             {/* floor line glow along the glass */}
-            <mesh position={[x - side * 0.08, 0.02, ZC]} material={mats.pink}>
-              <boxGeometry args={[0.04, 0.03, DEPTH]} />
-            </mesh>
+            {(side < 0 ? [[Z0, Z1]] : [[Z0, GARDEN_DOOR.z0], [GARDEN_DOOR.z1, Z1]]).map(([z0, z1]) => (
+              <mesh key={z0} position={[x - side * 0.08, 0.02, (z0 + z1) / 2]} material={mats.pink}>
+                <boxGeometry args={[0.04, 0.03, z1 - z0]} />
+              </mesh>
+            ))}
           </group>
         );
       })}
+      <GardenDoorway frame={mats.frame} glass={mats.glass} />
       {/* pillars with a thin vertical light */}
       {PILLARS.map((p, i) => (
         <group key={i} position={[p.x, 0, p.z]}>
@@ -749,6 +769,48 @@ function SideWalls() {
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
+
+/** The open doorway to the terrace: a dark frame with a warm line of light, and glass doors slid back. */
+function GardenDoorway({ frame, glass }: { frame: THREE.Material; glass: THREE.Material }) {
+  const warm = useMemo(() => neon(new THREE.Color('#ffb566'), 2.2), []);
+  useEffect(() => () => warm.dispose(), [warm]);
+  const { x, z0, z1, height } = GARDEN_DOOR;
+  const w = z1 - z0;
+  return (
+    <group position={[x, 0, (z0 + z1) / 2]}>
+      {[-1, 1].map((s) => (
+        <group key={s}>
+          <mesh position={[0, height / 2, s * (w / 2 + 0.05)]} material={frame}>
+            <boxGeometry args={[0.24, height, 0.1]} />
+          </mesh>
+          <mesh position={[0, height / 2, s * (w / 2 - 0.006)]} material={warm}>
+            <boxGeometry args={[0.03, height - 0.02, 0.012]} />
+          </mesh>
+          {/* the sliding panel, parked behind the fixed glass */}
+          <mesh position={[0.07, height / 2, s * (w / 2 + 0.62)]} material={frame}>
+            <boxGeometry args={[0.04, height, 0.05]} />
+          </mesh>
+          <mesh position={[0.09, 1.05, s * (w / 2 + 0.14)]} material={warm}>
+            <boxGeometry args={[0.02, 0.4, 0.015]} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, height + 0.05, 0]} material={frame}>
+        <boxGeometry args={[0.24, 0.1, w + 0.2]} />
+      </mesh>
+      <mesh position={[0, height - 0.006, 0]} material={warm}>
+        <boxGeometry args={[0.03, 0.012, w]} />
+      </mesh>
+      <mesh position={[0, (height + 0.1 + GLASS_TOP) / 2, 0]} rotation={[0, Math.PI / 2, 0]} material={glass}>
+        <planeGeometry args={[w, GLASS_TOP - height - 0.1]} />
+      </mesh>
+      {/* threshold */}
+      <mesh position={[0.06, 0.004, 0]} material={frame}>
+        <boxGeometry args={[0.3, 0.012, w]} />
+      </mesh>
     </group>
   );
 }
