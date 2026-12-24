@@ -150,7 +150,7 @@ function groundShade(x: number, y: number, z: number): number {
   return Math.max(s, y > 0.2 ? 0.45 : 0.3);
 }
 
-export interface Terrace { group: THREE.Group; sway: { value: number }; bulbs: THREE.ShaderMaterial; dispose: () => void }
+export interface Terrace { group: THREE.Group; sway: { value: number }; bulbs: THREE.ShaderMaterial; /** The two leaves of the gate, hung from their posts. */ leaves: THREE.Mesh[]; /** What stands beyond the gate until the forest is there. */ ahead: THREE.Mesh; dispose: () => void }
 
 /** A curved block: between two radii and two angles (x = cos, z = sin), from y0 to y1. */
 function arcBlock(r0: number, r1: number, a0: number, a1: number, y0: number, y1: number, n: number): THREE.BufferGeometry {
@@ -202,7 +202,7 @@ export function buildTerrace(low: boolean): Terrace {
   const stoneCol = C('#dccbb2');
   const S = { tile: 3, shade: groundShade, cell };
   const paved: Array<readonly [number, number, number, number]> = [
-    PATHS.main, PATHS.games, PATHS.quiet, QUIET.floor, [PATHS.gate[0], PATHS.gate[1], PATHS.gate[2], TERRACE.z1 + 5],
+    PATHS.main, PATHS.games, PATHS.quiet, QUIET.floor, PATHS.gate,
     [12, 18.45, 1.45, 8.8], [12, 15.2, -3.2, -1.45],
   ];
   for (const r of paved) stone.ground(r[0], r[1], r[2], r[3], 0, stoneCol, S);
@@ -231,7 +231,9 @@ export function buildTerrace(low: boolean): Terrace {
   const hard = new Baker(field);
   const cutStone = new Baker(field);
   const beyond = C('#1c2a1c');
-  hard.ground(12.2, 110, TERRACE.z1, 100, -0.03, beyond, { cell: 4 });
+  // dark ground beyond the gate, until the forest is there (see Forest.tsx)
+  const front = new Baker(field);
+  front.ground(12.2, 110, TERRACE.z1, 100, -0.03, beyond, { cell: 4 });
   hard.ground(-40, 110, -100, TERRACE.z0, -0.03, beyond, { cell: 4 });
   hard.ground(TERRACE.x1, 110, TERRACE.z0, TERRACE.z1, -0.03, beyond, { cell: 3 });
   hard.ground(-40, 12.05, TERRACE.z0, -9, -0.03, beyond, { cell: 3 });
@@ -704,18 +706,27 @@ export function buildTerrace(low: boolean): Terrace {
 
   // --- the gate -----------------------------------------------------------------
   const G = GATE;
+  const leaves: THREE.Mesh[] = [];
   const bronze = C('#8a5f3c');
   for (const s of [-1, 1]) {
     hard.box(G.x + s * (G.w / 2 + 0.1), 1.2, G.z, 0.2, 2.4, 0.2, bronze, { seg: 0.3 });
     hard.box(G.x + s * (G.w / 2 + 0.1), 2.44, G.z, 0.28, 0.08, 0.28, bronze);
     // a leaf of the gate: rails and slim bars, taller toward the middle
+    const leaf = new Baker(field);
     for (let i = 0; i < 9; i++) {
       const u = (i + 0.5) / 9;
       const x = G.x + s * (G.w / 2) * (1 - u);
       const h = 1.25 + 0.42 * Math.sin(u * Math.PI / 2);
-      hard.box(x, h / 2 + 0.06, G.z, 0.03, h, 0.03, bronze, { seg: 0.3 });
+      leaf.box(x, h / 2 + 0.06, G.z, 0.03, h, 0.03, bronze, { seg: 0.3 });
     }
-    for (const y of [0.2, 1.05]) hard.box(G.x + s * G.w / 4, y, G.z, G.w / 2 - 0.03, 0.05, 0.045, bronze, { seg: 0.3 });
+    for (const y of [0.2, 1.05]) leaf.box(G.x + s * G.w / 4, y, G.z, G.w / 2 - 0.03, 0.05, 0.045, bronze, { seg: 0.3 });
+    // it hangs from its post, and swings away from you
+    const hinge = G.x + s * (G.w / 2);
+    const swing = new THREE.Mesh(keep(leaf.build().translate(-hinge, 0, -G.z)), plain);
+    swing.position.set(hinge, 0, G.z);
+    swing.userData.noBake = true;
+    group.add(swing);
+    leaves.push(swing);
   }
   const arch = (r: number, z: number) => Array.from({ length: 9 }, (_, i) => { const a = Math.PI * (i / 8); return V(G.x - Math.cos(a) * r, 2.4 + Math.sin(a) * 0.95, z); });
   hard.add(limb(arch(G.w / 2 + 0.1, G.z - 0.08), 0.03, 0.03, 6, 30), new THREE.Matrix4(), bronze);
@@ -729,7 +740,7 @@ export function buildTerrace(low: boolean): Terrace {
     const z = G.z + 0.6 + rand() * 4.2;
     const c = rand() < 0.68 ? C('#27d8d0', 0.75) : C('#8f6bff', 0.95);
     const bud = new THREE.LatheGeometry([[0.001, 0], [0.16, 0.05], [0.24, 0.3], [0.2, 0.62], [0.1, 0.88], [0.001, 1]].map(([a, b]) => new THREE.Vector2(a, b)), 12);
-    hard.add(bud, place(x, 0, z, (rand() - 0.5) * 0.4, rand() * 6, (rand() - 0.5) * 0.4, h), C('#000'), { glow: c });
+    front.add(bud, place(x, 0, z, (rand() - 0.5) * 0.4, rand() * 6, (rand() - 0.5) * 0.4, h), C('#000'), { glow: c });
   }
 
   // --- planting ------------------------------------------------------------------
@@ -737,6 +748,7 @@ export function buildTerrace(low: boolean): Terrace {
   addPlants({ low, field, group, hard, rand, jitter, keep, addMesh, plain, sway });
 
   addMesh(hard, plain, false);
+  const ahead = addMesh(front, plain);
   addMesh(cutStone, mapped(grainTexture()));
   addMesh(soften, both);
   addMesh(waiting, mapped(lanternPaperTexture(), THREE.DoubleSide));
@@ -773,7 +785,7 @@ export function buildTerrace(low: boolean): Terrace {
   spots.forEach((m, i) => { bulbMesh.setMatrixAt(i, m); capMesh.setMatrixAt(i, m.clone().multiply(lift)); });
   for (const m of [bulbMesh, capMesh]) { m.computeBoundingSphere(); m.userData.noBake = true; trash.push(m); group.add(m); }
 
-  return { group, sway, bulbs, dispose: () => trash.forEach((t) => t.dispose()) };
+  return { group, sway, bulbs, leaves, ahead, dispose: () => trash.forEach((t) => t.dispose()) };
 }
 
 /** Amber glass with a white hot filament inside. */

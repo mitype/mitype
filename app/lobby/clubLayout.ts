@@ -16,6 +16,7 @@
 import { ROOM, type Seat } from './lobbyMath';
 import { SECTIONAL_SEAT, boothSeats } from './games/stations';
 import { TERRACE_SEATS, terraceHeightAt } from './gardenLayout';
+import { CANOE_SEATS } from './canoes';
 
 export interface Box { x: number; z: number; w: number; d: number; h: number; y?: number }
 export interface Spot { x: number; z: number; r: number }
@@ -122,6 +123,7 @@ export const SEATS: Seat[] = [
   })),
   ...boothSeats().map((b) => ({ ...b, height: SECTIONAL_SEAT, ...exitFrom(b, 0.95) })),
   ...TERRACE_SEATS,
+  ...CANOE_SEATS,
 ];
 
 /** True when standing at the bar counter, close enough to order a drink. */

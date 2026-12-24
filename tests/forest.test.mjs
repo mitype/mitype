@@ -1,0 +1,212 @@
+// Tests for the garden gate, the boardwalk, the dock, the canoe rides and who
+// can hear whom out on the river. Run with: npm test
+import { test } from 'node:test';
+import { register } from 'node:module';
+
+register('./ts-resolve.mjs', import.meta.url);
+import assert from 'node:assert/strict';
+
+const path = await import('../app/lobby/forestPath.ts');
+const layout = await import('../app/lobby/forestLayout.ts');
+const math = await import('../app/lobby/lobbyMath.ts');
+const garden = await import('../app/lobby/gardenLayout.ts');
+const club = await import('../app/lobby/clubLayout.ts');
+const social = await import('../app/lobby/socialMath.ts');
+const boats = await import('../app/lobby/canoes.ts');
+const audio = await import('../app/lobby/gardenAudio.ts');
+const { WALK_LINE, WALK_LENGTH, WALK_WIDTH, DOCK, CANOES, RIVER_LINE, WATER_Y } = path;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+test('the boardwalk sweeps from the gate to the dock with no sharp corners', () => {
+  assert.ok(dist(WALK_LINE[0], garden.GATE) < 0.3);
+  assert.ok(WALK_LENGTH > 80 && WALK_LENGTH < 120);
+  let turned = 0;
+  for (let i = 4; i < WALK_LINE.length; i++) {
+    const [a, b] = [WALK_LINE[i - 4], WALK_LINE[i]];
+    const bend = Math.abs(Math.atan2(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz));
+    turned += bend / 4;
+    assert.ok(bend < 0.42, `a bend of ${bend} at ${b.s} m`);
+  }
+  assert.ok(turned > 5, 'it should swirl, not run straight');
+});
+
+test('people beyond the gate stay on the boards', () => {
+  for (const p of WALK_LINE) {
+    if (p.s < 1.2) continue;
+    assert.deepEqual(math.clampToRoom(p.x, p.z), [p.x, p.z]);
+    if (p.s < 9) continue;
+    // 6 m off to the side comes back to the boards (or, by the river, to a canoe's water)
+    const [x, z] = math.clampWalkTarget(p.x - p.dz * 6, p.z + p.dx * 6);
+    const onDock = x >= DOCK.x0 && x <= DOCK.x1 && z >= DOCK.z0 && z <= DOCK.z1;
+    assert.ok(onDock || path.walkDistance(x, z).d < WALK_WIDTH / 2, `${x}, ${z}`);
+  }
+  // the terrace and the club are just as they were
+  assert.deepEqual(math.clampToRoom(20, 5), [20, 5]);
+  assert.equal(math.clampToRoom(20, 40)[1] > 12, true);
+  assert.deepEqual(math.clampToRoom(1, 2), [1, 2]);
+  // nobody walks through the fence
+  for (const x of [15, 20, 25, 35, 40]) assert.ok(math.clampToRoom(x, 11.8)[1] <= 11.6);
+});
+
+test('the ground never pokes through the boards or the dock, and the canoes float', () => {
+  for (const p of WALK_LINE) for (const o of [-1.1, -0.5, 0, 0.5, 1.1]) {
+    const [x, z] = [p.x - p.dz * o, p.z + p.dx * o];
+    assert.ok(layout.land(x, z) < path.deckHeight(p.s) - 0.03, `ground at ${x}, ${z}`);
+  }
+  for (let x = DOCK.x0; x <= DOCK.x1; x += 0.4) for (let z = DOCK.z0; z <= DOCK.z1; z += 0.4) assert.ok(layout.land(x, z) < -0.1, `ground at ${x}, ${z}`);
+  for (const c of CANOES) for (let o = -c.length / 2; o <= c.length / 2; o += 0.3) for (const w of [-0.4, 0, 0.4]) assert.ok(layout.land(c.x + o, c.z + w) < WATER_Y - 0.1, `canoe ${c.id} is aground`);
+});
+
+test('a walk from the bar to the canoes follows the door, the gate and the boards', () => {
+  const via = garden.walkRoute(-7, 1, 33, 88.8);
+  const full = [{ x: -7, z: 1 }, ...via, { x: 33, z: 88.8 }];
+  const gate = via.findIndex((p) => p.z > 12);
+  assert.ok(gate > 0 && Math.abs(via[gate].x - garden.GATE.x) < 0.6);
+  for (let i = gate + 1; i < full.length; i++) {
+    for (let t = 0; t <= 1; t += 0.1) {
+      const [x, z] = [full[i - 1].x + (full[i].x - full[i - 1].x) * t, full[i - 1].z + (full[i].z - full[i - 1].z) * t];
+      const [cx, cz] = path.clampForest(x, z);
+      assert.ok(Math.hypot(cx - x, cz - z) < 0.05, `off the boards at ${x}, ${z}`);
+    }
+  }
+  // and home again
+  const back = garden.walkRoute(33, 88.8, 14, 0.2);
+  assert.ok(back.some((p) => Math.abs(p.z - 11) < 0.1 && Math.abs(p.x - garden.GATE.x) < 0.1));
+  // within the terrace nothing changed: no detour through the gate
+  assert.ok(garden.walkRoute(14, 0, 35, 0).every((p) => p.z < 12));
+});
+
+test('a tap goes through the open gate, but not through the fence', () => {
+  const G = garden.GATE;
+  const down = (ox, oz, tx, tz) => { const d = Math.hypot(tx - ox, 1.6, tz - oz); return garden.touchOutside(ox, 1.6, oz, (tx - ox) / d, -1.6 / d, (tz - oz) / d); };
+  const ahead = down(G.x, 8, G.x + 0.1, 18);
+  assert.ok(ahead && !ahead.solid && ahead.z > 16);
+  const fence = down(22, 8, 22, 18);
+  assert.ok(!fence || (fence.solid && fence.z < 12.1));
+  const p = path.walkAt(50);
+  const t = down(p.x - p.dx * 5, p.z - p.dz * 5, p.x, p.z);
+  assert.ok(t && !t.solid && dist(t, p) < 1);
+  assert.equal(garden.underfoot(p.x, p.z), 'wood');
+});
+
+test('canoes go all the way round, smoothly, down the middle of the river', () => {
+  for (const c of CANOES) {
+    const T = path.rideSeconds(c.id);
+    assert.ok(T > 90 && T < 240, `${T} seconds`);
+    let last = path.canoeAt(c.id, 0);
+    assert.ok(dist(last, c) < 0.05);
+    for (let s = 0.1; s <= T; s += 0.1) {
+      const p = path.canoeAt(c.id, s);
+      assert.ok(dist(p, last) < path.CANOE_SPEED * 0.1 * 1.6, `a jump at ${s}`);
+      const turn = Math.abs(Math.atan2(Math.sin(p.a - last.a), Math.cos(p.a - last.a)));
+      assert.ok(turn < 0.1, `a jerk of ${turn} at ${s}`);
+      // afloat along its whole length
+      for (const o of [-0.45, 0, 0.45]) assert.ok(layout.land(p.x + Math.cos(p.a) * c.length * o, p.z + Math.sin(p.a) * c.length * o) < WATER_Y - 0.04, `aground at ${p.x}, ${p.z}`);
+      last = p;
+    }
+    // home beside its place, clear of the canoe waiting there
+    assert.ok(Math.abs(dist(last, c) - 1.45) < 0.1);
+  }
+});
+
+test('canoe seats are ordinary seats with somewhere dry to step out', () => {
+  const seats = club.SEATS.filter((s) => boats.isCanoeSeat(s.id));
+  assert.equal(seats.length, 6);
+  for (const s of seats) {
+    assert.deepEqual(path.clampForest(s.exitX, s.exitZ), [s.exitX, s.exitZ]);
+    const pose = math.encodePose(s.x, s.z, s.r, 's', { seatHeight: s.height });
+    assert.ok(Math.hypot(pose.x - s.x, pose.z - s.z) < 0.02, 'a pose in a canoe must not be moved');
+    assert.ok(math.decodePose(math.poseToWire(pose)));
+  }
+});
+
+test('a ride: leave, a fresh canoe comes in, back at the dock, round again', () => {
+  const c = new boats.Canoes();
+  const m = c.leave(1, 'member-one', 1000);
+  assert.ok(m);
+  assert.equal(c.leave(0, 'member-one', 2000), null, 'canoes leave one at a time');
+  const ride = c.find(c.mine);
+  assert.equal(c.moored(1, 1500), 0);
+  assert.equal(c.away(1500).length, 4);
+  assert.equal(c.moored(1, 1000 + 40000), 1);
+  assert.equal(c.moored(0, 1500), 1);
+  assert.equal(c.stage(ride, 20000), 'riding');
+  const end = 1000 + path.rideSeconds(1) * 1000 + 50;
+  assert.equal(c.stage(ride, end), 'back');
+  const again = c.again('member-one', end + 1000);
+  assert.ok(again);
+  assert.equal(c.rides.length, 1);
+  // the second trip starts from where the first one ended, not from a jump
+  const a = c.place(c.find(c.mine), end + 1000);
+  assert.ok(Math.abs(a.z - CANOES[1].z - 1.45) < 0.02);
+  assert.equal(c.moored(1, end + 1100), 1, 'the waiting canoe stays');
+});
+
+test('two phones agree on where the canoe is, and who is in which seat', () => {
+  const a = new boats.Canoes();
+  const b = new boats.Canoes();
+  a.taken = 'canoe-0-1';
+  b.taken = 'canoe-0-0';
+  const m = a.leave(0, 'member-a', 5000);
+  // the other phone's clock reads something else entirely, and the message takes 120 ms
+  const skew = 700000;
+  b.hear(m, 5120 + skew, b.taken);
+  assert.equal(b.mine, a.mine, 'everyone aboard goes along');
+  for (let t = 5200; t < 5000 + path.rideSeconds(0) * 1000; t += 200) {
+    const pa = a.place(a.find(a.mine), t);
+    const pb = b.place(b.find(b.mine), t + skew);
+    assert.ok(dist(pa, pb) < 0.25);
+    // a's place reaches b late; b must still see a in the back seat, never in b's own
+    const sent = path.canoeSeat(a.place(a.find(a.mine), t - 200), 0, 1);
+    const seen = b.seatOf('member-a', sent.x, sent.z, t + skew - 120, t + skew);
+    assert.ok(seen, `lost at ${t}`);
+    assert.ok(dist(seen, path.canoeSeat(pb, 0, 1)) < 0.01, `wrong seat at ${t}`);
+  }
+  // someone who arrives halfway hears it from the riders
+  const late = new boats.Canoes();
+  late.hear(a.beat(65000), 1000000, null);
+  assert.equal(late.mine, null);
+  assert.ok(dist(late.place(late.rides[0], 1000000), a.place(a.rides[0], 65000)) < 0.1);
+});
+
+test('nonsense from the network is ignored', () => {
+  const c = new boats.Canoes();
+  for (const m of [{ t: 'canoe' }, { t: 'canoe', id: 'x', b: 7, e: 0 }, { t: 'canoe', id: 'x', b: 0, e: -5 }, { t: 'canoe', id: 'x', b: 0, e: 1e12 }, { t: 'canoe', id: 'x'.repeat(200), b: 0, e: 0 }, { t: 'canoe', id: 5, b: 0, e: 0 }, { t: 'canoe', id: 'x', b: 0, e: NaN }]) c.hear(m, 1000, null);
+  assert.equal(c.rides.length, 0);
+  for (let i = 0; i < 50; i++) c.hear({ t: 'canoe', id: `r${i}`, b: 0, e: 0 }, 1000, null);
+  assert.ok(c.rides.length <= 10);
+  c.tidy(1000 + 60000);
+  assert.equal(c.rides.length, 0, 'rides nobody speaks for are forgotten');
+});
+
+test('a canoe is private: riders hear each other and nobody else', () => {
+  const c = new boats.Canoes();
+  c.leave(1, 'me', 0);
+  for (let t = 3000; t < 120000; t += 3000) {
+    const p = c.place(c.rides[0], t);
+    const [front, rear] = [path.canoeSeat(p, 1, 0), path.canoeSeat(c.place(c.rides[0], t - 400), 1, 3)];
+    assert.ok(social.canHear(front.x, front.z, rear.x, rear.z), `silent at ${t}`);
+    assert.ok(!social.canHear(front.x, front.z, 33, 88), 'heard from the dock');
+    assert.ok(!social.canHear(front.x, front.z, 20, 0), 'heard from the terrace');
+  }
+  // moored: the two canoes are separate rooms, and separate from the dock
+  const [a0, a1] = [boats.CANOE_SEATS[0], boats.CANOE_SEATS[1]];
+  const b3 = boats.CANOE_SEATS[5];
+  assert.ok(social.canHear(a0.x, a0.z, a1.x, a1.z));
+  assert.ok(!social.canHear(a0.x, a0.z, b3.x, b3.z));
+  assert.ok(!social.canHear(a0.x, a0.z, 30, 88));
+  // on the boards everyone can talk, as on the terrace
+  const [p, q] = [path.walkAt(40), path.walkAt(43)];
+  assert.ok(social.canHear(p.x, p.z, q.x, q.z));
+  for (const w of WALK_LINE) assert.ok(!path.inCanoe(w.x, w.z), `a walker counted as in a canoe at ${w.x}, ${w.z}`);
+});
+
+test('the club music is gone by the glowing forest', () => {
+  assert.ok(audio.musicOutside(30.15, 11).level > 0.02);
+  assert.equal(audio.musicOutside(32, 26).level, 0);
+  assert.equal(audio.musicOutside(0, 0).level, 1);
+});
+
+test('the underpasses leave room for heads', () => {
+  for (const u of path.UNDERPASSES) for (let i = u.from; i <= u.to; i++) assert.ok(RIVER_LINE[i].w > 2.9);
+});

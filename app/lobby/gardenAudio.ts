@@ -10,6 +10,8 @@
 import { onUserGesture, wakeContext } from './audioUnlock';
 import { FIRE, underfoot } from './gardenLayout';
 import { clamp, isOutside, seededRandom } from './lobbyMath';
+import { inCanoe, inForest, walkDistance } from './forestPath';
+import { FALLS, UNDERPASSES, RIVER_LINE, shore } from './forestLayout';
 
 export interface Place { level: number; cutoff: number }
 
@@ -18,7 +20,9 @@ export function musicOutside(x: number, z: number): Place {
   if (!isOutside(x)) return { level: 1, cutoff: 20000 };
   // distance from the speakers either side of the door
   const d = Math.hypot(x - 12, Math.max(0, Math.abs(z) - 1.4));
-  return { level: 0.62 * Math.exp(-d / 9.5), cutoff: clamp(9000 * Math.exp(-d / 7), 900, 9000) };
+  // past the gate it thins out, and by the first glowing plants it is gone
+  const lost = inForest(x, z) ? clamp(1 - (z - 12) / 11, 0, 1) : 1;
+  return { level: 0.62 * Math.exp(-d / 9.5) * lost, cutoff: clamp(9000 * Math.exp(-d / 7), 900, 9000) };
 }
 
 const RATE = 22050;
@@ -112,9 +116,51 @@ function crackle(ctx: AudioContext): AudioBuffer {
   return b;
 }
 
+/** Water moving over stones: a low murmur with small bright bubbles in it (9 seconds, no seam). */
+function murmur(ctx: AudioContext): AudioBuffer {
+  const n = RATE * 9;
+  const fade = RATE;
+  const b = ctx.createBuffer(2, n, RATE);
+  for (let ch = 0; ch < 2; ch++) {
+    const rand = seededRandom(301 + ch);
+    const raw = new Float32Array(n + fade);
+    let a = 0; let c = 0;
+    for (let i = 0; i < raw.length; i++) { const w = rand() * 2 - 1; a += (w - a) * 0.05; c += (w - c) * 0.17; raw[i] = (c - a) * 0.30 * (0.75 + 0.25 * Math.sin(i / 5200 + ch * 2)); }
+    for (let k = 0; k < 130; k++) {
+      const at = Math.floor(rand() * (n - 3000)); const f = 420 + rand() * 1300; const len = 500 + Math.floor(rand() * 1600); const v = 0.012 + 0.05 * rand() * rand();
+      for (let i = 0; i < len; i++) { const t = i / RATE; raw[at + i] += Math.sin(6.283 * (f + 900 * t) * t) * v * Math.sin((Math.PI * i) / len) * Math.exp((-2.5 * i) / len); }
+    }
+    const d = b.getChannelData(ch);
+    for (let i = 0; i < n; i++) { const k = i < fade ? i / fade : 1; d[i] = raw[i] * k + (i < fade ? raw[n + i] * (1 - k) : 0); }
+  }
+  return b;
+}
+
+/** A waterfall: a deep, wide rush (8 seconds, no seam). */
+function rush(ctx: AudioContext): AudioBuffer {
+  const n = RATE * 8;
+  const fade = RATE;
+  const b = ctx.createBuffer(2, n, RATE);
+  for (let ch = 0; ch < 2; ch++) {
+    const rand = seededRandom(331 + ch);
+    const raw = new Float32Array(n + fade);
+    let a = 0; let c = 0; let e = 0;
+    for (let i = 0; i < raw.length; i++) { const w = rand() * 2 - 1; a += (w - a) * 0.018; c += (w - c) * 0.10; e += (w - e) * 0.42; raw[i] = a * 1.5 + c * 0.42 + (e - c) * 0.13; }
+    const d = b.getChannelData(ch);
+    for (let i = 0; i < n; i++) { const k = i < fade ? i / fade : 1; d[i] = (raw[i] * Math.sqrt(k) + (i < fade ? raw[n + i] * Math.sqrt(1 - k) : 0)) * 0.55; }
+  }
+  return b;
+}
+
+/** Notes of the forest: a slow scale with no wrong turns in it. */
+const NOTES = [293.66, 329.63, 440, 493.88, 587.33, 659.25, 880, 987.77];
+const CAVE = RIVER_LINE.slice(UNDERPASSES[1].from, UNDERPASSES[1].to + 1);
+
 /** One footstep: a soft heel and a brush of the sole. Stone is firmer, grass is a rustle. */
-function footstep(ctx: AudioContext, grass: boolean, seed: number): AudioBuffer {
-  const n = Math.floor(RATE * (grass ? 0.17 : 0.13));
+function footstep(ctx: AudioContext, kind: 'stone' | 'grass' | 'wood', seed: number): AudioBuffer {
+  const grass = kind === 'grass';
+  const wood = kind === 'wood';
+  const n = Math.floor(RATE * (grass ? 0.17 : wood ? 0.2 : 0.13));
   const b = ctx.createBuffer(1, n, RATE);
   const d = b.getChannelData(0);
   const rand = seededRandom(seed);
@@ -127,6 +173,9 @@ function footstep(ctx: AudioContext, grass: boolean, seed: number): AudioBuffer 
     mid += (w - mid) * 0.4;
     d[i] = grass
       ? (mid - low) * 0.34 * Math.sin((Math.PI * i) / n) * (0.6 + 0.4 * rand())
+      : wood
+        // a hollow knock, the board's own note, and a brush of the sole
+        ? Math.sin(2 * Math.PI * (118 + seed * 5) * t) * 0.42 * Math.exp(-t * 34) + Math.sin(2 * Math.PI * (263 + seed * 9) * t) * 0.13 * Math.exp(-t * 52) + low * 0.7 * Math.exp(-t * 40) + (mid - low) * 0.09 * Math.exp(-Math.pow((t - 0.06) * 38, 2))
       : Math.sin(2 * Math.PI * (82 - 180 * t) * t) * 0.55 * Math.exp(-t * 60) + low * 0.9 * Math.exp(-t * 44) + (mid - low) * 0.12 * Math.exp(-Math.pow((t - 0.045) * 46, 2));
   }
   return b;
@@ -136,11 +185,12 @@ export class GardenSound {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private fire: GainNode | null = null;
-  private steps: { stone: AudioBuffer[]; grass: AudioBuffer[] } | null = null;
+  private steps: { stone: AudioBuffer[]; grass: AudioBuffer[]; wood: AudioBuffer[] } | null = null;
   private readonly stopListening: () => void;
   private walked = 0;
   private last: { x: number; z: number } | null = null;
   private count = 0;
+  private wild: { river: GainNode; falls: GainNode; echo: DelayNode; next: number } | null = null;
   private insideFor = 0;
   private loud = 0;
 
@@ -170,8 +220,9 @@ export class GardenSound {
     this.fire.connect(this.out);
     this.loop(crackle(ctx), 1, this.fire);
     this.steps = {
-      stone: [1, 2, 3, 4].map((s) => footstep(ctx, false, s)),
-      grass: [5, 6, 7, 8].map((s) => footstep(ctx, true, s)),
+      stone: [1, 2, 3, 4].map((s) => footstep(ctx, 'stone', s)),
+      grass: [5, 6, 7, 8].map((s) => footstep(ctx, 'grass', s)),
+      wood: [1, 2, 3, 4].map((s) => footstep(ctx, 'wood', s)),
     };
   }
 
@@ -203,8 +254,9 @@ export class GardenSound {
     this.out.gain.setTargetAtTime(this.loud, ctx.currentTime, 0.25);
     const d = Math.hypot(x - FIRE.x, z - FIRE.z);
     this.fire.gain.setTargetAtTime(0.85 * Math.exp(-d / 2.4), ctx.currentTime, 0.2);
-    // jumps (sitting down, arriving) are not steps
-    if (!outside || moved > 1.2) { this.walked = 0; return; }
+    this.forestSound(x, z, dt);
+    // jumps (sitting down, arriving) are not steps, and neither is a canoe ride
+    if (!outside || moved > 1.2 || inCanoe(x, z)) { this.walked = 0; return; }
     this.walked += moved;
     const speed = dt > 0 ? moved / dt : 0;
     const stride = speed > 2.6 ? 1.15 : 0.74;
@@ -214,7 +266,58 @@ export class GardenSound {
     }
   }
 
-  private play(kind: 'stone' | 'grass', volume: number) {
+  /** The river, the falls and the forest's own notes. Made the first time you go through the gate. */
+  private forestSound(x: number, z: number, dt: number) {
+    const { ctx, out } = this;
+    if (!ctx || !out) return;
+    const inside = inForest(x, z);
+    if (!inside && !this.wild) return;
+    if (!this.wild) {
+      const make = (b: AudioBuffer) => { const g = ctx.createGain(); g.gain.value = 0; g.connect(out); this.loop(b, 1, g); return g; };
+      const echo = ctx.createDelay(1);
+      echo.delayTime.value = 0.41;
+      const back = ctx.createGain();
+      back.gain.value = 0.46;
+      echo.connect(back); back.connect(echo); echo.connect(out);
+      this.wild = { river: make(murmur(ctx)), falls: make(rush(ctx)), echo, next: 2 };
+    }
+    const w = this.wild;
+    const to = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, ctx.currentTime, 0.5);
+    if (!inside) { to(w.river, 0); to(w.falls, 0); return; }
+    to(w.river, 0.85 * Math.exp(-Math.max(0, shore(x, z)) / 6));
+    let near = 0;
+    for (const f of FALLS) near = Math.max(near, f.w * 0.24 * Math.exp(-Math.max(0, Math.hypot(f.x - x, f.z - z) - 3) / 8.5));
+    // the two falls at the way out of the cave
+    const door = CAVE[CAVE.length - 1];
+    near = Math.max(near, 0.55 * Math.exp(-Math.hypot(door.x - x, door.z - z) / 5));
+    to(w.falls, Math.min(1, near));
+    w.next -= dt;
+    if (w.next > 0 || (!inCanoe(x, z) && walkDistance(x, z).s < 22)) return;
+    const cave = CAVE.some((p) => Math.hypot(p.x - x, p.z - z) < 4);
+    this.count++;
+    const r = seededRandom(this.count * 97 + 5);
+    w.next = cave ? 0.7 + r() * 1.6 : 3.5 + r() * 6;
+    const f = cave ? 900 + r() * 1500 : NOTES[Math.floor(r() * NOTES.length)];
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = r() * 1.6 - 0.8;
+    pan.connect(out);
+    pan.connect(w.echo);
+    const t = ctx.currentTime + 0.03;
+    // a drip in the cave; elsewhere, something like a glass bell a long way off
+    for (const [k, v, long] of (cave ? [[1, 0.05, 0.16]] : [[1, 0.040, 3.4], [2.76, 0.009, 1.6], [0.5, 0.016, 4.2]]) as Array<[number, number, number]>) {
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f * k, t);
+      if (cave) o.frequency.exponentialRampToValueAtTime(f * 1.7, t + 0.05);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(v, t + (cave ? 0.004 : 0.05));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + long);
+      o.connect(g); g.connect(pan);
+      o.start(t); o.stop(t + long + 0.05);
+    }
+  }
+
+  private play(kind: 'stone' | 'grass' | 'wood', volume: number) {
     const { ctx, out, steps } = this;
     if (!ctx || !out || !steps) return;
     const src = ctx.createBufferSource();

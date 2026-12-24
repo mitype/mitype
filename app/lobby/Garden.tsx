@@ -12,6 +12,7 @@ import { useFrame } from '@react-three/fiber';
 import type { Quality, SelfState } from './Club';
 import { buildTerrace, ORBS, type Terrace } from './gardenBuild';
 import { DECK, FIRE, GATE, terraceHeightAt } from './gardenLayout';
+import { forest } from './forestState';
 import { PLANT_LAYER } from './gardenPlants';
 import { NOISE, skyMaterial, starField, starMaterial } from './gardenSky';
 import { GardenSound, gardenSound, musicOutside } from './gardenAudio';
@@ -189,25 +190,6 @@ function moteGeometry(low: boolean): THREE.BufferGeometry {
   return g;
 }
 
-/** Soft coloured haze past the gate: a hint of the glowing forest to come. */
-function hazeMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
-    uniforms: { t: { value: 0 } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `
-      uniform float t; varying vec2 vUv; ${NOISE}
-      void main() {
-        vec2 p = vUv - vec2(0.5, 0.18);
-        float f = exp(-dot(p * vec2(2.6, 3.0), p * vec2(2.6, 3.0)) * 2.2);
-        float n = fbm(vUv * vec2(5.0, 3.0) + vec2(t * 0.05, -t * 0.03));
-        vec3 c = mix(vec3(0.04, 0.55, 0.55), vec3(0.30, 0.14, 0.75), smoothstep(0.25, 0.8, vUv.x + (n - 0.5) * 0.6));
-        float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x) * smoothstep(1.0, 0.7, vUv.y);
-        gl_FragColor = vec4(c * f * (0.35 + n) * edge * 0.95, 1.0);
-      }`,
-  });
-}
-
 // --- moving it all ------------------------------------------------------------------
 
 /** The Seven Oaks neon seal, on the outside wall over the door. */
@@ -245,6 +227,13 @@ function settle(c: Calm, m: THREE.ShaderMaterial, x: number, z: number, camera: 
 }
 /** The club's mirror floor leaves the terrace out: drawing it all twice cost more than its faint reflection was worth. */
 function onlyForYou(g: THREE.Object3D) { g.traverse((o) => o.layers.set(PLANT_LAYER)); }
+/** Opens the gate as the forest arrives, and takes away the dark ground that stood in for it. */
+function swingGate(t: Terrace, open: number, here: number) {
+  const a = open * open * (3 - 2 * open) * 1.75;
+  t.leaves[0].rotation.y = -a;
+  t.leaves[1].rotation.y = a;
+  t.ahead.visible = here < 0.98;
+}
 /** The sky goes with you, so it is always just as far away. */
 function follow(g: THREE.Object3D | null, camera: THREE.Camera) {
   camera.layers.enable(PLANT_LAYER);
@@ -272,7 +261,6 @@ export default function Garden({ quality, selfRef, sky, onReady }: { quality: Qu
       flame: flameMaterial(), flames: flameGeometry(low),
       orbs,
       mote: moteMaterial(), motes: moteGeometry(low),
-      haze: hazeMaterial(),
       seal: sealMaterial(),
     };
   }, [low]);
@@ -280,7 +268,7 @@ export default function Garden({ quality, selfRef, sky, onReady }: { quality: Qu
     fx.seal.map?.dispose();
     (fx.sky.uniforms.galaxy.value as THREE.Texture).dispose();
     fx.seal.dispose();
-    for (const x of [fx.sky, fx.dome, fx.star, fx.stars, fx.flame, fx.flames, fx.mote, fx.motes, fx.haze, fx.orbs.geometry, fx.orbs.material as THREE.Material, fx.orbs]) x.dispose();
+    for (const x of [fx.sky, fx.dome, fx.star, fx.stars, fx.flame, fx.flames, fx.mote, fx.motes, fx.orbs.geometry, fx.orbs.material as THREE.Material, fx.orbs]) x.dispose();
   }, [fx]);
   const heavens = useRef<THREE.Group>(null);
   const beat = useRef(0);
@@ -325,12 +313,12 @@ export default function Garden({ quality, selfRef, sky, onReady }: { quality: Qu
     setTime(fx.orbs.material as THREE.ShaderMaterial, t);
     setTime(fx.mote, t);
     setUniform(fx.mote, 'px', size.height * gl.getPixelRatio() * 0.8);
-    setTime(fx.haze, t);
+    swingGate(terrace, forest.gate, forest.here);
   });
 
   return (
-    <group>
-      <group ref={heavens}>
+    <group userData={{ veil: 'garden' }}>
+      <group ref={heavens} userData={{ unveiled: true }}>
         <mesh material={fx.sky} geometry={fx.dome} renderOrder={-10} userData={{ noBake: true }} frustumCulled={false} />
         <points material={fx.star} geometry={fx.stars} renderOrder={-9} userData={{ noBake: true }} frustumCulled={false} />
       </group>
@@ -339,9 +327,6 @@ export default function Garden({ quality, selfRef, sky, onReady }: { quality: Qu
       <primitive object={fx.orbs} userData={{ noBake: true }} />
       <points geometry={fx.motes} material={fx.mote} frustumCulled={false} renderOrder={7} userData={{ noBake: true }} />
       <WishLanterns sky={sky} />
-      <mesh material={fx.haze} position={[GATE.x, 1.6, GATE.z + 2.2]} userData={{ noBake: true }}>
-        <planeGeometry args={[8, 4]} />
-      </mesh>
       <mesh material={fx.seal} position={[12.21, 5.25, 0]} rotation={[0, Math.PI / 2, 0]} renderOrder={4} userData={{ noBake: true }}>
         <planeGeometry args={[1.95, 1.95]} />
       </mesh>

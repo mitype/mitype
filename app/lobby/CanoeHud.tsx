@@ -1,0 +1,66 @@
+'use client';
+// What you see on screen in a canoe: start the ride, how far along you are,
+// and at the end whether to go round again or step out.
+
+import { useEffect, useState } from 'react';
+import { ASHORE_AFTER, canoes, type CanoeStage } from './canoes';
+import { CANOES } from './forestPath';
+
+interface Props {
+  stage: CanoeStage;
+  /** Which canoe (while it waits at the dock). */
+  slot: number;
+  /** People sitting in it, you included. */
+  aboard: number;
+  onStart: () => void;
+  onAgain: () => void;
+  onLeave: () => void;
+}
+
+export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave }: Props) {
+  // a slow tick for the progress line and the short waits
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(performance.now()), 500);
+    return () => window.clearInterval(t);
+  }, []);
+  const [backAt, setBackAt] = useState<number | null>(null);
+  if (stage === 'back' && backAt === null && now > 0) setBackAt(now);
+  if (stage !== 'back' && backAt !== null) setBackAt(null);
+  const left = backAt === null ? ASHORE_AFTER : Math.max(0, Math.ceil(ASHORE_AFTER - (now - backAt) / 1000));
+  useEffect(() => { if (stage === 'back' && left === 0) onLeave(); }, [stage, left, onLeave]);
+
+  const wait = Math.ceil(canoes.wait(now));
+  const seats = CANOES[slot]?.seats ?? 2;
+  const ride = canoes.find(canoes.mine);
+
+  if (stage === 'riding') {
+    const k = ride ? canoes.progress(ride, now) : 0;
+    return (
+      <div className="so-canoe so-canoe-quiet" role="status" aria-label="Canoe ride">
+        <span className="so-canoe-line" aria-hidden="true"><i style={{ transform: `scaleX(${k.toFixed(3)})` }} /></span>
+      </div>
+    );
+  }
+  if (stage === 'back') {
+    return (
+      <div className="so-canoe" role="dialog" aria-label="Back at the dock">
+        <div className="so-canoe-title">Back at the dock</div>
+        <div className="so-canoe-row">
+          <button type="button" className="lb-action lb-action-game" onClick={onAgain} disabled={wait > 0}>{wait > 0 ? `Ride again in ${wait}` : 'Ride again'}</button>
+          <button type="button" className="lb-action" onClick={onLeave}>Exit</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="so-canoe" role="dialog" aria-label="Canoe">
+      <div className="so-canoe-title">{aboard === 1 ? `Just you so far, room for ${seats}` : `${aboard} of ${seats} aboard`}</div>
+      <div className="so-canoe-note">Only the people in this canoe can hear you.</div>
+      <div className="so-canoe-row">
+        <button type="button" className="lb-action lb-action-game" onClick={onStart} disabled={wait > 0}>{wait > 0 ? `Leaving in ${wait}` : 'Start the ride'}</button>
+        <button type="button" className="lb-action" onClick={onLeave}>Step out</button>
+      </div>
+    </div>
+  );
+}

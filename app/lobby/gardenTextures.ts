@@ -20,7 +20,7 @@ function repeating(c: HTMLCanvasElement): THREE.CanvasTexture {
 }
 
 /** Smooth random values that tile: `cells` bumps across, layered `octaves` deep, 0 to 1. */
-function tileNoise(size: number, cells: number, octaves: number, seed: number, stretch = 1): Float32Array {
+export function tileNoise(size: number, cells: number, octaves: number, seed: number, stretch = 1): Float32Array {
   const out = new Float32Array(size * size);
   let amp = 1;
   let total = 0;

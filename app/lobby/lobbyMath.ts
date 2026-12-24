@@ -1,5 +1,7 @@
-// Pure helpers for the lobby (/lobby). No imports, so the tests in
-// tests/lobby.test.mjs can load this file directly with Node.
+// Pure helpers for the lobby (/lobby), so the tests in tests/lobby.test.mjs
+// can load this file directly with Node.
+
+import { clampBeyond, inForest } from './forestPath';
 
 /**
  * The club. Metres. x runs left to right, z from the screen wall (back) to
@@ -25,6 +27,9 @@ export const OUTSIDE = {
   x0: 12.6, x1: 41.5, z0: -21.5, z1: 11.5,
   doorX0: 10.4, doorX1: 13.6, doorHalf: 0.8,
 } as const;
+
+/** The gap in the fence at the garden gate. */
+const GATEWAY = { x0: 29.35, x1: 30.95, z0: 11, z1: 12.8 } as const;
 
 /** True once someone has stepped out of the club. */
 export function isOutside(x: number): boolean {
@@ -85,9 +90,12 @@ export function clampToRoom(x: number, z: number, margin = 0.4): [number, number
     clamp(z, OUTSIDE.z0 + margin, OUTSIDE.z1 - margin),
   ];
   // whichever area is nearest (inside one of them, the point stays put)
+  const areas = [door, out];
+  // beyond the gate: the gateway itself, the boardwalk, the dock and the river
+  if (z > OUTSIDE.z1 - margin) areas.push([clamp(x, GATEWAY.x0, GATEWAY.x1), clamp(z, GATEWAY.z0, GATEWAY.z1)], clampBeyond(x, z, margin));
   let best = club;
   let bestD = Math.hypot(club[0] - x, club[1] - z);
-  for (const p of [door, out]) {
+  for (const p of areas) {
     const d = Math.hypot(p[0] - x, p[1] - z);
     if (d < bestD) { best = p; bestD = d; }
   }
@@ -433,7 +441,7 @@ export function showCamera(kind: ShowKind, x: number, y: number, z: number, r: n
   }
   // on the same side of the garden wall as you
   const mx = ROOM.walkHalfWidth - 0.25;
-  const [cx, cz] = isOutside(x)
+  const [cx, cz] = inForest(x, z) ? [px, pz] : isOutside(x)
     ? [clamp(px, OUTSIDE.x0 + 0.25, OUTSIDE.x1 - 0.25), clamp(pz, OUTSIDE.z0 + 0.25, OUTSIDE.z1 - 0.25)]
     : [clamp(px, -mx, mx), clamp(pz, ROOM.walkBack + 0.25, ROOM.walkFront - 0.25)];
   return [cx, clamp(py, 0.5, ROOM.ceiling - 0.4), cz, tx, ty, tz];

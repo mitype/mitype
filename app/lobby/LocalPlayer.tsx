@@ -19,6 +19,9 @@ import { touchOutside, walkRoute, type Step } from './gardenLayout';
 import { personAt, type OnScreen } from './socialMath';
 import { lanternAt, type Lantern } from './wishes';
 import type { SelfState } from './Club';
+import { bob, canoes, isCanoeSeat, type CanoeStage } from './canoes';
+import { CANOE_SEAT, DOCK, WATER_Y, inForest } from './forestPath';
+import { gateOpen } from './forestState';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
 import { makeDrink } from './houseDrink';
@@ -63,6 +66,8 @@ export interface PlayerStatus {
   danceStyle: number;
   /** The game you are standing next to, if any (station id). */
   station: string | null;
+  /** Sitting in a canoe: waiting at the dock, out on the river, or back again. */
+  canoe: CanoeStage | null;
 }
 
 const STOP_DISTANCE = 0.3;
@@ -108,6 +113,17 @@ function personUnder(x: number, y: number, w: number, h: number, cam: THREE.Came
 const reducedMotion = typeof window !== 'undefined'
   && typeof window.matchMedia === 'function'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Stepping down into a canoe is a longer reach than sitting in a chair. */
+function seatReach(x: number, z: number): number { return inForest(x, z) && z > DOCK.z0 ? 2.4 : 1.5; }
+
+/** People are posed for a seat this high, then lowered into the canoe (metres). */
+const CANOE_SIT = 0.45;
+/** Seats in a canoe that has just left cannot be taken. */
+function withAway(ids: Set<string>, now: number): Set<string> {
+  if (canoes.rides.length) for (const id of canoes.away(now)) ids.add(id);
+  return ids;
+}
 
 /** Eases the camera's field of view toward `target` degrees. */
 function setFov(cam: THREE.Camera, extra: number, dt: number) {
@@ -194,7 +210,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
   const dancing = useRef(false);
   const danceStyle = useRef(0);
   const occupied = useRef<{ ids: Set<string>; at: number }>({ ids: new Set(), at: 0 });
-  const status = useRef<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
+  const status = useRef<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null, canoe: null });
   const mug = useRef<THREE.Group>(null);
   const ring = useRef<THREE.Mesh>(null);
   const [seated, setSeated] = useState(false);
@@ -236,6 +252,9 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       ctl.resetLinVel();
       pos.set(spawn[0], PLAYER_CENTER_Y + 0.3, spawn[1]);
     }
+
+    // The garden gate stays shut until the forest beyond it is ready.
+    if (!gateOpen() && pos.z > 11.3 && pos.z < 14 && isOutside(pos.x)) pos.z = 11.3;
 
     // At a game: the camera glides to the game's view and the body stays at its spot.
     const gv = gameView.current;
@@ -317,7 +336,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     // Who is sitting where (checked a few times a second).
     if (now - occupied.current.at > 300) {
       occupied.current = {
-        ids: occupiedSeats(SEATS, [...samples.current.values()].map((s) => s.pose)),
+        ids: withAway(occupiedSeats(SEATS, [...samples.current.values()].map((s) => s.pose)), now),
         at: now,
       };
     }
@@ -340,18 +359,33 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       setSeated(true);
     };
 
+    // In a canoe, your seat goes where the canoe goes, and your view turns with it.
+    let canoe: CanoeStage | null = null;
+    canoes.taken = seat.current && isCanoeSeat(seat.current.id) ? seat.current.id : null;
+    if (seat.current && isCanoeSeat(seat.current.id)) {
+      const was = seat.current;
+      const ride = canoes.find(canoes.mine);
+      canoe = ride ? canoes.stage(ride, now) : 'moored';
+      const at = canoes.seatNow(was.id, now);
+      const m = bob(1.7, state.clock.elapsedTime);
+      seat.current = { ...was, x: at.x, z: at.z, r: at.r, height: WATER_Y + CANOE_SEAT + m.y };
+      look.yaw = wrapAngle(look.yaw + wrapAngle(at.r - was.r));
+      if (canoe === 'riding') acts.sitRequest = false;
+    }
+
     // Sit down, or stand up.
     if (acts.sitRequest) {
       acts.sitRequest = false;
       const current = seat.current;
       if (current) {
+        if (isCanoeSeat(current.id)) canoes.ashore();
         seat.current = null;
         ctl.resetLinVel();
         const floor = floorHeightAt(current.exitX, current.exitZ);
         pos.set(current.exitX, floor + PLAYER_CENTER_Y + 0.05, current.exitZ);
         setSeated(false);
       } else {
-        const s = nearestFreeSeat(SEATS, pos.x, pos.z, occupied.current.ids);
+        const s = nearestFreeSeat(SEATS, pos.x, pos.z, occupied.current.ids, seatReach(pos.x, pos.z));
         if (s) sitOn(s);
       }
     }
@@ -414,7 +448,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     const wantZ = (sitting ? sitting.z : pos.z) + fwdZ * EYE_FORWARD;
     const wantY = sitting ? sitting.height + SEATED_EYE : pos.y - PLAYER_CENTER_Y + EYE_HEIGHT;
     if (!eye.current) eye.current = new THREE.Vector3(wantX, wantY, wantZ);
-    const ek = damp(sitting || seated ? 7 : 14, dt);
+    const ek = damp(canoe === 'riding' ? 40 : sitting || seated ? 7 : 14, dt);
     eye.current.set(lerp(eye.current.x, wantX, ek), lerp(eye.current.y, wantY, ek), lerp(eye.current.z, wantZ, ek));
     // While walking, follow the body exactly sideways (only smooth the height).
     if (!sitting && !seated) eye.current.set(wantX, eye.current.y, wantZ);
@@ -474,13 +508,13 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     const sb = selfBody.current;
     if (sb) {
       sb.visible = true;
-      if (sitting) sb.position.set(sitting.x, 0, sitting.z);
+      if (sitting) sb.position.set(sitting.x, canoe ? sitting.height - CANOE_SIT : 0, sitting.z);
       else sb.position.set(pos.x, floorY, pos.z);
       sb.rotation.set(0, yaw, 0);
     }
     const fig = selfFig.current;
     fig.a = sitting ? 's' : running ? 'r' : walking ? 'w' : 'i';
-    fig.h = sitting ? sitting.height : 0;
+    fig.h = sitting ? (canoe ? CANOE_SIT : sitting.height) : 0;
     fig.g = gesture;
     fig.e = gesture === 1;
     fig.m = dancing.current;
@@ -632,7 +666,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     }
 
     // Tell the buttons what to offer, only when something changes.
-    const nearSeat = sitting ? null : nearestFreeSeat(SEATS, pos.x, pos.z, occupied.current.ids);
+    const nearSeat = sitting ? null : nearestFreeSeat(SEATS, pos.x, pos.z, occupied.current.ids, seatReach(pos.x, pos.z));
     const canSit = !!nearSeat;
     const near = sitting ? null : stationNear(pos.x, pos.z)?.id ?? null;
 
@@ -654,8 +688,8 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     me.dancing = dancing.current;
     me.gesture = gesture;
     const st = status.current;
-    if (st.canSit !== canSit || st.seated !== !!sitting || st.atBar !== atBar || st.drink !== drink.current || st.dancing !== dancing.current || st.danceStyle !== danceStyle.current || st.station !== near) {
-      status.current = { canSit, seated: !!sitting, atBar, drink: drink.current, dancing: dancing.current, danceStyle: danceStyle.current, station: near };
+    if (st.canSit !== canSit || st.seated !== !!sitting || st.atBar !== atBar || st.drink !== drink.current || st.dancing !== dancing.current || st.danceStyle !== danceStyle.current || st.station !== near || st.canoe !== canoe) {
+      status.current = { canSit, seated: !!sitting, atBar, drink: drink.current, dancing: dancing.current, danceStyle: danceStyle.current, station: near, canoe };
       onStatus(status.current);
     }
 

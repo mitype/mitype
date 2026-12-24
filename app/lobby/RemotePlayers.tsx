@@ -17,6 +17,8 @@ import { GlowTag, SpeechBubble, type TagStyle } from './Social';
 import type { RemoteSample } from './useLobbyChannel';
 import type { LobbyVoice } from './lobbyVoice';
 import { floorHeightAt } from './clubLayout';
+import { canoes } from './canoes';
+import { CANOE_SEAT, WATER_Y, inCanoe } from './forestPath';
 import { INTERP_DELAY_MS, STALE_MS, clamp, damp, interpolateXZ, lerp, lerpAngle, tagText } from './lobbyMath';
 
 interface Props {
@@ -48,6 +50,9 @@ function placeTag(tag: THREE.Group | null, y: number, scale: number) {
   tag.position.y = y;
   tag.scale.setScalar(scale);
 }
+
+/** Roughly how long a message takes to arrive (ms). */
+const WIRE_MS = 120;
 
 function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
   id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string; look?: Look; tagStyle?: TagStyle;
@@ -89,6 +94,18 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
 
     const [ix, iz] = interpolateXZ(s.prev, { x, z, at: s.at }, now - INTERP_DELAY_MS);
     // Sitting heights are absolute (seat height); standing follows the floor (the stage is raised).
+    // in a canoe: always in the seat you see, however late their messages are
+    const afloat = a === 's' && inCanoe(x, z);
+    const aboard = afloat ? canoes.seatOf(id, x, z, s.at - WIRE_MS, now) : null;
+    if (!afloat) canoes.release(id);
+    if (aboard) {
+      state.current.h = 0.45;
+      g.position.set(aboard.x, WATER_Y + CANOE_SEAT - 0.45, aboard.z);
+      g.rotation.y = aboard.r;
+      placed.current = true;
+      placeTag(tag.current, 0.45 + 1.32, clamp(Math.hypot(camera.position.x - aboard.x, camera.position.z - aboard.z) / 6, 1, 2.6));
+      return;
+    }
     const floorY = a === 's' ? 0 : floorHeightAt(ix, iz);
     const jump = Math.hypot(g.position.x - x, g.position.z - z) > 4;
     if (!placed.current || jump) {

@@ -17,6 +17,7 @@
 //         x = 12                            (boardwalk)          x = 42
 
 import type { Box, Spot } from './clubLayout';
+import { boardwalkRoute, forestFloor, inForest } from './forestPath';
 
 /** The opening in the club's right wall. */
 export const GARDEN_DOOR = { x: 12, z0: -1.1, z1: 1.1, height: 2.75 } as const;
@@ -223,6 +224,7 @@ const inBox = (x: number, z: number, x0: number, x1: number, z0: number, z1: num
 /** Height of the ground outside: the deck, its steps, or 0. */
 export function terraceHeightAt(x: number, z: number): number {
   if (inBox(x, z, DECK.x0, DECK.x1, DECK.z0, DECK.z1)) return DECK.height;
+  if (inForest(x, z)) return forestFloor(x, z);
   const run = DECK_STEPS.depth * DECK_STEPS.count;
   if (inBox(x, z, DECK_STEPS.x0, DECK_STEPS.x1, DECK.z1, DECK.z1 + run)) return DECK.height * (1 - (z - DECK.z1) / run);
   return 0;
@@ -396,12 +398,20 @@ const CLUB_TO_DOOR: Step[] = [{ x: 0.3, z: 9 }, { x: 2.9, z: 6.8 }, { x: 3.2, z:
 const DOOR_TO_LANES: Step[] = [{ x: 0.3, z: 16.9 }, { x: -7.9, z: 16.9 }];
 const DOOR_IN: Step = { x: 11, z: 0 };
 const DOOR_OUT: Step = { x: 13.3, z: 0 };
+const GATE_IN: Step = { x: GATE.x, z: 11 };
+const GATE_OUT: Step = { x: GATE.x, z: 12.9 };
 
 /** The corners to walk round from one spot to another (empty when it is a straight walk). */
 export function walkRoute(x: number, z: number, tx: number, tz: number): Step[] {
   const inside = x < 12.2;
   const toInside = tx < 12.2;
   if (inside && toInside) return [];
+  // beyond the gate there is only the boardwalk to follow
+  const far = !inside && inForest(x, z);
+  const toFar = !toInside && inForest(tx, tz);
+  if (far && toFar) return boardwalkRoute(x, z, tx, tz);
+  if (far) return [...boardwalkRoute(x, z, GATE.x, GATE.z), GATE_OUT, GATE_IN, ...walkRoute(GATE_IN.x, GATE_IN.z, tx, tz)];
+  if (toFar) return [...walkRoute(x, z, GATE_IN.x, GATE_IN.z), GATE_IN, GATE_OUT, ...boardwalkRoute(GATE.x, GATE.z, tx, tz)];
   if (!inside && !toInside) return outsideRoute(x, z, tx, tz);
   if (inside) {
     const lead = CLUB_TO_DOOR.filter((_, i) => (z > 9.5 ? true : z > 4.8 ? i > 0 : i > 2 && x < 5));
@@ -414,7 +424,8 @@ export function walkRoute(x: number, z: number, tx: number, tz: number): Step[] 
 }
 
 /** What is underfoot outside, for the sound of steps. */
-export function underfoot(x: number, z: number): 'stone' | 'grass' {
+export function underfoot(x: number, z: number): 'stone' | 'grass' | 'wood' {
+  if (inForest(x, z)) return 'wood';
   const on = (r: readonly [number, number, number, number]) => inBox(x, z, r[0], r[1], r[2], r[3]);
   if (Object.values(PATHS).some(on) || on(QUIET.floor) || inWishCircle(x, z)) return 'stone';
   if (inBox(x, z, 12, 18.45, 1.45, 8.8) || inBox(x, z, 12, 15.2, -3.2, -1.45)) return 'stone';
@@ -479,12 +490,22 @@ export interface Touch { x: number; z: number; y: number; solid: boolean }
  */
 export function touchOutside(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far = 40): Touch | null {
   const STEP = 0.06;
+  let past = inForest(ox, oz);
   for (let t = 0.3; t < far; t += STEP) {
     const x = ox + dx * t;
     const y = oy + dy * t;
     const z = oz + dz * t;
-    if (y <= terraceHeightAt(x, z)) return { x, z, y: 0, solid: false };
+    if (!past && z <= TERRACE.z1 && y <= terraceHeightAt(x, z)) return { x, z, y: 0, solid: false };
     if (y > 4.2 && dy > 0) return null;
+    // through the gate in either direction, or stopped by the fence beside it
+    if ((z > TERRACE.z1) !== past && x > 13) {
+      past = z > TERRACE.z1;
+      if (Math.abs(x - GATE.x) > GATE.w / 2) return y < TERRACE.fence ? { x, z: TERRACE.z1 + (past ? -0.1 : 0.4), y, solid: true } : null;
+    }
+    if (past) {
+      if (y <= 0.12) return { x, z, y: 0, solid: false };
+      continue;
+    }
     const beyond = x > TERRACE.x1 || z < TERRACE.z0 || z > TERRACE.z1 || (x < 12.2 && z < -9);
     if (beyond) { if (y < TERRACE.fence) return { x, z, y, solid: true }; continue; }
     if (y > 3) continue;

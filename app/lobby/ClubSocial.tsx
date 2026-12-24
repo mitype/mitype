@@ -174,7 +174,7 @@ interface MenuProps {
   onQuiet: (on: boolean) => void;
   canStartTrivia: boolean;
   onStartTrivia: () => void;
-  onGo: (where: 'stage' | 'games' | 'bar' | 'terrace' | 'wish') => void;
+  onGo: (where: 'stage' | 'games' | 'bar' | 'terrace' | 'wish' | 'walk' | 'dock') => void;
   onClose: () => void;
 }
 
@@ -200,6 +200,8 @@ export function ClubMenu({ myId, stats, board, quiet, onQuiet, canStartTrivia, o
       </div>
       <button type="button" className="so-btn so-outside" onClick={() => onGo('terrace')}>Walk out to the terrace</button>
       <button type="button" className="so-btn so-outside" onClick={() => onGo('wish')}>Go to the wish circle</button>
+      <button type="button" className="so-btn so-outside" onClick={() => onGo('walk')}>Go to the garden gate</button>
+      <button type="button" className="so-btn so-outside" onClick={() => onGo('dock')}>Walk to the canoes</button>
       <label className="so-quiet">
         <input type="checkbox" checked={quiet} onChange={(e) => onQuiet(e.target.checked)} />
         <span>

@@ -385,8 +385,8 @@ export function addPlants(kit: Kit): void {
   for (let x = 10; x < 47; x += 3.7) ring(x + (treeRand() - 0.5) * 1.4, TERRACE.z0 - 3.0 - treeRand() * 1.6);
   for (let z = -19.5; z < 12; z += 3.7) if (Math.abs(z - 1) > 2.6) ring(TERRACE.x1 + 3.0 + treeRand() * 1.8, z + (treeRand() - 0.5) * 1.4);
   for (const x of [13.8, 17.6, 21.4, 25.2, 35.2, 39.2, 43.2]) ring(x, TERRACE.z1 + 3.0 + treeRand() * 1.4);
-  ring(26.6, 18.4);
-  ring(34.2, 18.6);
+  ring(24.6, 18.4);
+  ring(37.2, 18.6);
   for (const [x, z, h, r] of outside) {
     wood.add(limb([V(x, 0, z), V(x + 0.1, h * 0.4, z), V(x, h * 0.85, z + 0.1)], 0.2, 0.1, 6, 5, 0.1), IDENTITY, C('#4a3d34'));
     farCrown(x, h, z, r, r * 0.86, 250, 0.8, far, 0.4, clearOfFence);

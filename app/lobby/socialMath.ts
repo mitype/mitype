@@ -4,6 +4,7 @@
 
 import { LOUNGES } from './clubLayout';
 import { BOOTHS } from './games/stations';
+import { inCanoe, sameCanoe } from './forestPath';
 
 // --- private booths --------------------------------------------------------------
 // Inside a booth, only people in the same booth hear your voice and read your
@@ -34,6 +35,10 @@ export function boothAt(x: number, z: number): string | null {
 
 /** Can two people hear each other (voice) and read each other's chat? */
 export function canHear(ax: number, az: number, bx: number, bz: number): boolean {
+  // a canoe is private too: only the people sitting in it hear each other
+  const a = inCanoe(ax, az);
+  const b = inCanoe(bx, bz);
+  if (a || b) return a && b && sameCanoe(ax, az, bx, bz);
   return boothAt(ax, az) === boothAt(bx, bz);
 }
 

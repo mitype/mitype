@@ -33,7 +33,7 @@ import type { PoolAim } from './games/Pool3D';
 import type { DartAim } from './games/Darts3D';
 import type { BowlAim } from './games/Bowling3D';
 import { BakedShadows } from './BakedShadows';
-import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, spawnFor, tagText, withinChat, wrapAngle, yawToward } from './lobbyMath';
+import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, isOutside, spawnFor, tagText, withinChat, wrapAngle, yawToward } from './lobbyMath';
 import { useRouter } from 'next/navigation';
 import { flickerNeonOn } from './Club';
 import { DjTagSwitch, staffSay, staffServe, staffWave } from './ClubStaff';
@@ -46,6 +46,10 @@ import { WISH_GAP_MS, cleanWish, lanternFrom, withLantern, type Lantern } from '
 import { WISH_STAND, inWishCircle } from './gardenLayout';
 import { gardenSound } from './gardenAudio';
 import { PERKS } from './clubPerks';
+import { canoes, CANOE_SEATS } from './canoes';
+import { CanoeHud } from './CanoeHud';
+import { forest } from './forestState';
+import { DOCK, inCanoe, inForest, sameCanoe } from './forestPath';
 import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
 import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, WishPanel, type DrinkChoice, type Toast } from './ClubSocial';
 import { TriviaPanel, useTrivia } from './TriviaGame';
@@ -64,6 +68,9 @@ import type { RemoteSample } from './useLobbyChannel';
 // The terrace outside is its own download, fetched once the club is up. If it
 // cannot load, the club carries on without it.
 type GardenModule = { default: (props: { quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky>; onReady?: () => void }) => React.ReactNode };
+/** The forest beyond the garden gate: fetched only once someone steps outside. */
+type ForestModule = { default: (props: { quality: Quality; built: Quality; selfRef: React.MutableRefObject<SelfState> }) => React.ReactNode };
+const Forest = lazy((): Promise<ForestModule> => import('./Forest').catch((): ForestModule => { forest.failed = true; return { default: () => null }; }));
 /** If the garden cannot load, the club opens without it. */
 function NoGarden({ onReady }: { onReady?: () => void }) {
   useEffect(() => { onReady?.(); }, [onReady]);
@@ -79,6 +86,7 @@ const TOUCH_TIPS = [
   'Tap someone to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
   'Step out the garden door to sit by the fire, or follow the path to the wish circle and light a lantern.',
+  'Go through the garden gate and follow the boardwalk. At the dock, take a seat in a canoe.',
 ];
 const DESKTOP_TIPS = [
   'Click to look around. Esc lets go of the mouse.',
@@ -88,6 +96,7 @@ const DESKTOP_TIPS = [
   'Aim at someone and click to see their profile, wave or message them.',
   'Walk up to a game in the game room to play.',
   'Step out the garden door to sit by the fire, or follow the path to the wish circle and light a lantern.',
+  'Go through the garden gate and follow the boardwalk. At the dock, press E to take a seat in a canoe.',
 ];
 
 /** Where the "take me there" buttons walk you. */
@@ -101,6 +110,10 @@ const PLACES = {
   // just past the door, looking across to the fire
   terrace: { x: 14.6, z: 0.2, face: { x: 23, z: -2.2 }, pitch: 0.04 },
   // on the star in the wish circle, facing the stand of lanterns
+  // at the garden gate, looking down the boardwalk
+  walk: { x: 30.15, z: 10.6, face: { x: 30.3, z: 18 }, pitch: 0.03 },
+  // all the way along the boardwalk to the canoes
+  dock: { x: 32.4, z: 88.6, face: { x: 34, z: 96 }, pitch: -0.05 },
   wish: { x: 35.4, z: 0.35, face: { x: WISH_STAND.x, z: WISH_STAND.z }, pitch: -0.04 },
 } as const;
 type Place = keyof typeof PLACES;
@@ -147,6 +160,9 @@ function requestWalk(acts: PlayerActions, place: Place) {
   const p = PLACES[place];
   acts.walkTo = { x: p.x, z: p.z, face: p.face, pitch: p.pitch };
 }
+
+/** Sits down, or stands up again (read by LocalPlayer on the next frame). */
+function requestSeat(acts: PlayerActions) { acts.sitRequest = true; }
 
 /** How long each gesture plays (wave, clap, cheer), in ms. */
 const GESTURE_MS = [0, 2600, 3200, 3000, 2600];
@@ -436,7 +452,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   };
   const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null, watch: null });
   const goTo = (place: Place) => requestWalk(actionsRef.current, place);
-  const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null });
+  const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null, canoe: null });
   const { progress, active: loadingFiles } = useProgress();
   // The loading card covers only the first load of the room; people arriving
   // later load in quietly (a simple figure stands in until they are ready).
@@ -721,16 +737,48 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
 
   // Private booths: a little note while you are inside one.
   const [booth, setBooth] = useState<string | null>(null);
+  // The forest is fetched the first time you step outside, and kept after that.
+  const [wentOut, setWentOut] = useState(false);
+  const [nearCanoe, setNearCanoe] = useState(false);
+  const [aboard, setAboard] = useState({ slot: 0, n: 1 });
   useEffect(() => {
     const timer = window.setInterval(() => {
       const me = selfRef.current;
       setBooth(boothAt(me.x, me.z));
+      if (isOutside(me.x)) setWentOut(true);
+      if (inForest(me.x, me.z) && inCanoe(me.x, me.z)) {
+        let n = 1;
+        for (const s of samples.current.values()) if (performance.now() - s.at < STALE_MS && s.pose.a === 's' && inCanoe(s.pose.x, s.pose.z) && sameCanoe(s.pose.x, s.pose.z, me.x, me.z)) n++;
+        const slot = canoes.find(canoes.mine)?.slot ?? (me.x < 32.4 ? 0 : 1);
+        setAboard((a) => (a.slot === slot && a.n === n ? a : { slot, n }));
+      }
+      setNearCanoe(inForest(me.x, me.z) && me.z > DOCK.z0);
       const here = inWishCircle(me.x, me.z);
       setAtWishes(here);
       if (!here) setWishOpen(false);
     }, 500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [samples]);
+
+  // Canoe rides: starting one, hearing about other people's, and repeating yours for people who have just arrived.
+  useEffect(() => onGame((msg) => {
+    if (msg.t !== 'canoe') return;
+    const me = selfRef.current;
+    const mine = CANOE_SEATS.find((s) => Math.hypot(s.x - me.x, s.z - me.z) < 0.3);
+    canoes.hear(msg, performance.now(), mine?.id ?? null);
+  }), [onGame]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      canoes.tidy(now);
+      const m = canoes.beat(now);
+      if (m) sendGame(m);
+    }, 4000);
+    return () => { window.clearInterval(timer); canoes.reset(); };
+  }, [sendGame]);
+  const startRide = () => { const m = canoes.leave(aboard.slot, userId, performance.now()); if (m) sendGame(m); };
+  const rideAgain = () => { const m = canoes.again(userId, performance.now()); if (m) sendGame(m); };
+  const stepOut = useCallback(() => requestSeat(actionsRef.current), []);
 
   // Quiet mode.
   const setQuietMode = (on: boolean) => {
@@ -876,18 +924,24 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         >
           <color attach="background" args={['#06040b']} />
           {roomReady && <PerformanceMonitor onDecline={easeOff} />}
+          <group userData={{ veil: 'club' }}>
           <Club quality={quality} built={built} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={quality === 'high' ? 0.75 : 0.95} />
+          </group>
           <GardenLights selfRef={selfRef} />
           {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} /></Suspense>}
+          {wentOut && <Suspense fallback={null}><Forest quality={quality} built={built} selfRef={selfRef} /></Suspense>}
           <SceneReady onReady={markMounted} />
           <SceneWarm go={settled || waited} onWarm={markWarm} onShown={markReady} />
           <DevHook />
           <ClubColliders />
           <Effects quality={quality} />
           <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
+          <group userData={{ veil: 'club' }}>
           <GamesScene quality={built} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
+          </group>
           <RemotePlayers peers={peers} names={names} samples={samples} voice={voice} bubbles={bubbles} looks={looks} styles={tagStyles} />
+          <group userData={{ veil: 'club' }}>
           {mitypeAccount && !allBlocked.has(mitypeAccount) && accountOf(userId) !== mitypeAccount && !studio && (
             <MitypeHost accountId={mitypeAccount} myName={tagText(username)} samples={samples} selfRef={selfRef} drinking={status.drink} onSay={mitypeSays} />
           )}
@@ -896,6 +950,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <TriviaBoard view={trivia.view} />
           <DjTagSwitch hidden={!!trivia.view} />
           {(greeting || guideOn) && !trivia.view && <FirstVisitGuide from={spawn} selfRef={selfRef} />}
+          </group>
           <VoiceDriver voice={voice} samples={samples} selfRef={selfRef} />
           {bots && <TestBots />}
         </Canvas>
@@ -938,6 +993,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         )}
         {link === 'connecting' && <span className="lb-chip">Connecting</span>}
         {booth && !studio && <span className="lb-chip so-booth">Private booth: only this booth hears you</span>}
+        {status.canoe === 'riding' && !studio && <span className="lb-chip so-booth">Private canoe</span>}
         {link === 'error' && (
           <span className="lb-chip">
             Seven Oaks could not connect.
@@ -1008,9 +1064,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             <button type="button" className="lb-action" onClick={() => watchGame(nearStation.id)}>Watch</button>
           </>
         )}
-        {(status.canSit || status.seated) && (
+        {(status.canSit || (status.seated && !status.canoe)) && (
           <button type="button" className="lb-action" onClick={sitOrStand}>
-            {status.seated ? 'Stand up' : 'Sit'}
+            {status.seated ? 'Stand up' : nearCanoe ? 'Get in the canoe' : 'Sit'}
           </button>
         )}
         {atWishes && (
@@ -1030,6 +1086,10 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           {status.dancing ? 'Dancing' : 'Moves'}
         </button>
       </div>
+
+      {status.canoe && !studio && !session && (
+        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} />
+      )}
 
       <Toasts items={toasts} onClose={closeToast} />
 

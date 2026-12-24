@@ -6,11 +6,11 @@ import { register } from 'node:module';
 register('./ts-resolve.mjs', import.meta.url);
 import assert from 'node:assert/strict';
 
-import {
+const {
   ROOM, clampToRoom, clampWalkTarget, wrapAngle, lerpAngle, encodePose, decodePose, poseChanged,
   joystickToward, instanceRank, instanceName, spawnFor, tagText, damp, seededRandom,
   bodyYawFromCamera, yawToward, poseToWire, nearestFreeSeat, occupiedSeats, lookFor, characterFor, CHARACTERS,
-} from '../app/lobby/lobbyMath.ts';
+} = await import('../app/lobby/lobbyMath.ts');
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 

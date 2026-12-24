@@ -9,13 +9,38 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { DECK, FIRE, QUIET, WISH } from './gardenLayout';
 import { isOutside } from './lobbyMath';
+import { inForest } from './forestPath';
+import { forest } from './forestState';
 import type { SelfState } from './Club';
 
 /** Places with their own warm light on people: x, y, z. One light serves them all, moving to the one nearest you. */
 const POOLS: ReadonlyArray<readonly [number, number, number]> = [
   [17.2, 3.2, 2.6], [WISH.x - 0.6, 3.0, WISH.z], [QUIET.table.x, 2.9, QUIET.table.z], [16.4, 3.4, -15], [25.3, 3.4, -15.4], [36.4, 3.4, -14.4], [30, 3, -4],
 ];
-interface Glow { at: number; k: number; out: number }
+interface Glow { at: number; k: number; out: number; wood: number }
+
+const EVENING = { sky: new THREE.Color('#ffd9bd'), ground: new THREE.Color('#6a4a44'), key: new THREE.Color('#ffc79a') };
+const FOREST = { sky: new THREE.Color(), ground: new THREE.Color(), key: new THREE.Color() };
+/** In the forest, people are lit by whatever is glowing beside them. */
+function forestLight(sky: THREE.HemisphereLight | null, key: THREE.DirectionalLight | null, g: Glow, inside: boolean, dt: number) {
+  g.wood += ((inside ? 1 : 0) - g.wood) * Math.min(1, dt * 2);
+  if (!sky || !key) return;
+  const k = g.wood;
+  const [a, l, f] = [forest.soft, forest.lit, forest.from];
+  FOREST.sky.setRGB(0.22 + a[0] * 2.4, 0.36 + a[1] * 2.4, 0.60 + a[2] * 2.4);
+  FOREST.ground.setRGB(0.12 + a[0] * 1.6, 0.22 + a[1] * 1.6, 0.26 + a[2] * 1.6);
+  FOREST.key.setRGB(0.20 + Math.min(3, l[0] * 3), 0.30 + Math.min(3, l[1] * 3), 0.55 + Math.min(3, l[2] * 3));
+  const ease = Math.min(1, dt * 3);
+  if (k < 0.004) { sky.color.copy(EVENING.sky); sky.groundColor.copy(EVENING.ground); key.color.copy(EVENING.key); key.position.set(20, 14, 8); return; }
+  sky.color.lerp(scratch.copy(EVENING.sky).lerp(FOREST.sky, k), ease);
+  sky.groundColor.lerp(scratch.copy(EVENING.ground).lerp(FOREST.ground, k), ease);
+  key.color.lerp(scratch.copy(EVENING.key).lerp(FOREST.key, k), ease);
+  way.set(20, 14, 8).normalize().lerp(toward.set(f[0], Math.max(0.15, f[1]), f[2]).normalize(), k).multiplyScalar(20);
+  key.position.lerp(way, ease);
+}
+const scratch = new THREE.Color();
+const way = new THREE.Vector3();
+const toward = new THREE.Vector3();
 
 function setLight(l: THREE.Light | null, v: number) { if (l) l.intensity = v; }
 
@@ -42,13 +67,14 @@ export function GardenLights({ selfRef }: { selfRef: MutableRefObject<SelfState>
   const pool = useRef<THREE.PointLight>(null);
   const sky = useRef<THREE.HemisphereLight>(null);
   const key = useRef<THREE.DirectionalLight>(null);
-  const glow = useRef<Glow>({ at: 0, k: 1, out: 0 });
+  const glow = useRef<Glow>({ at: 0, k: 1, out: 0, wood: 0 });
   useFrame(({ clock }, dt) => {
     const t = clock.elapsedTime;
     const me = selfRef.current;
     const out = dusk(glow.current, isOutside(me.x), dt);
     setLight(sky.current, 1.5 * out);
     setLight(key.current, 0.9 * out);
+    forestLight(sky.current, key.current, glow.current, inForest(me.x, me.z), dt);
     glowNearby(pool.current, glow.current, me.x, me.z, dt);
     setLight(fire.current, 16 + 2.2 * Math.sin(t * 9.1) + 0.8 * Math.sin(t * 14.7 + 1));
   });
