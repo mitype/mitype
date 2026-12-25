@@ -77,7 +77,7 @@ test('the deck is raised, and its steps climb smoothly', () => {
 
 test('walks between areas go through the door and round the furniture', () => {
   const inside = [[8, 0], [3, 2], [0, 18], [-7, 0.6]];
-  const outside = [[14.6, 0.2], [17, -6], [23, 5], [23, 1.5], [22, -3], [30.1, 11], [34.2, 0], [16.4, -15], [25.3, -15], [36.5, -14], [23, -9.8], [30, -19], [32.5, 4], ...garden.TERRACE_SEATS.map((s) => [s.exitX, s.exitZ])];
+  const outside = [[14.6, 0.2], [17, -6], [23, 5], [23, 1.5], [22, -3], [30.1, 11], [34.2, 0], [16.4, -12], [25.3, -15], [36.5, -14], [23, -9.8], [30, -19], [32.5, 4], ...garden.TERRACE_SEATS.map((s) => [s.exitX, s.exitZ])];
   const check = (a, b) => {
     const path = [{ x: a[0], z: a[1] }, ...garden.walkRoute(a[0], a[1], b[0], b[1]), { x: b[0], z: b[1] }];
     for (let i = 1; i < path.length; i++) {

@@ -19,6 +19,10 @@ import { NOISE, skyMaterial, starField, starMaterial } from './gardenSky';
 import { GardenSound, gardenSound, musicOutside } from './gardenAudio';
 import { WishLanterns, type Sky } from './WishLanterns';
 import { music } from './lobbyAudio';
+import { Yard3D } from './games/Yard3D';
+import type { GameSession, GameView } from './games/Games';
+import type { GameStore } from './games/gameStore';
+import type { YardAimRef } from './games/yardAim';
 import { drawNeonSeal } from './sevenOaksLogo';
 import { canvas, toTexture } from './atriumTextures';
 import { isOutside, seededRandom, wrapAngle } from './lobbyMath';
@@ -252,7 +256,11 @@ function shootingStar(m: THREE.ShaderMaterial, t: number, every: number) {
   if (s.k >= 0) { m.uniforms.shootA.value.set(...s.from); m.uniforms.shootB.value.set(...s.to); }
 }
 
-interface GardenProps { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void }
+interface GardenProps {
+  quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void;
+  /** The terrace games. */
+  store: GameStore; session: GameSession | null; gameView: MutableRefObject<GameView>; aim: YardAimRef; onRolling: (id: string, rolling: boolean) => void;
+}
 
 /** Grows the terrace in short steps (the loading picture keeps moving), then opens it. */
 export default function Garden(props: GardenProps) {
@@ -271,7 +279,7 @@ export default function Garden(props: GardenProps) {
   return grown ? <Grown key={String(grown.low)} {...props} terrace={grown.terrace} /> : null;
 }
 
-function Grown({ quality, selfRef, sky, onReady, terrace }: GardenProps & { terrace: Terrace }) {
+function Grown({ quality, selfRef, sky, onReady, terrace, store, session, gameView, aim, onRolling }: GardenProps & { terrace: Terrace }) {
   const low = quality === 'low';
   useEffect(() => {
     onlyForYou(terrace.group);
@@ -354,6 +362,7 @@ function Grown({ quality, selfRef, sky, onReady, terrace }: GardenProps & { terr
       <mesh geometry={fx.flames} material={fx.flame} frustumCulled={false} renderOrder={6} userData={{ noBake: true }} />
       <primitive object={fx.orbs} userData={{ noBake: true }} />
       <points geometry={fx.motes} material={fx.mote} frustumCulled={false} renderOrder={7} userData={{ noBake: true }} />
+      <Yard3D field={terrace.field} low={low} store={store} session={session} gameView={gameView} aim={aim} selfRef={selfRef} onRolling={onRolling} />
       <WishLanterns sky={sky} />
       <mesh material={fx.seal} position={[12.21, 5.25, 0]} rotation={[0, Math.PI / 2, 0]} renderOrder={4} userData={{ noBake: true }}>
         <planeGeometry args={[1.95, 1.95]} />

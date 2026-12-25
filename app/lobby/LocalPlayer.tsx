@@ -27,6 +27,7 @@ import { lensOf, placeOf, screenFov, selfie } from './selfie';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
 import { makeDrink } from './houseDrink';
+import { throwerOf } from './throwers';
 import type { FigureState } from './Avatar';
 import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
@@ -130,10 +131,11 @@ function withAway(ids: Set<string>, now: number): Set<string> {
 }
 
 /** Eases the camera's field of view toward `target` degrees. */
-function setFov(cam: THREE.Camera, extra: number, dt: number) {
+function setFov(cam: THREE.Camera, extra: number, dt: number, own?: number) {
   const pc = cam as THREE.PerspectiveCamera;
   if (!pc.isPerspectiveCamera) return;
-  const target = fovFor(pc.aspect, extra);
+  // (a game may ask for its own; upright phones see a little more of it)
+  const target = own ? own * (pc.aspect < 0.8 ? 1.24 : 1) : fovFor(pc.aspect, extra);
   const next = pc.fov + (target - pc.fov) * damp(reducedMotion ? 30 : 4, dt);
   if (Math.abs(next - pc.fov) < 0.01) return;
   pc.fov = next;
@@ -294,15 +296,27 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
       lt.set(lerp(lt.x, v.tx, k), lerp(lt.y, v.ty, k), lerp(lt.z, v.tz, k));
       cam.position.copy(eye.current);
       cam.lookAt(lt);
-      setFov(cam, 0, dt);
+      setFov(cam, 0, dt, v.fov);
       frameView(cam, state.size.width, state.size.height, frameBeside(state.size.width, state.size.height, gamePanel()), damp(6, dt));
       cam.updateMatrixWorld();
       if (mug.current) mug.current.visible = false;
       if (ring.current) ring.current.visible = false;
       // Your own body is not drawn at a game: the game camera sits where your head is.
-      if (selfBody.current) selfBody.current.visible = false;
+      // (on the terrace the camera stands behind you, and you see yourself throw)
+      const own = !!gv.self && !!gv.body;
+      if (selfBody.current) {
+        selfBody.current.visible = own;
+        if (own && gv.body) { selfBody.current.position.set(gv.body.x, 0, gv.body.z); selfBody.current.rotation.set(0, gv.body.r, 0); }
+      }
+      if (own) {
+        const f = selfFig.current;
+        f.thrower = throwerOf(userId);
+        f.a = 'i'; f.h = 0; f.m = false; f.d = false; f.e = false; f.pose = null;
+        f.g = f.thrower?.gesture ?? 0;
+        bodyYaw.current = gv.body?.r ?? bodyYaw.current;
+      }
       show.current.k = 0;
-      selfView.head = false;
+      selfView.head = own;
       const st0 = status.current;
       if (st0.station !== null || st0.canSit || st0.dancing) {
         status.current = { ...st0, canSit: false, dancing: false, station: null };
@@ -327,6 +341,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
       }
       return;
     }
+    selfFig.current.thrower = null;
     if (gameMode.current) {
       // Back from a game: stand up beside it, facing it.
       gameMode.current = false;

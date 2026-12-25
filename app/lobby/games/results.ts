@@ -24,6 +24,7 @@ export function winningSeat(t: TableState): number | null {
     case 'checkers': return g.s.winner === null ? null : g.s.winner === 'r' ? 0 : 1;
     case 'pool': return g.s.winner;
     case 'darts': return g.s.winner;
+    case 'pong': case 'cornhole': case 'horseshoes': return g.s.winner;
     case 'bowling': {
       const totals = g.s.rolls.map((r) => totalScore(r));
       const best = Math.max(...totals);

@@ -16,6 +16,7 @@ import { Character } from './Character';
 import { GlowTag, SpeechBubble, type TagStyle } from './Social';
 import type { RemoteSample } from './useLobbyChannel';
 import type { LobbyVoice } from './lobbyVoice';
+import { throwerOf } from './throwers';
 import { floorHeightAt } from './clubLayout';
 import { canoes, isCanoeSeat } from './canoes';
 import { lensOf, placeOf, selfie } from './selfie';
@@ -97,6 +98,10 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
     state.current.h = h;
     state.current.g = gesture || (voiceOn ? 4 : 0);
     state.current.k = move;
+    // at a terrace game: the throw everyone sees
+    const thrower = throwerOf(id);
+    state.current.thrower = thrower;
+    if (thrower) { state.current.d = false; if (!gesture) state.current.g = thrower.gesture; }
 
     const [ix, iz] = interpolateXZ(s.prev, { x, z, at: s.at }, now - INTERP_DELAY_MS);
     // Sitting heights are absolute (seat height); standing follows the floor (the stage is raised).

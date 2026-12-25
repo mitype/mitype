@@ -33,7 +33,9 @@ import { onUserGesture } from './audioUnlock';
 import { GamesScene, useGameStore, useHouse, useTables, type GameSession, type GameView } from './games/Games';
 import { GameHud } from './games/GameHud';
 import { GAME_NAMES } from './games/stations';
-import { HOUSE, stationById, type TableState } from './games/gameStore';
+import { noAim, type YardAimRef } from './games/yardAim';
+import { isYard } from './games/yardPhysics';
+import { HOUSE, stationById, type GameStore, type TableState } from './games/gameStore';
 import type { PoolAim } from './games/Pool3D';
 import type { DartAim } from './games/Darts3D';
 import type { BowlAim } from './games/Bowling3D';
@@ -76,7 +78,10 @@ import type { RemoteSample } from './useLobbyChannel';
 
 // The terrace outside is its own download, fetched once the club is up. If it
 // cannot load, the club carries on without it.
-type GardenModule = { default: (props: { quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky>; onReady?: () => void }) => React.ReactNode };
+type GardenModule = { default: (props: {
+  quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky>; onReady?: () => void;
+  store: GameStore; session: GameSession | null; gameView: React.MutableRefObject<GameView>; aim: YardAimRef; onRolling: (id: string, rolling: boolean) => void;
+}) => React.ReactNode };
 /** The forest beyond the garden gate: fetched only once someone steps outside. */
 // before any material is made
 leanLights();
@@ -98,7 +103,7 @@ const TOUCH_TIPS = [
   'Tap a seat to go sit there. Walk up to the bar to order a drink from Bunny.',
   'Open Moves to wave, cheer or dance.',
   'Tap someone to see their profile, wave or message them.',
-  'Walk up to a game in the game room to play.',
+  'Walk up to a game in the game room, or trashcan pong, cornhole and horseshoes in the garden, to play.',
   'Step out the garden door to sit by the fire, or follow the path to the wish circle and light a lantern.',
   'Go through the garden gate and follow the boardwalk. At the dock, take a seat in a canoe.',
 ];
@@ -108,7 +113,7 @@ const DESKTOP_TIPS = [
   'E sits on the nearest seat. F orders a drink at the bar, or puts it down and picks it up.',
   'Open Moves to wave, cheer or dance (G, C, V and H).',
   'Aim at someone and click to see their profile, wave or message them.',
-  'Walk up to a game in the game room to play.',
+  'Walk up to a game in the game room, or trashcan pong, cornhole and horseshoes in the garden, to play.',
   'Step out the garden door to sit by the fire, or follow the path to the wish circle and light a lantern.',
   'Go through the garden gate and follow the boardwalk. At the dock, press E to take a seat in a canoe.',
 ];
@@ -549,7 +554,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const poolAim = useRef<PoolAim>({ dx: 0, dz: -1, power: 0.5 });
   const dartAim = useRef<DartAim>({ x: 0, y: 0.1 });
   const bowlAim = useRef<BowlAim>({ x: 0, curve: 0 });
-  const aims = useMemo(() => ({ pool: poolAim, darts: dartAim, bowl: bowlAim }), []);
+  const yardAim = useRef(noAim());
+  const aims = useMemo(() => ({ pool: poolAim, darts: dartAim, bowl: bowlAim, yard: yardAim }), []);
   const [rolling, setRolling] = useState<Record<string, boolean>>({});
   const onRolling = useCallback((id: string, r: boolean) => {
     setRolling((prev) => (prev[id] === r ? prev : { ...prev, [id]: r }));
@@ -572,7 +578,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       return;
     }
     const spot = station.spots[seat];
-    gameView.current = { view: { ...spot.view }, body: { x: spot.x, z: spot.z, r: spot.r, seat: spot.seat } };
+    gameView.current = { view: { ...spot.view }, body: { x: spot.x, z: spot.z, r: spot.r, seat: spot.seat }, self: isYard(station.kind) };
     setShowMoves(false);
     setSession({ stationId: id, mode: 'play' });
   };
@@ -1164,7 +1170,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={0.92} />
           </group>
           <GardenLights selfRef={selfRef} />
-          {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} /></Suspense>}
+          {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} store={store} session={session} gameView={gameView} aim={yardAim} onRolling={onRolling} /></Suspense>}
           {wentOut && <Suspense fallback={null}><Forest quality={quality} built={built} selfRef={selfRef} /></Suspense>}
           <PictureWatch onLost={markLost} />
           <SceneReady onReady={markMounted} />

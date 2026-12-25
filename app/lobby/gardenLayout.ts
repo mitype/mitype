@@ -43,13 +43,13 @@ export function inWishCircle(x: number, z: number): boolean {
 
 /** Room for the three garden games, well apart from each other. */
 export const GAME_AREAS = {
-  pong: { x0: 13.9, x1: 18.9, z0: -20.2, z1: -9.9 },
+  pong: { x0: 13.9, x1: 18.9, z0: -17.2, z1: -6.9 },
   cornhole: { x0: 23.2, x1: 27.4, z0: -20.3, z1: -10.2 },
   horseshoes: { x0: 34, x1: 39, z0: -20.4, z1: -8.4 },
 } as const;
 /** Benches for watching: centre and the way they face. */
 export const GAME_BENCHES: Spot[] = [
-  { x: 20.4, z: -15, r: -Math.PI / 2 }, { x: 28.35, z: -15.2, r: -Math.PI / 2 }, { x: 32.9, z: -14.4, r: Math.PI / 2 },
+  { x: 20.4, z: -12.6, r: -Math.PI / 2 }, { x: 28.35, z: -15.2, r: -Math.PI / 2 }, { x: 32.9, z: -14.4, r: Math.PI / 2 },
 ];
 
 /** The quiet corner: two chairs and a love seat round a small table. */
@@ -162,11 +162,13 @@ export function pongCans(): Array<{ x: number; z: number }> {
   const mid = (a.x0 + a.x1) / 2;
   const out: Array<{ x: number; z: number }> = [];
   for (const end of [-1, 1]) {
-    const back = end < 0 ? a.z0 + 0.75 : a.z1 - 0.75;
+    const back = end < 0 ? a.z0 + 1.6 : a.z1 - 1.6;
     for (let row = 0; row < 3; row++) for (let i = 0; i <= 2 - row; i++) out.push({ x: mid + (i - (2 - row) / 2) * 0.64, z: back - end * row * 0.56 });
   }
   return out;
 }
+/** A crate of balls to the right of where each pong player stands. */
+export const BALL_CRATES: Array<{ x: number; z: number }> = [{ x: 16.95, z: -6.74 }, { x: 15.85, z: -17.36 }];
 export const CORNHOLE_BOARDS: Spot[] = [{ x: 25.3, z: -19.3, r: 0 }, { x: 25.3, z: -11.2, r: Math.PI }];
 export const HORSESHOE_PITS: Array<{ x: number; z: number }> = [{ x: 36.5, z: -19.2 }, { x: 36.5, z: -9.6 }];
 
@@ -215,6 +217,7 @@ export const SOLIDS: readonly Solid[] = [
   // the games
   ...GAME_BENCHES.map((b) => ({ x: b.x, z: b.z, w: 0.5, d: 1.9, h: 0.5 })),
   ...pongCans().map((c) => ({ x: c.x, z: c.z, r: 0.3, h: 0.8 })),
+  ...BALL_CRATES.map((c) => ({ x: c.x, z: c.z, w: 0.44, d: 0.36, h: 0.45 })),
   ...CORNHOLE_BOARDS.map((b) => ({ x: b.x, z: b.z, w: 0.62, d: 1.22, h: 0.4 })),
   ...HORSESHOE_PITS.map((p) => ({ x: p.x, z: p.z, r: 0.1, h: 0.4 })),
 ];

@@ -10,8 +10,9 @@
 
 import { ROOM } from '../lobbyMath';
 import { LANE } from './bowlingPhysics';
+import { THROW_SPOTS, type YardKind } from './yardPhysics';
 
-export type GameKind = 'chess' | 'checkers' | 'pool' | 'darts' | 'bowling';
+export type GameKind = 'chess' | 'checkers' | 'pool' | 'darts' | 'bowling' | YardKind;
 
 export const GAME_NAMES: Record<GameKind, string> = {
   chess: 'Chess',
@@ -19,10 +20,13 @@ export const GAME_NAMES: Record<GameKind, string> = {
   pool: 'Pool',
   darts: 'Darts',
   bowling: 'Bowling',
+  pong: 'Trashcan pong',
+  cornhole: 'Cornhole',
+  horseshoes: 'Horseshoes',
 };
 
 /** A camera position and the point it looks at. */
-export interface View { px: number; py: number; pz: number; tx: number; ty: number; tz: number }
+export interface View { px: number; py: number; pz: number; tx: number; ty: number; tz: number; /** How much is in the picture, bottom to top (degrees). Left out: the usual. */ fov?: number }
 
 /** Where a player is while playing: their body, and what they see. */
 export interface Spot {
@@ -137,6 +141,36 @@ function poolStation(): Station {
   };
 }
 
+// --- the terrace games ----------------------------------------------------------
+
+/** Over your right shoulder, looking down the court. */
+export const YARD_VIEWS: Record<YardKind, View[]> = {
+  pong: [
+    { px: 17.3, py: 2.35, pz: -3.1, tx: 16.35, ty: 1.0, tz: -14, fov: 38 },
+    { px: 15.5, py: 2.35, pz: -20.85, tx: 16.45, ty: 1.0, tz: -10, fov: 38 },
+  ],
+  cornhole: [
+    { px: 25.2, py: 1.98, pz: -9.12, tx: 25.0, ty: 0.86, tz: -17, fov: 42 },
+    { px: 26.98, py: 1.98, pz: -9.12, tx: 25.75, ty: 0.86, tz: -17, fov: 42 },
+  ],
+  horseshoes: [
+    { px: 35.95, py: 2.0, pz: -6.2, tx: 36.05, ty: 0.92, tz: -16.5, fov: 37 },
+    { px: 38.75, py: 2.0, pz: -6.2, tx: 37.0, ty: 0.92, tz: -16.5, fov: 37 },
+  ],
+};
+export const YARD_WATCH: Record<YardKind, View> = {
+  pong: { px: 19.3, py: 2.4, pz: -2.6, tx: 16.6, ty: 1.0, tz: -9.4, fov: 50 },
+  cornhole: { px: 29.6, py: 2.1, pz: -10.2, tx: 25.0, ty: 0.95, tz: -13.1, fov: 46 },
+  horseshoes: { px: 31.6, py: 2.1, pz: -7.2, tx: 37.0, ty: 0.95, tz: -10.4, fov: 46 },
+};
+function yardStation(kind: YardKind, x: number, z: number, reach: number): Station {
+  return {
+    id: `${kind}-1`, kind, label: GAME_NAMES[kind], x, z, reach, maxPlayers: 2,
+    spots: THROW_SPOTS[kind].map((s, i) => ({ ...s, seat: null, view: YARD_VIEWS[kind][i] })),
+    watch: YARD_WATCH[kind],
+  };
+}
+
 export const STATIONS: Station[] = [
   boardStation('chess-1', 'chess', -5.2, 12.2, 'Chess table 1'),
   boardStation('chess-2', 'chess', -5.2, 15.4, 'Chess table 2'),
@@ -147,6 +181,9 @@ export const STATIONS: Station[] = [
   dartsStation(1),
   bowlingStation(0),
   bowlingStation(1),
+  yardStation('pong', 16.4, -12, 5.7),
+  yardStation('cornhole', 25.3, -15.2, 5),
+  yardStation('horseshoes', 36.5, -14.4, 5.3),
 ];
 
 /** The station you are close enough to use, if any. */

@@ -32,6 +32,13 @@ export function setGameCamera(gameView: MutableRefObject<{ view: View | null }>,
   gameView.current.view = view;
 }
 
+/** The terrace games: the view, where your body stands, and that you see yourself throw. */
+export function setGameView(gameView: MutableRefObject<{ view: View | null; body: { x: number; z: number; r: number; seat: number | null } | null; self?: boolean }>, view: View, body: { x: number; z: number; r: number; seat: number | null } | null, self: boolean) {
+  const g = gameView.current;
+  if (!g.view) return;
+  g.view = view; g.body = body; g.self = self;
+}
+
 export function markTextureDirty(t: THREE.Texture) {
   t.needsUpdate = true;
 }

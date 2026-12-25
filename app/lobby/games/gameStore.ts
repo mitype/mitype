@@ -15,11 +15,22 @@ import { newDartsGame, type DartsState } from './dartsRules';
 import { newBowlingGame, rollBall, type BowlingState } from './bowlingRules';
 import { newPoolGame, type PoolState, type Shot } from './poolGame';
 import type { Throw } from './bowlingPhysics';
+import { isYard, type Bag, type Shoe, type TossAim, type YardKind } from './yardPhysics';
+import { newCornhole, newHorseshoes, newPong, skipPong, skipRounds, type CornholeState, type HorseshoeState, type PongState } from './yardRules';
 
 /** The practice opponent for chess and checkers. */
 export const HOUSE = 'house';
 
+/** A throw on the terrace: everyone plays out the same one from these. `was`: what the score line said before it. */
+export interface Toss<B> { n: number; seat: number; aim: TossAim; before: B; was: number[]; someone: boolean }
+
+export type YardData =
+  | { kind: 'pong'; s: PongState; toss: Toss<boolean[]> | null }
+  | { kind: 'cornhole'; s: CornholeState; toss: Toss<Bag[]> | null }
+  | { kind: 'horseshoes'; s: HorseshoeState; toss: Toss<Shoe[]> | null };
+
 export type GameData =
+  | YardData
   | { kind: 'chess'; s: ChessState }
   | { kind: 'checkers'; s: CheckersState }
   | { kind: 'pool'; s: PoolState; shot: { n: number; before: number[]; params: Shot } | null }
@@ -53,7 +64,28 @@ export function newGameFor(kind: GameKind, players: number): GameData {
     case 'pool': return { kind, s: newPoolGame(players), shot: null };
     case 'darts': return { kind, s: newDartsGame(players), dart: null };
     case 'bowling': return { kind, s: newBowlingGame(players), ball: null };
+    case 'pong': return { kind, s: newPong(players), toss: null };
+    case 'cornhole': return { kind, s: newCornhole(players), toss: null };
+    case 'horseshoes': return { kind, s: newHorseshoes(players), toss: null };
   }
+}
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1000;
+const nums = (v: unknown, most: number) => Array.isArray(v) && v.length > 0 && v.length <= most && v.every(num);
+const flags = (v: unknown) => Array.isArray(v) && v.length === 6 && v.every((b) => typeof b === 'boolean');
+const list = (v: unknown, most: number, ok: (o: Record<string, unknown>) => boolean) => Array.isArray(v) && v.length <= most && v.every((o) => !!o && typeof o === 'object' && ok(o as Record<string, unknown>));
+const rests = (o: Record<string, unknown>) => (o.seat === 0 || o.seat === 1) && num(o.x) && num(o.z) && num(o.yaw) && num(o.up);
+const bagOk = (o: Record<string, unknown>) => rests(o) && (o.on === 'board' || o.on === 'ground' || o.on === 'hole');
+function yardValid(kind: YardKind, g: Record<string, unknown>, s: Record<string, unknown>): boolean {
+  if ((s.players !== 1 && s.players !== 2) || (s.turn !== 0 && s.turn !== 1) || (s.turn as number) >= (s.players as number) || typeof s.message !== 'string') return false;
+  if (s.winner !== null && s.winner !== 0 && s.winner !== 1) return false;
+  const lies = (v: unknown) => (kind === 'pong' ? flags(v) : kind === 'cornhole' ? list(v, 8, bagOk) : list(v, 4, rests));
+  if (kind === 'pong') { if (!Array.isArray(s.cans) || s.cans.length !== s.players || !s.cans.every(flags) || !nums(s.throws, 2)) return false; }
+  else if (!nums(s.score, 2) || !nums(s.thrown, 2) || !num(s.round) || typeof s.clear !== 'boolean' || !lies(kind === 'cornhole' ? s.bags : s.shoes)) return false;
+  if (g.toss === null) return true;
+  const t = g.toss as Record<string, unknown> | undefined;
+  const a = t?.aim as Record<string, unknown> | undefined;
+  return !!t && num(t.n) && (t.seat === 0 || t.seat === 1) && !!a && num(a.x) && num(a.z) && num(a.spin) && nums(t.was, 2) && lies(t.before);
 }
 
 /** Rough shape checks on anything received, so a bad message cannot break a screen. */
@@ -72,6 +104,7 @@ function looksValid(t: unknown): t is TableState {
     if ((station.kind === 'chess' || station.kind === 'checkers') && (!Array.isArray(s.board) || s.board.length !== 64)) return false;
     if (station.kind === 'pool' && (!Array.isArray(s.balls) || s.balls.length !== 48)) return false;
     if (station.kind === 'darts' && !Array.isArray(s.scores)) return false;
+    if (isYard(station.kind) && !yardValid(station.kind, g, s)) return false;
     if (station.kind === 'bowling' && (!Array.isArray(s.rolls) || !Array.isArray(s.standing))) return false;
   }
   return true;
@@ -230,6 +263,7 @@ export function turnSeat(t: TableState): number {
     case 'pool': return g.s.turn;
     case 'darts': return g.s.turn;
     case 'bowling': return g.s.turn;
+    case 'pong': case 'cornhole': case 'horseshoes': return g.s.turn;
   }
 }
 
@@ -243,6 +277,7 @@ export function gameOver(t: TableState): boolean {
     case 'pool': return g.s.winner !== null || g.s.over;
     case 'darts': return g.s.winner !== null;
     case 'bowling': return g.s.finished;
+    case 'pong': case 'cornhole': case 'horseshoes': return g.s.winner !== null;
   }
 }
 
@@ -272,6 +307,9 @@ export function skipTurn(g: GameData): GameData | null {
       for (let i = 0; i < 3 && s.turn === who && !s.finished; i++) s = rollBall(s, new Array(10).fill(false));
       return { ...g, s: { ...s, message: 'Turn skipped' } };
     }
+    case 'pong': { const s = skipPong(g.s); return s && { ...g, s }; }
+    case 'cornhole': { const s = skipRounds(g.s); return s && { ...g, s }; }
+    case 'horseshoes': { const s = skipRounds(g.s); return s && { ...g, s }; }
     default:
       return null;
   }

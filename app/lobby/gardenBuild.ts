@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Baker, C, LED, LightField, V, lamp, limb, place, type Lamp } from './gardenBake';
 import { flagstoneTexture, grainTexture, gravelTexture, lanternPaperTexture, lawnTexture, pebbleTexture, sandTexture, screenTexture, wishSignTexture } from './gardenTextures';
 import {
-  BEDS, BED_TREES, BLOSSOMS, CORNHOLE_BOARDS, DECK, DECK_BENCHES, DECK_PLANTERS, DECK_STEPS, EVERGREENS, FENCE_LIGHTS, FIRE, GAME_AREAS, GAME_BENCHES, GATE, HEDGES,
+  BALL_CRATES, BEDS, BED_TREES, BLOSSOMS, CORNHOLE_BOARDS, DECK, DECK_BENCHES, DECK_PLANTERS, DECK_STEPS, EVERGREENS, FENCE_LIGHTS, FIRE, GAME_AREAS, GAME_BENCHES, GATE, HEDGES,
   HORSESHOE_PITS, LANTERNS, LOUNGE_TABLE, PATHS, PATH_LIGHTS, POSTS, QUIET, SECTIONAL, SOLIDS, STRINGS, TERRACE, WALLS, WISH, WISH_STAND, hedgeEdge, pongCans,
 } from './gardenLayout';
 import { addPlants } from './gardenPlants';
@@ -136,7 +136,9 @@ function buildLamps(): Lamp[] {
 }
 
 /** Soft contact shadows on the ground under furniture. */
-const FOOTPRINTS = SOLIDS.filter((s) => s.h < 3.1 && !BEDS.some((b) => b.x === s.x && b.z === s.z));
+// (not under the pong cans: they are carried off as they are scored on)
+const CAN_SPOTS = pongCans();
+const FOOTPRINTS = SOLIDS.filter((s) => s.h < 3.1 && !CAN_SPOTS.some((c) => c.x === s.x && c.z === s.z) && !BEDS.some((b) => b.x === s.x && b.z === s.z));
 function groundShade(x: number, y: number, z: number): number {
   let s = 1;
   for (const f of FOOTPRINTS) {
@@ -150,7 +152,7 @@ function groundShade(x: number, y: number, z: number): number {
   return Math.max(s, y > 0.2 ? 0.45 : 0.3);
 }
 
-export interface Terrace { group: THREE.Group; sway: { value: number }; bulbs: THREE.ShaderMaterial; /** The two leaves of the gate, hung from their posts. */ leaves: THREE.Mesh[]; /** What stands beyond the gate until the forest is there. */ ahead: THREE.Mesh; dispose: () => void }
+export interface Terrace { group: THREE.Group; /** Its light, for the things that move through it. */ field: LightField; sway: { value: number }; bulbs: THREE.ShaderMaterial; /** The two leaves of the gate, hung from their posts. */ leaves: THREE.Mesh[]; /** What stands beyond the gate until the forest is there. */ ahead: THREE.Mesh; dispose: () => void }
 
 /** A curved block: between two radii and two angles (x = cos, z = sin), from y0 to y1. */
 function arcBlock(r0: number, r1: number, a0: number, a1: number, y0: number, y1: number, n: number): THREE.BufferGeometry {
@@ -607,43 +609,28 @@ export function* growTerrace(low: boolean): Generator<void, Terrace> {
 
   yield;
   // --- the games -------------------------------------------------------------------
-  // pong: six red cans at each end, a chalk line to throw from, a ball waiting
-  const red = C('#dc2f22', 1.35);
-  yield;
-  // moulded plastic: a foot, a waist with two raised hoops, a rolled rim
-  const can = [
-    [0.001, 0.02], [0.19, 0], [0.206, 0.012], [0.212, 0.05], [0.226, 0.215], [0.24, 0.225], [0.243, 0.25], [0.232, 0.262], [0.243, 0.41], [0.257, 0.42], [0.26, 0.445], [0.249, 0.457],
-    [0.259, 0.6], [0.284, 0.61], [0.293, 0.63], [0.293, 0.655], [0.282, 0.672], [0.264, 0.668], [0.25, 0.6], [0.2, 0.06], [0.001, 0.05],
-  ].map(([a, b]) => new THREE.Vector2(a, b));
-  const LIP = 17;
-  /** Smooth plastic catches the lights in two soft streaks. */
-  const gloss = (cx: number, cz: number) => (x: number, y: number, z: number) => {
-    const a = Math.atan2(z - cz, x - cx);
-    const near = (at: number, tight: number) => Math.exp(-Math.pow(Math.atan2(Math.sin(a - at), Math.cos(a - at)) / tight, 2));
-    return (0.82 + 0.9 * near(0.9, 0.2) + 0.55 * near(-2.1, 0.34)) * (0.72 + 0.28 * Math.min(1, y / 0.25));
-  };
-  for (const c of pongCans()) {
-    const col = jitter(red, 0.1);
-    const seg = low ? 22 : 48;
-    hard.add(new THREE.LatheGeometry(can.slice(0, LIP + 1), seg), place(c.x, 0, c.z), col, { wrap: 0.4, shade: gloss(c.x, c.z) });
-    hard.add(new THREE.LatheGeometry(can.slice(LIP), low ? 18 : 30), place(c.x, 0, c.z), C('#efe4d6', 0.62), { wrap: 0.2, shade: (_x, y) => 0.16 + 0.84 * Math.max(0, y / 0.67) });
-    // two grab handles, turned a little differently on each can
-    const turn = rand() * 3.14;
-    for (const s of [0, Math.PI]) {
-      const at = (x: number, y: number, z: number, rz = 0) => place(c.x, 0, c.z, 0, turn + s).multiply(place(x, y, z, 0, 0, rz));
-      hard.add(new RoundedBoxGeometry(0.035, 0.03, 0.15, 2, 0.012), at(0.315, 0.535, 0), col, { wrap: 0.4 });
-      for (const e of [-0.062, 0.062]) hard.add(new RoundedBoxGeometry(0.07, 0.03, 0.026, 2, 0.01), at(0.282, 0.538, e), col.clone().multiplyScalar(0.85), { wrap: 0.4 });
-    }
-  }
+  // (the cans, balls, bags and shoes are moved by the games: see games/yardProps.ts)
   const pong = GAME_AREAS.pong;
   const chalk = C('#e9e4d8');
   const line = (x0: number, x1: number, z0: number, z1: number) => hard.ground(x0, x1, z0, z1, 0.004, chalk, { cell: 0.5 });
   line(pong.x0, pong.x1, pong.z0, pong.z0 + 0.05); line(pong.x0, pong.x1, pong.z1 - 0.05, pong.z1);
   line(pong.x0, pong.x0 + 0.05, pong.z0, pong.z1); line(pong.x1 - 0.05, pong.x1, pong.z0, pong.z1);
-  line(pong.x0, pong.x1, pong.z0 + 2.6, pong.z0 + 2.65); line(pong.x0, pong.x1, pong.z1 - 2.65, pong.z1 - 2.6);
-  hard.add(new THREE.SphereGeometry(0.105, 22, 16), place(17.7, 0.1, -12.6), C('#f3e9d6'), { wrap: 0.35 });
-  hard.add(new THREE.TorusGeometry(0.1055, 0.003, 5, 40), place(17.7, 0.1, -12.6, 0.6, 0.3), C('#7a4a2c'));
-  hard.add(new THREE.TorusGeometry(0.1055, 0.003, 5, 40), place(17.7, 0.1, -12.6, 0.6, 1.87), C('#7a4a2c'));
+  // a slatted crate of balls beside each player
+  for (const c of BALL_CRATES) {
+    const wood = () => jitter(slat, 0.25);
+    for (const o of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        hard.box(c.x, 0.07 + k * 0.135, c.z + o * 0.17, 0.44, 0.1, 0.016, wood(), { seg: 0.15 });
+        hard.box(c.x + o * 0.212, 0.07 + k * 0.135, c.z, 0.016, 0.1, 0.34, wood(), { seg: 0.15 });
+      }
+      for (const e of [-1, 1]) hard.box(c.x + o * 0.196, 0.2, c.z + e * 0.153, 0.03, 0.4, 0.03, wood());
+    }
+    hard.box(c.x, 0.03, c.z, 0.41, 0.02, 0.33, wood());
+    for (const [ox, oy, oz] of [[-0.095, 0.15, -0.03], [0.1, 0.15, 0.035], [-0.02, 0.32, 0.02], [0.16, 0.335, -0.04]]) {
+      hard.add(new THREE.SphereGeometry(0.103, low ? 14 : 22, low ? 10 : 16), place(c.x + ox * 0.75, oy, c.z + oz), C('#f3e9d6'), { wrap: 0.35 });
+      hard.add(new THREE.TorusGeometry(0.1035, 0.0026, 4, low ? 20 : 34), place(c.x + ox * 0.75, oy, c.z + oz, rand() * 3, rand() * 3), C('#7a4a2c'));
+    }
+  }
 
   yield;
   // cornhole: raked boards with a painted border, and their bags
@@ -666,10 +653,6 @@ export function* growTerrace(low: boolean): Generator<void, Terrace> {
       hard.add(new THREE.BoxGeometry(0.05, 0.28, 0.03), base.clone().multiply(place(s * 0.27, 0.14, -0.52)), PLY.clone().multiplyScalar(0.7));
     }
     hard.add(new THREE.TorusGeometry(0.096, 0.012, 5, 28), onBoard(0, 0.021, -0.38, Math.PI / 2), tint);
-    for (let i = 0; i < 4; i++) {
-      const m = i < 2 ? onBoard(-0.12 + i * 0.2, 0.045, 0.02 + i * 0.24, 0, rand() * 3) : base.clone().multiply(place(0.55 + i * 0.09, 0.03, 0.1 + (i - 2) * 0.24, 0, rand() * 3));
-      hard.add(new RoundedBoxGeometry(0.15, 0.045, 0.15, 2, 0.02), m, i % 2 ? C('#d9c7a8') : tint.clone().multiplyScalar(1.4), { wrap: 0.3 });
-    }
   }
 
   yield;
@@ -681,15 +664,6 @@ export function* growTerrace(low: boolean): Generator<void, Terrace> {
       hard.box(p.x, 0.045, p.z + s * (PIT + 0.05), PIT * 2, 0.11, 0.1, jitter(teak, 0.15).multiplyScalar(0.8), { seg: 0.4 });
     }
     cyl(p.x, 0.2, p.z, 0.014, 0.014, 0.4, metal);
-    const shoe = (x: number, y: number, z: number, rx: number, ry: number, c: THREE.Color) => {
-      const g = new THREE.TorusGeometry(0.075, 0.012, 6, 22, Math.PI * 1.45);
-      g.rotateZ(-Math.PI * 0.225);
-      g.scale(1, 1.18, 0.6);
-      hard.add(g, place(x, y, z, rx, ry), c, { wrap: 0.3 });
-    };
-    shoe(p.x + 0.02, 0.022, p.z + 0.05, -Math.PI / 2, 0.4, metal);
-    shoe(p.x - 0.42, 0.022, p.z - 0.24, -Math.PI / 2, 1.9, C('#a9743f'));
-    shoe(p.x + 0.36, 0.022, p.z + 0.33, -Math.PI / 2, 4.1, metal);
   }
 
   yield;
@@ -841,7 +815,7 @@ export function* growTerrace(low: boolean): Generator<void, Terrace> {
   spots.forEach((m, i) => { bulbMesh.setMatrixAt(i, m); capMesh.setMatrixAt(i, m.clone().multiply(lift)); });
   for (const m of [bulbMesh, capMesh]) { m.computeBoundingSphere(); m.userData.noBake = true; trash.push(m); group.add(m); }
 
-  return { group, sway, bulbs, leaves, ahead, dispose: () => trash.forEach((t) => t.dispose()) };
+  return { group, field, sway, bulbs, leaves, ahead, dispose: () => trash.forEach((t) => t.dispose()) };
 }
 /** All of it at once (tests). */
 export function buildTerrace(low: boolean): Terrace { const g = growTerrace(low); for (;;) { const r = g.next(); if (r.done) return r.value; } }

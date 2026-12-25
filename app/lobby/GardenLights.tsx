@@ -14,9 +14,9 @@ import { forest } from './forestState';
 import { lensOf, selfie } from './selfie';
 import type { SelfState } from './Club';
 
-/** Places with their own warm light on people: x, y, z. One light serves them all, moving to the one nearest you. */
-const POOLS: ReadonlyArray<readonly [number, number, number]> = [
-  [17.2, 3.2, 2.6], [WISH.x - 0.6, 3.0, WISH.z], [QUIET.table.x, 2.9, QUIET.table.z], [16.4, 3.4, -15], [25.3, 3.4, -15.4], [36.4, 3.4, -14.4], [30, 3, -4],
+/** Places with their own warm light on people: x, y, z, and how strong if not the usual 30 (across a game court it has to reach both players). One light serves them all, moving to the one nearest you. */
+const POOLS: ReadonlyArray<readonly [number, number, number, number?]> = [
+  [17.2, 3.2, 2.6], [WISH.x - 0.6, 3.0, WISH.z], [QUIET.table.x, 2.9, QUIET.table.z], [16.4, 4, -12, 95], [25.3, 3.4, -14.2, 38], [36.5, 3.4, -12.4, 38], [30, 3, -4],
 ];
 interface Glow { near: number; at: number; k: number; out: number; wood: number }
 
@@ -93,7 +93,7 @@ function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, d
   if (best !== g.at) { g.k -= dt * 2.5; if (g.k <= 0) { g.k = 0; g.at = best; } } else g.k = Math.min(1, g.k + dt * 2.5);
   const p = POOLS[g.at];
   l.position.set(p[0], p[1], p[2]);
-  l.intensity = 30 * g.k;
+  l.intensity = (p[3] ?? 30) * g.k;
 }
 
 /** Evening light on people outside comes up as you step out, and leaves the club's own lighting alone. */

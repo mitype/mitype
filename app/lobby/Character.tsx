@@ -530,7 +530,8 @@ class Rig {
 
   update(dt: number, s: FigureState, distance: number) {
     this.frame++;
-    if (s.pose) distance = 0;
+    const thrower = s.pose ? null : s.thrower ?? null;
+    if (s.pose || (thrower && thrower.k > 0)) distance = 0;
     this.pending += dt;
     if (distance > 11 && this.frame % 2 === 1) return;
     dt = this.pending;
@@ -616,6 +617,17 @@ class Rig {
       this.model.position.x = -scratchHips.x * this.handK; this.model.position.z = -scratchHips.z * this.handK;
     }
     this.hands.apply(this.posture, this.model, this.handK);
+    if (thrower && thrower.k > 0) {
+      // a throw starts from where they stand: no shifting from foot to foot
+      if (this.hips && this.model.parent) {
+        this.model.updateWorldMatrix(true, true);
+        this.model.parent.worldToLocal(this.hips.getWorldPosition(scratchHips));
+        this.model.position.x = -scratchHips.x * thrower.k;
+        this.model.position.z = (thrower.pose.fwd - scratchHips.z) * thrower.k;
+        this.model.position.y += (this.hands.standing(this.model.parent) + thrower.pose.up) * thrower.k;
+      }
+      this.hands.throwing(thrower, this.model);
+    }
     this.smile(!!s.smile || !!s.pose, this.kisses && (s.kiss || s.pose?.sign === 'kiss'), dt);
     this.time += dt;
     this.after?.(this.model, dt, this.time);
@@ -705,7 +717,7 @@ class FallbackOnError extends Component<{ fallback: ReactNode; children: ReactNo
 
 // A soft round shadow under each person, so they sit on the floor instead of floating.
 let shadowTexture: THREE.CanvasTexture | null = null;
-function blobShadow(): THREE.CanvasTexture {
+export function blobShadow(): THREE.CanvasTexture {
   if (shadowTexture) return shadowTexture;
   const c = document.createElement('canvas');
   c.width = 128;

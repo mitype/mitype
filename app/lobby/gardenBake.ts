@@ -107,7 +107,7 @@ export class LightField {
  */
 const HAZE: Rgb = { r: 0.018, g: 0.022, b: 0.036 };
 const EXPOSURE = 1.75;
-function finish(r: number, g: number, b: number, out: THREE.Color): THREE.Color {
+export function finish(r: number, g: number, b: number, out: THREE.Color): THREE.Color {
   const lum = (r * 0.3 + g * 0.59 + b * 0.11) * 0.12;
   return out.setRGB((r * 0.88 + lum) * EXPOSURE + HAZE.r, (g * 0.88 + lum) * EXPOSURE + HAZE.g, (b * 0.88 + lum) * EXPOSURE + HAZE.b);
 }

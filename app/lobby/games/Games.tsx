@@ -23,6 +23,7 @@ import { playCheckers, practiceCheckersMove } from './checkersRules';
 import { LANE } from './bowlingPhysics';
 import { setGameCamera } from './aims';
 import { TABLE } from './poolGame';
+import type { YardAimRef } from './yardAim';
 
 // --- the shared store ---------------------------------------------------------
 
@@ -56,6 +57,8 @@ export interface GameSession { stationId: string; mode: 'play' | 'watch' }
 export interface GameView {
   view: View | null;
   body: { x: number; z: number; r: number; seat: number | null } | null;
+  /** You see your own body while playing (the terrace games: you watch yourself throw). */
+  self?: boolean;
 }
 
 /** Aims, shared between the on screen controls and the 3D scene. */
@@ -63,6 +66,7 @@ export interface Aims {
   pool: MutableRefObject<PoolAim>;
   darts: MutableRefObject<DartAim>;
   bowl: MutableRefObject<BowlAim>;
+  yard: YardAimRef;
 }
 
 // --- furniture and colliders -----------------------------------------------------

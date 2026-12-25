@@ -8,6 +8,7 @@
 // Name tags are drawn onto a small canvas and shown as a 3D sprite, which
 // keeps them inside the WebGL scene (no extra React roots or DOM nodes).
 
+import type { Thrower } from './throwers';
 import type { Posture } from './handPose';
 import { useEffect, useMemo, useRef, type MutableRefObject, type Ref } from 'react';
 import * as THREE from 'three';
@@ -41,6 +42,8 @@ export interface FigureState {
   /** Smiling (in a selfie). */
   smile?: boolean;
   kiss?: boolean;
+  /** Playing a throwing game on the terrace. */
+  thrower?: Thrower | null;
 }
 
 type JointRef = MutableRefObject<THREE.Group | null>;

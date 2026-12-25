@@ -12,6 +12,7 @@
 import { onUserGesture, wakeContext } from './audioUnlock';
 import { canoes } from './canoes';
 import { FIRE, underfoot } from './gardenLayout';
+import { hitSound, type HitKind } from './games/yardSound';
 import { clamp, isOutside, seededRandom } from './lobbyMath';
 import { inCanoe, inForest, walkDistance } from './forestPath';
 import { FALLS, UNDERPASSES, RIVER_LINE, shore } from './forestLayout';
@@ -192,6 +193,7 @@ export class GardenSound {
     const ctx = this.ctx;
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
     this.last = { x, z };
+    this.facing = [lookX, lookZ];
     if (!ctx || !this.out) return;
     const outside = isOutside(x);
     this.insideFor = outside || x > 10 ? 0 : this.insideFor + dt;
@@ -264,6 +266,39 @@ export class GardenSound {
     } else g.connect(out);
     src.start(0, Math.max(0, at - (step ? 0 : 0.03)), long + 0.05);
   }
+
+  private readonly hits = new Map<string, AudioBuffer>();
+  /** A ball on a rim, a bag on a board, iron on iron: heard from (x, z). */
+  hit(kind: HitKind, v: number, x: number, z: number) {
+    const { ctx, out } = this;
+    if (!ctx || !out || v < 0.01) return;
+    const n = Math.floor(this.rand() * 3);
+    const key = `${kind}${n}`;
+    let b = this.hits.get(key);
+    if (!b) {
+      const data = hitSound(kind, ctx.sampleRate, n);
+      b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      b.copyToChannel(data, 0);
+      this.hits.set(key, b);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.playbackRate.value = 0.96 + this.rand() * 0.08;
+    // softer knocks are duller as well as quieter
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 1400 + 14000 * Math.min(1, v * 1.4);
+    const g = ctx.createGain();
+    g.gain.value = Math.min(1, v) * 1.15;
+    src.connect(soft); soft.connect(g);
+    if (typeof ctx.createStereoPanner === 'function' && this.last) {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = earFor(this.last.x, this.last.z, this.facing[0], this.facing[1], x, z) * 0.6;
+      g.connect(pan); pan.connect(out);
+    } else g.connect(out);
+    src.start();
+  }
+  private facing: [number, number] = [0, -1];
 
   /** The gentle giant, answering from far off as it goes by under the canoe. */
   giant() {

@@ -12,6 +12,9 @@ import { throwDart, gaussian } from './dartsRules';
 import { aimSway } from './Darts3D';
 import type { Aims, GameSession } from './Games';
 import { setGamePanel } from '../viewFrame';
+import { GOLD, isYard, throwBag, throwBall, throwShoe, wander } from './yardPhysics';
+import { BAGS_EACH, CORNHOLE_TO, HORSESHOES_TO, SHOES_EACH, afterBag, afterBall, afterShoe, canLeft, lying } from './yardRules';
+import { aimedAt, beginAim, dragAim, tapAim } from './yardAim';
 import { nudgeDartAim, setBowlAim, setPoolDirection, setPoolPower } from './aims';
 
 interface Props {
@@ -26,20 +29,30 @@ interface Props {
 }
 
 /** A layer behind the panel: drag on the screen to aim. */
-function AimDrag({ onDrag }: { onDrag: (dx: number, dy: number) => void }) {
+function AimDrag({ onDrag, onTap }: { onDrag: (dx: number, dy: number) => void; /** A tap, not a drag: -1 to 1 across and up. */ onTap?: (x: number, y: number) => void }) {
   const last = useRef<{ x: number; y: number; id: number } | null>(null);
+  const moved = useRef(0);
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     last.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    moved.current = 0;
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const move = (e: ReactPointerEvent<HTMLDivElement>) => {
     const l = last.current;
     if (!l || l.id !== e.pointerId) return;
+    moved.current += Math.hypot(e.clientX - l.x, e.clientY - l.y);
     onDrag(e.clientX - l.x, e.clientY - l.y);
     last.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
   };
-  const up = () => { last.current = null; };
-  return <div className="lg-drag" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />;
+  const cancel = () => { last.current = null; };
+  const up = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (last.current && moved.current < 9 && onTap) {
+      const r = e.currentTarget.getBoundingClientRect();
+      onTap(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+    }
+    last.current = null;
+  };
+  return <div className="lg-drag" data-no-swipe-back="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} />;
 }
 
 /** Tells the picture where this panel is, so the game is drawn beside it. */
@@ -106,6 +119,12 @@ function statusLine(t: TableState, me: string, nameOf: (id: string) => string, s
         return g.s.winner === mine ? `You win! ${g.s.message}` : `${nameOf(t.players[g.s.winner])} wins. ${g.s.message}`;
       case 'darts':
         return g.s.winner === mine ? 'Game shot. You win!' : `${nameOf(t.players[g.s.winner ?? 0])} wins`;
+      case 'pong': case 'cornhole': case 'horseshoes': {
+        if (g.s.players === 1) return `${g.s.message}. Well played!`;
+        const best = g.s.winner ?? 0;
+        const line = g.kind === 'pong' ? '' : ` ${g.s.score[best]} to ${g.s.score[1 - best]}`;
+        return best === mine ? `You win${line}!` : `${nameOf(t.players[best])} wins${line}`;
+      }
       case 'bowling': {
         const scores = g.s.rolls.map((r) => totalScore(r));
         const best = Math.max(...scores);
@@ -115,14 +134,16 @@ function statusLine(t: TableState, me: string, nameOf: (id: string) => string, s
     }
   }
   if ((t.kind === 'chess' || t.kind === 'checkers') && empty > 0) return 'Waiting for a second player';
+  if (isYard(g.kind) && 'players' in g.s && mine >= g.s.players) return 'Press Restart to play together';
   const seat = turnSeat(t);
+  if (isYard(g.kind) && !seats[seat]) return 'They have left. Press Restart to play on';
   const turnName = seat === mine ? 'Your turn' : `${nameOf(t.players[seat])}'s turn`;
-  const extra = g.kind === 'chess' && g.s.status === 'check' ? 'Check! ' : g.kind === 'pool' || g.kind === 'darts' || g.kind === 'bowling' ? (g.s.message ? `${g.s.message}. ` : '') : '';
+  const extra = g.kind === 'chess' && g.s.status === 'check' ? 'Check! ' : g.kind !== 'chess' && g.kind !== 'checkers' ? (g.s.message ? `${g.s.message}${/[!.]$/.test(g.s.message) ? '' : '.'} ` : '') : '';
   return `${extra}${turnName}`;
 }
 
 export function GameHud({ store, table, station, session, nameOf, rolling, aims, onLeave }: Props) {
-  const panel = useGamePanel(table.kind === 'darts' ? 1.5 : 1);
+  const panel = useGamePanel(table.kind === 'darts' ? 1.5 : isYard(table.kind) ? 1.25 : 1);
   const me = store.me;
   const g = table.game;
   const seats = store.seatsOf(table);
@@ -131,8 +152,10 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
   const over = gameOver(table);
   const board = table.kind === 'chess' || table.kind === 'checkers';
   const myTurn = playing && !!g && !over && turnSeat(table) === mySeat && !rolling && (!board || seats.every(Boolean));
+  // whose go it is; while a throw is in the air, whoever threw it
+  const now = g && 'toss' in g && g.toss && rolling ? g.toss.seat : turnSeat(table);
   const canAddHouse = playing && board && seats.some((p) => !p);
-  const powerSwinging = myTurn && (table.kind === 'bowling' || table.kind === 'pool');
+  const powerSwinging = myTurn && (table.kind === 'bowling' || table.kind === 'pool' || isYard(table.kind));
   const swing = usePowerSwing(powerSwinging);
   const [laneX, setLaneX] = useState(0);
   const [curve, setCurve] = useState(0);
@@ -178,6 +201,50 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
     });
   };
 
+  // --- the terrace: put the ring where you want it, press when the light is in the gold ---
+  const yard = g && isYard(g.kind) ? g : null;
+  const yardTurn = myTurn && yard ? `${mySeat}:${yard.kind === 'pong' || yard.kind === 'cornhole' || yard.kind === 'horseshoes' ? yard.toss?.n ?? 0 : 0}` : '';
+  const standing = g?.kind === 'pong' ? g.s.cans[mySeat] ?? null : null;
+  useEffect(() => {
+    if (yardTurn && isYard(table.kind)) beginAim(aims.yard, table.kind, mySeat, yardTurn, standing);
+  }, [aims, yardTurn, table.kind, mySeat, standing]);
+  const toss = () => {
+    if (!myTurn || !g || !isYard(g.kind)) return;
+    const aim = wander(g.kind, mySeat, aimedAt(aims.yard.current), swing * 2 - 1, gaussian);
+    const sent = { x: Math.round(aim.x * 1000) / 1000, z: Math.round(aim.z * 1000) / 1000, spin: Math.round(aim.spin * 1000) / 1000 };
+    store.change(table.id, (cur) => {
+      const cg = cur.game;
+      if (!cg || turnSeat(cur) !== mySeat) return null;
+      if (cg.kind === 'pong') {
+        const before = cg.s.cans[mySeat]; const someone = cg.s.players > 1;
+        const { can } = throwBall(mySeat, sent, before, someone);
+        return { ...cur, game: { ...cg, s: afterBall(cg.s, can), toss: { n: (cg.toss?.n ?? 0) + 1, seat: mySeat, aim: sent, before, was: cg.s.cans.map((_, i) => canLeft(cg.s, i)), someone } } };
+      }
+      if (cg.kind === 'cornhole') {
+        const before = lying(cg.s.clear, cg.s.bags);
+        return { ...cur, game: { ...cg, s: afterBag({ ...cg.s, bags: before }, throwBag(mySeat, sent, before).bags), toss: { n: (cg.toss?.n ?? 0) + 1, seat: mySeat, aim: sent, before, was: cg.s.score, someone: false } } };
+      }
+      if (cg.kind === 'horseshoes') {
+        const before = lying(cg.s.clear, cg.s.shoes);
+        return { ...cur, game: { ...cg, s: afterShoe({ ...cg.s, shoes: before }, throwShoe(mySeat, sent, before).shoes), toss: { n: (cg.toss?.n ?? 0) + 1, seat: mySeat, aim: sent, before, was: cg.s.score, someone: false } } };
+      }
+      return null;
+    });
+  };
+  // on a computer: Space or Enter throws, the arrows move the ring
+  const tossRef = useRef(toss);
+  useEffect(() => { tossRef.current = toss; });
+  useEffect(() => {
+    if (!yardTurn) return;
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, button') || e.repeat && (e.key === ' ' || e.key === 'Enter')) return;
+      const step: Record<string, [number, number]> = { ArrowLeft: [-9, 0], ArrowRight: [9, 0], ArrowUp: [0, -9], ArrowDown: [0, 9] };
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tossRef.current(); } else if (step[e.key]) { e.preventDefault(); const k = table.kind === 'pong' ? 3 : 1; dragAim(aims.yard, step[e.key][0] * k, step[e.key][1] * k); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [yardTurn, aims, table.kind]);
+
   const turnPool = (dx: number) => setPoolDirection(aims.pool, -dx * 0.004);
   const moveDartAim = (dx: number, dy: number) => nudgeDartAim(aims.darts, dx * 0.0006, -dy * 0.0006);
 
@@ -185,6 +252,9 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
     if (!g) return null;
     if (g.kind === 'darts') return g.s.scores.map((s, i) => `${nameOf(table.players[i])} ${s}`).join('   ');
     if (g.kind === 'bowling') return g.s.rolls.map((r, i) => `${nameOf(table.players[i])} ${totalScore(r)}`).join('   ');
+    // (a throw still in the air does not give itself away)
+    if (g.kind === 'pong') return g.s.cans.map((_, i) => { const left = rolling && g.toss ? g.toss.was[i] : canLeft(g.s, i); return `${nameOf(table.players[i])} ${left} ${left === 1 ? 'can' : 'cans'} to go`; }).join('   ');
+    if (g.kind === 'cornhole' || g.kind === 'horseshoes') return `${g.s.score.map((v, i) => `${nameOf(table.players[i])} ${rolling && g.toss ? g.toss.was[i] : v}`).join('   ')}   First to ${g.kind === 'cornhole' ? CORNHOLE_TO : HORSESHOES_TO}`;
     if (g.kind === 'pool') {
       return g.s.groups.map((grp, i) => `${nameOf(table.players[i])}${grp ? ` (${grp})` : ''}`).join('   ');
     }
@@ -194,20 +264,21 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
   return (
     <>
       {myTurn && table.kind === 'pool' && <AimDrag onDrag={(dx) => turnPool(dx)} />}
+      {myTurn && isYard(table.kind) && <AimDrag onDrag={(dx, dy) => dragAim(aims.yard, dx, dy)} onTap={(x, y) => tapAim(aims.yard, x, y)} />}
       {myTurn && table.kind === 'darts' && <AimDrag onDrag={moveDartAim} />}
-      <div ref={panel} className="lg-hud" role="dialog" aria-label={GAME_NAMES[table.kind]}>
+      <div ref={panel} className={isYard(table.kind) ? 'lg-hud lg-yard' : 'lg-hud'} role="dialog" aria-label={GAME_NAMES[table.kind]}>
         <div className="lg-head">
           <span className="lg-title">{station.label}</span>
           <span className="lg-mode">{playing ? 'Player' : 'Watching'}</span>
         </div>
         <div className="lg-players">
           {seats.map((p, i) => (
-            <span key={i} className={`lg-player${g && !over && turnSeat(table) === i ? ' lg-turn' : ''}`}>
+            <span key={i} className={`lg-player${g && !over && now === i ? ' lg-turn' : ''}`}>
               {p ? (p === HOUSE ? 'Practice partner' : p === me ? 'You' : nameOf(p)) : 'Open seat'}
             </span>
           ))}
         </div>
-        <div className="lg-status" aria-live="polite">{rolling ? 'Rolling...' : statusLine(table, me, nameOf, store)}</div>
+        <div className="lg-status" aria-live="polite">{rolling ? (isYard(table.kind) ? 'Watch it fly...' : 'Rolling...') : statusLine(table, me, nameOf, store)}</div>
         {scores && <div className="lg-scores">{scores}</div>}
 
         {myTurn && table.kind === 'pool' && (
@@ -235,6 +306,24 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
             </label>
             <div className="lg-power"><i style={{ width: `${Math.round(swing * 100)}%` }} /></div>
             <button type="button" className="lg-go" onClick={bowl}>Bowl</button>
+          </div>
+        )}
+        {/* (always there while you play, so the panel and the picture beside it keep still) */}
+        {playing && g && !over && isYard(g.kind) && 'players' in g.s && mySeat < g.s.players && (
+          <div className={myTurn ? 'lg-controls' : 'lg-controls lg-wait'} aria-hidden={!myTurn}>
+            <div className="lg-hint">{table.kind === 'pong' ? 'Tap a can to aim.' : table.kind === 'cornhole' ? 'Drag the ring. Bags slide up, so land short of the hole.' : 'Drag the ring onto the stake.'} Throw when the light is in the gold.</div>
+            <div className="lg-time" aria-hidden="true">
+              <b style={{ left: `${50 - GOLD * 50}%`, width: `${GOLD * 100}%` }} />
+              {myTurn && <i style={{ left: `${(swing * 100).toFixed(1)}%` }} />}
+              <span>Short</span><span>Long</span>
+            </div>
+            {(g?.kind === 'cornhole' || g?.kind === 'horseshoes') && (
+              <div className="lg-left" aria-label={`${(g.kind === 'cornhole' ? BAGS_EACH : SHOES_EACH) - g.s.thrown[mySeat]} left this round`}>
+                Round {g.s.round}
+                {Array.from({ length: g.kind === 'cornhole' ? BAGS_EACH : SHOES_EACH }, (_, i) => <i key={i} className={i < g.s.thrown[mySeat] ? 'lg-used' : mySeat ? 'lg-blue' : ''} />)}
+              </div>
+            )}
+            <button type="button" className="lg-go" onClick={toss} disabled={!myTurn}>Throw</button>
           </div>
         )}
         {myTurn && board && <div className="lg-hint">Tap one of your pieces, then a glowing spot.</div>}
