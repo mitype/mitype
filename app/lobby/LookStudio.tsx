@@ -19,7 +19,7 @@ type Choice = 'style' | 'hat' | 'glasses' | 'neck';
 import { supabase } from '../lib/supabaseClient';
 import { CHARACTERS } from './lobbyMath';
 import {
-  CHARACTER_PARTS, GLASSES, HATS, HAIR_STYLES, LOOK_SLOTS, NECKWEAR, cleanLook, slotLabel, styleFitsHat, swatchesFor,
+  CHARACTER_PARTS, COVERED_HEADS, GLASSES, HATS, LOOK_SLOTS, NECKWEAR, cleanLook, slotLabel, styleFitsHat, stylesFor, swatchesFor, wornStyle,
   type CharacterName, type Look, type LookSlot,
 } from './avatarLook';
 import { PERKS, TONE_PERK, type PerkId, type TagTone } from './clubPerks';
@@ -64,7 +64,8 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
   const [tab, setTab] = useState<Tab>('body');
   const index = Math.max(0, CHARACTERS.indexOf(look.c));
   const parts = CHARACTER_PARTS[look.c];
-  const hasHairColour = !!parts.hair || (!!look.style && look.style !== 'bald');
+  const worn = wornStyle(look);
+  const hasHairColour = !!parts.hair || (!!worn && worn !== 'bald');
   const slotsFor = (wanted: readonly LookSlot[]) =>
     wanted.filter((s) => (s === 'hair' ? hasHairColour : parts[s]));
 
@@ -72,8 +73,8 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
     const next = CHARACTERS[(index + step + CHARACTERS.length) % CHARACTERS.length] as CharacterName;
     // Keep colours the new character can wear.
     const kept: Look = { c: next, ...(look.tag ? { tag: look.tag } : {}), ...(look.drink ? { drink: look.drink } : {}) };
-    for (const s of LOOK_SLOTS) if (look[s] && (CHARACTER_PARTS[next][s] || (s === 'hair' && look.style && look.style !== 'bald'))) kept[s] = look[s];
-    for (const k of ['style', 'hat', 'glasses', 'neck', 'accent'] as const) if (look[k]) (kept as unknown as Record<string, unknown>)[k] = look[k];
+    for (const s of LOOK_SLOTS) if (look[s] && (CHARACTER_PARTS[next][s] || (s === 'hair' && ((look.style && look.style !== 'bald') || COVERED_HEADS.has(next))))) kept[s] = look[s];
+    for (const k of ['style', 'hat', 'glasses', 'neck', 'accent'] as const) if (look[k] && !(k === 'style' && !stylesFor(next).some((s) => s.id === look.style))) (kept as unknown as Record<string, unknown>)[k] = look[k];
     onChange(kept);
   };
 
@@ -126,11 +127,11 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
       </div>
     ));
 
-  const chipRow = (label: string, key: Choice, list: ReadonlyArray<{ id: string; name: string }>) => (
+  const chipRow = (label: string, key: Choice, list: ReadonlyArray<{ id: string; name: string }>, none = 'None') => (
     <div className="lk-row" key={key}>
       <span className="lk-label">{label}</span>
       <div className="lk-swatches" role="radiogroup" aria-label={label}>
-        <button type="button" className="lk-chip" role="radio" aria-checked={!look[key]} onClick={() => pickChoice(key, undefined)}>None</button>
+        <button type="button" className="lk-chip" role="radio" aria-checked={!look[key]} onClick={() => pickChoice(key, undefined)}>{none}</button>
         {list.map((o) => (
           <button key={o.id} type="button" className="lk-chip" role="radio" aria-checked={look[key] === o.id} onClick={() => pickChoice(key, o.id)}>
             {o.name}
@@ -175,7 +176,7 @@ export function LookStudio({ look, first, onChange, onSaved, onCancel, perks }: 
       {tab === 'body' && (
         <div className="lk-rows">
           {parts.skin ? colourRows(['skin']) : <div className="lk-fixed">This character&apos;s skin tone is set.</div>}
-          {chipRow('Style', 'style', HAIR_STYLES)}
+          {chipRow('Style', 'style', stylesFor(look.c), 'My own')}
           {colourRows(['hair'])}
         </div>
       )}

@@ -2,11 +2,13 @@
 //
 // Every piece is built from simple shapes and hung on the head or neck bone of
 // a figure's own copy of the model, sized from the character's own head (the
-// body mesh above the neck bone), so one set of pieces fits all ten characters.
+// body mesh above the neck bone), so one set of pieces fits every character.
 // Built at the rest pose, before any animation plays.
 
 import * as THREE from 'three';
-import { BODY_MESH, CHARACTER_PARTS, type Look } from './avatarLook';
+import { BODY_MESH, CHARACTER_PARTS, COVERED_HEADS, HAIR_STYLES, WOMEN, wornStyle, type Look } from './avatarLook';
+import { addHair } from './hair';
+import { COMBED, capPiece } from './hairCaps';
 
 /** The head, measured in the model's own space (metres, y up, facing +z). */
 interface Head {
@@ -55,6 +57,24 @@ function eachBodyVertex(model: THREE.Object3D, meshName: string, fn: (p: THREE.V
     model.worldToLocal(v3);
     fn(v3);
   }
+}
+
+/** Leaves out the part of a character's own hair that is inside a hat. */
+function tuck(model: THREE.Object3D, name: string, y: number) {
+  const mesh = model.getObjectByName(name) as THREE.SkinnedMesh | undefined;
+  if (!mesh?.isSkinnedMesh || !mesh.geometry.index) return;
+  const g = mesh.geometry; const known = g.userData as { tucked?: THREE.BufferGeometry };
+  if (!known.tucked) {
+    const below: boolean[] = [];
+    eachBodyVertex(model, name, (p) => { below.push(p.y < y); });
+    const from = mesh.geometry.index.array; const keep: number[] = [];
+    for (let i = 0; i < from.length; i += 3) if (below[from[i]] && below[from[i + 1]] && below[from[i + 2]]) keep.push(from[i], from[i + 1], from[i + 2]);
+    const t = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(g.attributes)) t.setAttribute(k, a);
+    t.setIndex(keep); t.boundingBox = g.boundingBox; t.boundingSphere = g.boundingSphere;
+    known.tucked = t;
+  }
+  mesh.geometry = known.tucked;
 }
 
 export function measureHead(model: THREE.Object3D, meshName: string): Head | null {
@@ -107,60 +127,6 @@ function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 
   m.position.set(x, y, z);
   m.frustumCulled = false;
   return m;
-}
-
-/** A sphere with a bumpy surface, for fluffy hair. Deterministic, so everyone sees the same shape. */
-function fluffy(radius: number, thetaLength = Math.PI, seed = 1): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(radius, 28, 20, 0, Math.PI * 2, 0, thetaLength);
-  const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const n = Math.sin(x * 90 + seed) * Math.sin(y * 85 + seed * 2) * Math.sin(z * 95 + seed * 3);
-    const k = 1 + n * 0.045;
-    p.setXYZ(i, x * k, y * k, z * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-// --- hair styles ---------------------------------------------------------------
-
-function hairPiece(look: Look, hd: Head, hairHex: string, g: THREE.Group) {
-  const mat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.85, metalness: 0, envMapIntensity: 0.15 });
-  const { cx, cz, hw, hd: d, top, h } = hd;
-  if (look.style === 'afro') {
-    const m = mesh(fluffy(1, Math.PI * 0.54, 1), mat, cx, top - h * 0.42, cz - d * 0.1);
-    m.scale.set(hw * 1.5, h * 0.78, d * 1.32);
-    g.add(m);
-  } else if (look.style === 'puffs') {
-    for (const s of [-1, 1]) {
-      const m = mesh(fluffy(1, Math.PI, 2 + s), mat, cx + s * hw * 0.78, top + h * 0.02, cz - d * 0.2);
-      m.scale.setScalar(hw * 0.5);
-      g.add(m);
-    }
-  } else if (look.style === 'bun') {
-    const m = mesh(fluffy(1, Math.PI, 5), mat, cx, top + h * 0.1, cz - d * 0.45);
-    m.scale.setScalar(hw * 0.52);
-    g.add(m);
-  } else if (look.style === 'ponytail') {
-    // from a knot at the back of the head, sweeping down and back
-    const len = h * 1.8;
-    const a = 0.5;
-    const kx = cx, ky = top - h * 0.3, kz = cz - d * 0.95;
-    const tail = mesh(new THREE.CylinderGeometry(hw * 0.26, hw * 0.07, len, 14, 1), mat);
-    tail.rotation.x = a;
-    tail.position.set(kx, ky - (len / 2) * Math.cos(a), kz - (len / 2) * Math.sin(a));
-    const knot = mesh(new THREE.SphereGeometry(hw * 0.27, 14, 10), mat, kx, ky, kz);
-    g.add(tail, knot);
-  } else if (look.style === 'braids') {
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 6 - 0.5) * 2.1; // spread round the back of the head
-      const len = h * 2.1;
-      const b = mesh(new THREE.CylinderGeometry(hw * 0.075, hw * 0.045, len, 8, 1), mat);
-      b.position.set(cx + Math.sin(a) * hw * 0.95, top - h * 0.42 - len * 0.45, cz - Math.cos(a) * d * 0.9);
-      g.add(b);
-    }
-  }
 }
 
 // --- hats ----------------------------------------------------------------------
@@ -284,7 +250,7 @@ function hatPiece(look: Look, hd: Head, accent: string | undefined, g: THREE.Gro
     const white = solid('#f7f5ee', 0.98);
     const eq = top - h * 0.46;
     const cone = mesh(new THREE.ConeGeometry(1, h * 1.3, 24, 1), red);
-    cone.scale.set(hw * 1.08, 1, d * 1.08);
+    cone.scale.set(hw * 1.2, 1, d * 1.2);
     cone.position.set(cx, eq + h * 0.6, cz - d * 0.12);
     cone.rotation.x = -0.35;
     const trim = mesh(new THREE.TorusGeometry(1, 0.09, 12, 32), white);
@@ -410,15 +376,32 @@ export function disposeGear(roots: readonly THREE.Object3D[]) {
  * colour, or the character's own). Returns what it added, to remove later.
  */
 export function addLookGear(model: THREE.Object3D, look: Look, hairHex: string): THREE.Object3D[] {
-  const wantsHead = look.style || look.hat || look.glasses;
+  const style = wornStyle(look);
+  const wantsHead = style || look.hat || look.glasses;
   if (!wantsHead && !look.neck) return [];
   const parts = CHARACTER_PARTS[look.c];
   const bodyName = BODY_MESH[look.c];
   model.updateMatrixWorld(true);
   const added: THREE.Object3D[] = [];
-  if (look.style === 'bald' && parts.hair) {
-    const hair = model.getObjectByName(parts.hair);
-    if (hair) hair.visible = false;
+  const covered = COVERED_HEADS.has(look.c);
+  const s = HAIR_STYLES.find((x) => x.id === style); const cap = s && 'cap' in s ? s.cap : undefined; const grow = s && 'grow' in s ? s.grow : undefined;
+  const hat = !!look.hat && !['ears', 'headband', 'headphones', 'crown'].includes(look.hat);
+  const crown = style || hat ? measureHead(model, bodyName) : null;
+  // the edge of the hat: hair above it is inside
+  const hatY = crown && hat ? crown.top - crown.h * (grow ? 0.41 : 0.44) : undefined;
+  const own = parts.hair ? model.getObjectByName(parts.hair) : undefined;
+  if (own && style && !covered) own.visible = false;
+  else if (own && hatY !== undefined) tuck(model, parts.hair!, hatY);
+  const headBone = model.getObjectByName('Head') ?? model.getObjectByName('mixamorigHead');
+  if (cap && crown && headBone && !covered) {
+    const g = new THREE.Group(); g.name = 'LookHair';
+    g.add(capPiece(cap, crown, hairHex, hatY));
+    hang(model, headBone, g);
+    added.push(g);
+  }
+  if (grow) {
+    const long = addHair(model, look.c, hairHex, { cut: grow, hat, hatY, swept: !!cap && COMBED.has(cap), belowOnly: covered, soft: WOMEN.has(look.c) && !covered });
+    if (long) added.push(long);
   }
   if (wantsHead) {
     const head = measureHead(model, bodyName);
@@ -426,8 +409,8 @@ export function addLookGear(model: THREE.Object3D, look: Look, hairHex: string):
     if (head && bone) {
       const g = new THREE.Group();
       g.name = 'LookHeadGear';
-      if (look.style && look.style !== 'bald') hairPiece(look, head, hairHex, g);
-      if (look.hat) hatPiece(look, head, look.accent, g);
+      // over long hair a hat needs a little more room
+      if (look.hat) hatPiece(look, grow || cap ? { ...head, hw: head.hw * 1.15, hd: head.hd * 1.13, top: head.top + head.h * 0.05 } : head, look.accent, g);
       if (look.glasses) glassesPiece(look, head, g);
       hang(model, bone, g);
       added.push(g);

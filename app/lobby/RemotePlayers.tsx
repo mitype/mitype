@@ -17,7 +17,7 @@ import { GlowTag, SpeechBubble, type TagStyle } from './Social';
 import type { RemoteSample } from './useLobbyChannel';
 import type { LobbyVoice } from './lobbyVoice';
 import { floorHeightAt } from './clubLayout';
-import { canoes } from './canoes';
+import { canoes, isCanoeSeat } from './canoes';
 import { lensOf, placeOf, selfie } from './selfie';
 import { CANOE_SEAT, WATER_Y, inCanoe } from './forestPath';
 import { INTERP_DELAY_MS, STALE_MS, clamp, damp, interpolateXZ, lerp, lerpAngle, tagText } from './lobbyMath';
@@ -104,16 +104,16 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
     const afloat = a === 's' && inCanoe(x, z);
     const aboard = afloat ? canoes.seatOf(id, x, z, s.at - WIRE_MS, now) : null;
     if (!afloat) canoes.release(id);
-    const spot = aboard && selfie.now ? placeOf(selfie.now, id, now, clock.elapsedTime) : null;
+    const spot = selfie.now && (aboard || !isCanoeSeat(selfie.now.seat)) ? placeOf(selfie.now, id, now, clock.elapsedTime) : null;
     showTag(tag.current, !spot);
     state.current.pose = null;
-    if (aboard && selfie.now && spot) {
+    if (selfie.now && spot) {
       // leaning in for the picture
       const l = lensOf(selfie.now, now, clock.elapsedTime);
       lens.current.set(l.x, l.y, l.z);
-      state.current.h = 0.45; state.current.d = false; state.current.g = 0;
-      state.current.pose = { peace: spot.peace, hold: spot.hold, lens: lens.current, lean: spot.lean, tilt: spot.tilt };
-      g.position.set(spot.x, spot.y - 0.45, spot.z);
+      state.current.a = spot.sit ? 's' : 'i'; state.current.m = false; state.current.h = spot.sit ? 0.45 : 0; state.current.d = false; state.current.g = 0;
+      state.current.pose = { peace: spot.peace, sign: selfie.now?.pose, low: !spot.sit, time: clock.elapsedTime, hold: spot.hold, lens: lens.current, lean: spot.lean, tilt: spot.tilt };
+      g.position.set(spot.x, spot.y - (spot.sit ? 0.45 : 0), spot.z);
       g.rotation.y = spot.r;
       placed.current = true;
       return;

@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { addHair } from './hair';
 import { useFrame } from '@react-three/fiber';
 import { Character, paintPart, type FigureExtras } from './Character';
 import { RobotDj, type DeckTargets } from './RobotDj';
@@ -167,134 +168,6 @@ function curvier(model: THREE.Object3D) {
 
 // --- Bunny's long hair ---------------------------------------------------------------------
 
-/** Dark hair strands with soft, uneven ends, drawn once. */
-let hairTex: THREE.CanvasTexture | null = null;
-function hairTexture(): THREE.CanvasTexture {
-  if (hairTex) return hairTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, 256, 512);
-    // strands: long thin streaks of slightly different darkness, with ragged ends
-    let seed = 7;
-    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    for (let i = 0; i < 520; i++) {
-      const x = rand() * 256;
-      const end = 380 + rand() * 132;
-      const v = 150 + Math.floor(rand() * 105);
-      ctx.strokeStyle = `rgb(${v},${v},${v})`;
-      ctx.lineWidth = 0.8 + rand() * 1.6;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.bezierCurveTo(x + (rand() - 0.5) * 10, end * 0.4, x + (rand() - 0.5) * 16, end * 0.8, x + (rand() - 0.5) * 18, end);
-      ctx.stroke();
-    }
-  }
-  hairTex = new THREE.CanvasTexture(c);
-  hairTex.colorSpace = THREE.NoColorSpace;
-  return hairTex;
-}
-
-/**
- * Long hair: a rounded crown over the top and back of the head that flows
- * into a curtain falling past the shoulder blades. Built in the figure's own
- * space around its short hair, then hung on the head bone so it moves with
- * the head. `top` is the top of the head, `half` its half width.
- */
-function longHairMesh(cx: number, top: number, cz: number, half: number, length: number): THREE.Mesh {
-  const cols = 32;
-  const capRows = 10;
-  const fallRows = 20;
-  const R = half * 1.06;
-  // the centre of the head: the crown sits one radius above it
-  const cy = top - R;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const index: number[] = [];
-  const capShare = 0.18; // of the texture's height
-  const fall = length - R; // from the middle of the head down to the ends
-
-  const ring = (v: number, y: number, radius: number, span: number, depth: number) => {
-    for (let col = 0; col <= cols; col++) {
-      const u = col / cols;
-      const a = Math.PI + (u - 0.5) * span; // a = PI is straight behind the head
-      positions.push(cx + Math.sin(a) * radius, y, cz + Math.cos(a) * radius * depth);
-      uvs.push(u * 2, 1 - v);
-    }
-  };
-  // the crown: from the top of the head to its middle, covering all but the face
-  for (let r = 0; r <= capRows; r++) {
-    const t = r / capRows;
-    const polar = t * Math.PI * 0.5;
-    const span = Math.PI * (1.9 - 0.65 * t); // nearly all the way round on top, opening for the face
-    ring(t * capShare, cy + Math.cos(polar) * R, Math.sin(polar) * R + 0.002, span, 0.95);
-  }
-  // the fall: down the back and over the shoulders
-  for (let r = 1; r <= fallRows; r++) {
-    const t = r / fallRows;
-    const y = cy - t * fall;
-    // fuller over the shoulders, then falling straight
-    const radius = R * (1 + 0.38 * Math.min(1, Math.max(0, (t - 0.12) / 0.3)));
-    const span = Math.PI * 1.25 * (1 - 0.1 * t);
-    ring(capShare + t * (1 - capShare), y, radius, span, 0.92 * (1 - 0.15 * t));
-  }
-  const rows = capRows + fallRows;
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      const a = r * (cols + 1) + col;
-      const b = a + cols + 1;
-      index.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  const tex = hairTexture();
-  tex.wrapS = THREE.RepeatWrapping;
-  const mat = new THREE.MeshStandardMaterial({
-    color: '#0b0908', roughness: 0.8, metalness: 0, envMapIntensity: 0.15,
-    alphaMap: tex, alphaTest: 0.35, side: THREE.DoubleSide,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'BunnyLongHair';
-  return mesh;
-}
-
-/** Adds long hair to a figure, hung on its head bone. */
-function addLongHair(model: THREE.Object3D) {
-  const hair = model.getObjectByName('Ch07_Hair') as THREE.SkinnedMesh | undefined;
-  const head = model.getObjectByName('Head') ?? model.getObjectByName('mixamorigHead');
-  if (!hair?.isSkinnedMesh || !head) return;
-  model.updateMatrixWorld(true);
-  // the short hair's shape, in the figure's own space
-  const v = new THREE.Vector3();
-  const box = new THREE.Box3();
-  const pos = hair.geometry.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    hair.getVertexPosition(i, v);
-    v.applyMatrix4(hair.matrixWorld);
-    model.worldToLocal(v);
-    box.expandByPoint(v);
-  }
-  const height = box.max.y - box.min.y;
-  if (!(height > 0)) return;
-  const half = (box.max.x - box.min.x) / 2;
-  const cx = (box.min.x + box.max.x) / 2;
-  const cz = (box.min.z + box.max.z) / 2 - half * 0.08;
-  // about 55 cm of hair: a head is roughly 1.3 times its hair cap's height
-  const length = height * 2.6;
-  const mesh = longHairMesh(cx, box.max.y + height * 0.02, cz, half, length);
-  // hang it on the head, keeping its place: head space = head^-1 * model space
-  const toHead = new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(model.matrixWorld);
-  toHead.decompose(mesh.position, mesh.quaternion, mesh.scale);
-  head.add(mesh);
-}
-
 /** Matte hair: glossy black hair picks up the pink bar lights and reads as red. */
 function matteHair(model: THREE.Object3D) {
   const hair = model.getObjectByName('Ch07_Hair') as THREE.Mesh | undefined;
@@ -311,7 +184,7 @@ const BUNNY_EXTRAS: FigureExtras = {
     for (const [part, hex] of Object.entries(BUNNY_COLOURS)) paintPart(model, part, hex, part === 'Ch07_Body' ? 0.02 : 0.3);
     matteHair(model);
     curvier(model);
-    addLongHair(model);
+    addHair(model, 'bunny', '#0d0a09', { cut: 'waves', hat: false, swept: true, belowOnly: false });
   },
 };
 

@@ -274,9 +274,10 @@ export function skyMaterial(low: boolean): THREE.ShaderMaterial {
         if (q2 < 1.1 && front > 0.5) {
           vec3 n3 = vec3(q, sqrt(max(1.0 - q2, 0.0)));
           float lit = smoothstep(-0.02, 0.22, dot(n3, moonLit));
-          float sea = 0.72 + 0.42 * fbm(q * 2.3 + 3.0) - 0.22 * smoothstep(0.5, 0.75, fbm(q * 1.4 + 8.0));
+          // dark seas, bright highlands, and a slightly darker rim: bright, but never a blank white disc
+          float sea = (0.52 + 0.50 * smoothstep(0.34, 0.66, fbm(q * 1.5 + 8.0)) + 0.30 * (fbm(q * 5.0 + 3.0) - 0.5)) * (0.78 + 0.22 * n3.z);
           float edge = smoothstep(1.0, 0.93, sqrt(q2));
-          c = mix(c, vec3(0.030, 0.036, 0.062) * sea + lit * sea * vec3(2.3, 2.15, 1.8), edge);
+          c = mix(c, vec3(0.030, 0.036, 0.062) * sea + lit * sea * vec3(0.98, 0.93, 0.82), edge);
         }
         c += front * exp(-length(q) * 0.62) * vec3(0.10, 0.105, 0.135) + front * exp(-length(q) * 0.16) * vec3(0.012, 0.014, 0.024);
 

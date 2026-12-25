@@ -297,6 +297,38 @@ test('the moon and the meteor showers follow the real calendar', async () => {
   assert.equal(sky.showerOn(new Date(2027, 5, 20, 22)), null);
   for (const every of [5, 47]) for (let t = 0; t < 600; t += 0.1) { const m = sky.meteorAt(t, every); assert.ok(m.k < 1); assert.ok(m.from[1] > 0.4 && Math.abs(Math.hypot(...m.to) - 1) < 1e-6); }
 });
+test('a selfie on the terrace: a free spot, everyone facing the camera, and only for people who were asked', async () => {
+  const s = await import('../app/lobby/selfie.ts');
+  const garden = await import('../app/lobby/gardenLayout.ts');
+  assert.equal(s.spotNear(garden.WISH.x, garden.WISH.z), 'spot-circle');
+  assert.equal(s.spotNear(garden.FIRE.x, garden.FIRE.z + 1.4), 'spot-fire');
+  assert.equal(s.spotNear(16, 5), null);
+  assert.equal(s.planStanding('q', 'nowhere', 'ann'), null);
+  for (const spot of Object.keys(s.SPOTS)) for (const pose of s.SELFIE_POSES.map((p) => p.id)) for (const people of [['ann'], ['ann', 'bob'], ['ann', 'bob', 'cat'], ['ann', 'bob', 'cat', 'dan']]) {
+    const p = { ...s.planStanding('q-1', spot, 'ann'), people, pose }; const lens = s.lensOf(p, 0, 1);
+    for (const who of people) {
+      const a = s.placeOf(p, who, 0, 1); const dx = lens.x - a.x; const dz = lens.z - a.z; const l = Math.hypot(dx, dz);
+      assert.equal(a.sit, false);
+      assert.ok(l > 0.7 && l < 2.3 && (Math.sin(a.r) * dx + Math.cos(a.r) * dz) / l > 0.75);
+    }
+    // nobody stands in the fire, inside someone else, or over the edge of the deck
+    const stood = people.map((who) => s.placeOf(p, who, 0, 1));
+    stood.forEach((a, i) => {
+      if (spot === 'spot-fire') {
+        const f = Math.hypot(a.x - garden.FIRE.x, a.z - garden.FIRE.z);
+        assert.ok(f > garden.FIRE.r + 0.22, `${people.length} people, number ${i} is ${f.toFixed(2)} from the fire`);
+        assert.ok(a.x > garden.DECK.x0 + 0.2 && a.x < garden.DECK.x1 - 0.2 && a.z > garden.DECK.z0 + 0.2 && a.z < garden.DECK.z1 - 0.2);
+      } else assert.ok(Math.hypot(a.x - garden.WISH.x, a.z - garden.WISH.z) < garden.WISH.bench - 0.6);
+      for (const b of stood.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.42);
+    });
+    if (people.length > 1) {
+      const msg = { t: 'selfie', k: 'start', id: p.id, s: p.seat, p: people, d: p.dir, o: pose };
+      assert.deepEqual(s.selfieFrom(msg, 'ann', 'bob'), p);
+      assert.equal(s.selfieFrom({ ...msg, s: 'constructor' }, 'ann', 'bob'), null);
+      assert.equal(s.selfieFrom({ ...msg, o: 'rude' }, 'ann', 'bob').pose, 'peace');
+    }
+  }
+});
 test('a canoe selfie is the same picture for everyone aboard, story shaped, with room for its buttons', async () => {
   const s = await import('../app/lobby/selfie.ts');
   const { Canoes } = boats; assert.ok(Canoes);

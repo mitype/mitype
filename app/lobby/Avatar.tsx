@@ -38,6 +38,9 @@ export interface FigureState {
   g: number; k: number;
   /** Set while a selfie is being taken: exactly how this person sits in it. */
   pose?: Posture | null;
+  /** Smiling (in a selfie). */
+  smile?: boolean;
+  kiss?: boolean;
 }
 
 type JointRef = MutableRefObject<THREE.Group | null>;

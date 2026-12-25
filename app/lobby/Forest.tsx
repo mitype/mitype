@@ -16,6 +16,7 @@ import { growForest, HERE_LAYER, type Forest as Grown } from './forestBuild';
 import { AIR, type Gathered } from './forestKit';
 import { inCanoe, inForest, walkDistance } from './forestPath';
 import { ORDINARY_EVERY, meteorAt, showerOn } from './nightSky';
+import { selfie } from './selfie';
 import { forest } from './forestState';
 import { isOutside } from './lobbyMath';
 
@@ -74,6 +75,8 @@ class Warmer {
   private lit: Array<{ o: THREE.Object3D; mask: number; all: boolean }> = [];
   private calm = 0;
   private spent = 0;
+  /** Frames since the last step. */
+  private since = 0;
   constructor(things: THREE.Object3D[]) {
     for (const o of things) {
       const m = o as THREE.Mesh;
@@ -107,8 +110,10 @@ class Warmer {
     if (this.lit.length) this.glass = this.lit;
     this.lit = [];
     // how long the last step held things up: once this device remembers the materials, there is nothing to spread out
-    if (this.calm === -3) this.last = Math.max(dt, this.last * 0.4);
-    else if (this.calm < 0) this.last = Math.max(this.last, dt);
+    // (the pause itself can come several frames late, when the graphics card gets round to it)
+    this.since++;
+    if (this.calm === -3) this.last = Math.max(dt, this.last * 0.7);
+    else if (this.calm < 0 || (dt > 0.06 && this.since < 45)) this.last = Math.max(this.last, dt);
     this.calm = dt > 0.06 && this.calm >= 0 ? 0 : this.calm + 1;
     forest.hitch = this.calm < 1;
     this.spent += dt;
@@ -116,11 +121,11 @@ class Warmer {
     const moved = this.eye.distanceToSquared(camera.position) > 1e-5 || Math.abs(this.way.dot(camera.quaternion)) < 0.999999;
     this.eye.copy(camera.position); this.way.copy(camera.quaternion);
     this.still = moved ? 0 : this.still + dt;
-    const quick = this.last < 0.045;
+    const quick = this.last < 0.045 && this.since > 12;
     // however slow the device, the gate opens in the end
     if (this.calm < 3 && (this.calm < 0 || this.all < 40)) return true;
     if (!eager && !quick && (this.still < 0.5 || this.spent < rest)) return true;
-    this.spent = 0;
+    this.spent = 0; this.since = 0;
     if (this.glass.length) {
       for (const e of this.glass) e.o.layers.mask = e.mask;
       reflect();
@@ -221,7 +226,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
       st.grower ??= growForest(low);
       const t0 = performance.now();
       try {
-        const slice = isOutside(me.x) ? SLICE_MS : SLICE_INSIDE_MS;
+        const slice = isOutside(me.x) || forest.called ? SLICE_MS : SLICE_INSIDE_MS;
         while (performance.now() - t0 < slice) {
           const r = st.grower.next();
           if (!r.done) continue;
@@ -251,7 +256,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
       // the canoes are built the first time they are asked for, so they come along too
       if (!st.warm) { if (!forest.fleet) return; st.warm = new Warmer([...g.sample(), ...(forest.fleet as THREE.Object3D[])]); }
       cam.layers.enable(HERE_LAYER);
-      const eager = isOutside(me.x) && Math.hypot(me.x - GATE.x, me.z - GATE.z) < 9;
+      const eager = forest.called || (isOutside(me.x) && Math.hypot(me.x - GATE.x, me.z - GATE.z) < 9);
       if (!st.warm.step(dt, cam, eager, isOutside(me.x) ? 0.6 : 2.5, () => g.reflect(gl, scene, cam))) {
         st.warm = null;
         forest.warming = false;
@@ -274,7 +279,9 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     st.clubOut = s > (st.clubOut ? 11 : 14);
     veils.club.set(scene, st.clubOut);
     veils.garden.set(scene, s > 25);
-    if (!g.group.visible) return;
+    if (!g.group.visible) { allowAgain(null); return; }
+    // the finished selfie is covering the screen
+    if (selfie.card) return;
 
     // your own light, for people walking here
     if (beyond) { g.field.at(me.x, 1.1, me.z, st.got); publish(st.got); }
@@ -289,7 +296,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     g.tick(clock.elapsedTime, cam, (low ? 0.68 : 1) * (quality === built ? 1 : 0.85) * (beyond ? pace(st.pace, dt) : 0.8), wet, size.height * gl.getPixelRatio());
     // after the player has moved the camera (0), before the effects draw the frame (1)
     if (wet) g.reflect(gl, scene, cam);
-    allowAgain((c, px) => { g.tick(clock.elapsedTime, c, low ? 0.8 : 1, true, px); g.reflect(gl, scene, c); });
+    allowAgain(!wet ? null : (c, px) => { g.tick(clock.elapsedTime, c, low ? 0.8 : 1, true, px); g.reflect(gl, scene, c); });
   }, 0.95);
 
   return (

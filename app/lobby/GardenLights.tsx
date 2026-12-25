@@ -32,16 +32,23 @@ function forestLight(sky: THREE.HemisphereLight | null, key: THREE.DirectionalLi
   FOREST.ground.setRGB(0.12 + a[0] * 1.6, 0.22 + a[1] * 1.6, 0.26 + a[2] * 1.6);
   FOREST.key.setRGB(0.20 + Math.min(3, l[0] * 3), 0.30 + Math.min(3, l[1] * 3), 0.55 + Math.min(3, l[2] * 3));
   const ease = Math.min(1, dt * 3);
-  if (k < 0.004) { sky.color.copy(EVENING.sky); sky.groundColor.copy(EVENING.ground); key.color.copy(EVENING.key); key.position.set(20, 14, 8); return; }
+  if (k < 0.004 && !selfie.now) { sky.color.copy(EVENING.sky); sky.groundColor.copy(EVENING.ground); key.color.copy(EVENING.key); key.position.set(20, 14, 8); return; }
   sky.color.lerp(scratch.copy(EVENING.sky).lerp(FOREST.sky, k), ease);
   sky.groundColor.lerp(scratch.copy(EVENING.ground).lerp(FOREST.ground, k), ease);
   key.color.lerp(scratch.copy(EVENING.key).lerp(FOREST.key, k), ease);
   way.set(20, 14, 8).normalize().lerp(toward.set(f[0], Math.max(0.15, f[1]), f[2]).normalize(), k).multiplyScalar(20);
+  if (selfie.now) {
+    // a selfie: the glow of the forest from behind, so dark hair and dark clothes stand out from the night
+    const c = lensOf(selfie.now, performance.now(), 0); const l = Math.hypot(c.tx - c.x, c.tz - c.z) || 1;
+    way.set((c.tx - c.x) / l * 16 - (c.tz - c.z) / l * 9, 12, (c.tz - c.z) / l * 16 + (c.tx - c.x) / l * 9);
+    key.color.lerp(RIM, ease);
+  }
   key.position.lerp(way, ease);
 }
 /** The pool light's colour, and a phone screen's. */
 const WARM = new THREE.Color('#ffc489');
 const SCREEN = new THREE.Color('#ffe4cc');
+const RIM = new THREE.Color(0.45, 1.1, 1.5);
 const scratch = new THREE.Color();
 const way = new THREE.Vector3();
 const toward = new THREE.Vector3();
@@ -51,7 +58,7 @@ function setLight(l: THREE.Light | null, v: number) { if (l) l.intensity = v; }
 function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number) {
   if (!l) return;
   const snap = selfie.now;
-  if (inForest(x, z) && snap) {
+  if (snap) {
     // the screen's own glow on your faces, from just above the camera
     const c = lensOf(snap, performance.now(), 0);
     l.position.set(c.x + (c.x - c.tx) * 0.25, c.y + 0.42, c.z + (c.z - c.tz) * 0.25);

@@ -129,7 +129,9 @@ export function houseLantern(i: number, clock: number): LanternPose & { seed: nu
   const t = sec % 6283;
   const p = overRiver(s, seed, t);
   const g = seed * 6.283;
-  return { ...p, tiltX: Math.cos(t * 0.8 + g) * 0.06, tiltZ: Math.sin(t * 0.7 + g * 1.3) * 0.07, turn: g + ((t * 0.07) % 6.283), full: 1, glow: 0.92 * ease(clamp(s / 5, 0, 1)) * (1 - ease(clamp((s - (RIVER_REACH - 7)) / 7, 0, 1))), scale: 0.72, seed };
+  // it swells into being and shrinks to a spark again: an unlit bag of paper would only look like a box
+  const born = ease(clamp(s / 4, 0, 1)) * (1 - ease(clamp((s - (RIVER_REACH - 5)) / 5, 0, 1)));
+  return { ...p, tiltX: Math.cos(t * 0.8 + g) * 0.06, tiltZ: Math.sin(t * 0.7 + g * 1.3) * 0.07, turn: g + ((t * 0.07) % 6.283), full: 1, glow: 0.92 * (0.25 + 0.75 * born), scale: 0.72 * born, seed };
 }
 
 /** A tidy, short wish. */

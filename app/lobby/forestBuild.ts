@@ -401,16 +401,20 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     const W = f.w * 3.4; const top = f.h + 1.2; const k = f.x;
     // the lip juts out in the middle and the rock steps back in ledges
     const face = (u: number, y: number) => {
+      // at both ends the wall turns back into the bank
+      const end = Math.min(1, Math.max(0, (Math.abs(u) / (W * 0.5) - 0.62) / 0.38));
       const t = (y - WATER_Y) / f.h;
       // layered stone: beds of rock, each broken into blocks, stepping back as they climb
       const bed = y * 1.15 + hills(u * 0.4 + k, 2) * 1.4; const row = Math.floor(bed); const lift = bed - row;
       const block = hills(u * 0.75 + row * 7.3 + k, row * 3.1) * 1.5 + (hills(u * 2.3 + row * 3.7, y * 1.9 + k) - 0.5) * 0.6;
       // worn back where the water runs
       const worn = 0.45 + 0.55 * Math.min(1, Math.max(0, Math.abs(u) / f.w - 0.52) / 0.42);
-      return -1.5 + block * worn * (0.75 + 0.25 * Math.min(1, (1 - lift) * 6)) - t * 1.1 + Math.pow(Math.abs(u) / (W * 0.5), 3) * 2.6;
+      return -1.5 + block * worn * (0.75 + 0.25 * Math.min(1, (1 - lift) * 6)) - t * 1.1 + Math.pow(Math.abs(u) / (W * 0.5), 3) * 2.6 * (1 - end) - end * end * 2.4;
     };
-    rocks.add(new Shape().sheet(low ? 44 : 100, low ? 34 : 76, (u, v, o) => { const a = (u - 0.5) * W; const y = WATER_Y - 0.8 + v * (top + 1.2 * hills(a * 0.5 + k, 3)); o.copy(to(a, y, face(a, y) - Math.max(0, v - 0.93) * 40)); }, () => col('#ffffff', 0.62), () => 0, undefined, (u, v) => [u * W * 0.42, v * top * 0.42], true), f.x, f.z);
+    rocks.add(new Shape().sheet(low ? 44 : 100, low ? 34 : 76, (u, v, o) => { const a = (u - 0.5) * W; const e = Math.min(1, Math.max(0, (Math.abs(u - 0.5) * 2 - 0.62) / 0.38)); const y = WATER_Y - 0.8 + v * (top + 1.2 * hills(a * 0.5 + k, 3)) * (1 - 0.62 * e * e * (3 - 2 * e)); o.copy(to(a, y, face(a, y) - Math.max(0, v - 0.93) * 40)); }, () => col('#ffffff', 0.62), () => 0, undefined, (u, v) => [u * W * 0.42, v * top * 0.42], true), f.x, f.z);
     for (let i = 0; i < 16; i++) { const u = (i / 15 - 0.5) * f.w * 2.3 + (rand() - 0.5); const p = to(u, 0, between(-0.4, 1.3)); boulder(p.x, WATER_Y + between(-0.25, 0.1), p.z, between(0.3, 0.95)); }
+    // tumbled stone where the wall meets the bank, so there is no straight join
+    for (const s of [-1, 1]) for (let i = 0; i < 13; i++) { const u = s * W * between(0.30, 0.52); const p = to(u, 0, face(u, 0.3) + between(-0.1, 1.0)); const g = land(p.x, p.z); if (!taken(p.x, p.z)) boulder(p.x, Math.max(WATER_Y - 0.1, g) + between(-0.1, 0.12), p.z, between(0.35, 1.05) * (i < 4 ? 1.35 : 1), 0.8); }
     // the main fall in several sheets, one in front of the other, so it has body; thinner falls beside it
     const FALL: Array<[number, number, number, number, number]> = [[0, 1, 0, 0, 1], [0.1, 0.62, 0.26, 3.7, 1], [-0.12, 0.34, 0.44, 8.1, 1], [-0.86, 0.20, 0.1, 13.3, 0.72], [0.80, 0.26, 0.1, 17.9, 0.60], [1.12, 0.10, 0.1, 21.1, 0.84]];
     /** How far out water has been pushed by the time it is down to `y`: it runs over each ledge and never back into the rock. Worked out once for every hand's breadth of wall. */
@@ -657,6 +661,13 @@ export function* growForest(low: boolean): Generator<void, Forest> {
       if (rand() < 0.3) { const hue = rand() < 0.5 ? VIOLET : rand() < 0.5 ? MAGENTA : CYAN; plant('lily', x + s * 0.3, z, between(0.8, 1.4), hue, 0.95, { y: WATER_Y + 0.05, power: 0.2, up: 0.15, reach: 2.6, tilt: 0.1 }); }
     }
   }
+  // the slopes further off: ferns and glowing things in loose drifts, so no hillside lies bare
+  for (let i = 0; i < (low ? 1500 : 3000); i++) {
+    if (i % 250 === 0) yield;
+    const x = between(FOREST.x0, FOREST.x1); const z = between(FOREST.z0 + 2, 90); const d = walkCache(x, z).d;
+    if (d < 6 || d > 21 || shore(x, z) < 1 || !inside(x, z) || hills(x * 0.32 + 9, z * 0.32) < 0.42) continue;
+    if (free(x, z)) clump(x, z, false);
+  }
   // mossy fallen logs, crowded with mushrooms
   for (let s = 17; s < WALK_LENGTH - 5; s += between(7, 12)) {
     const side = rand() < 0.5 ? 1 : -1; const e = edge(s, side, between(2.3, 3.2)); if (!free(e.x, e.z, 2)) continue;
@@ -749,7 +760,7 @@ export function* growForest(low: boolean): Generator<void, Forest> {
   dome.onBeforeRender = (_g, _s, cam) => { dome.position.setFromMatrixPosition(cam.matrixWorld); dome.updateMatrixWorld(); };
   return {
     group, field, tick, timber: maps.timber, reflect: water.reflect, meteor: (k, from, to) => { const u = skyM.uniforms; u.shoot.value = k; if (k >= 0) { (u.shootA.value as THREE.Vector3).set(...from); (u.shootB.value as THREE.Vector3).set(...to); } },
-    sky: (k) => { skyM.uniforms.over.value = k; dome.visible = k > 0.003; },
+    sky: (k) => { skyM.uniforms.over.value = k; AIR.dusk.value = 1 - k; dome.visible = true; },
     sample: () => { const s = herd.sample(); dome.visible = true; skyM.uniforms.over.value = 1; return [...s, ...group.children.filter((c) => c !== herd.group)]; },
     dispose: () => { herd.dispose(); for (const j of junk) j.dispose(); },
   };
@@ -877,7 +888,7 @@ function forestSky(): THREE.ShaderMaterial {
           // lit the way the moon is lit tonight, with a trace of earthshine on the rest
           vec3 n3 = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
           float day = smoothstep(-0.03, 0.20, dot(n3, sun));
-          c = mix(c, vec3(1.05, 1.20, 1.45) * seas * (0.035 + 0.965 * day), smoothstep(R - 0.0003, R + 0.0001, m));
+          c = mix(c, vec3(0.66, 0.74, 0.88) * seas * (0.035 + 0.965 * day), smoothstep(R - 0.0003, R + 0.0001, m));
         }
         // the same kind of stars as over the terrace: many faint, few bright, none alike
         for (int j = 0; j < 3; j++) {
@@ -892,7 +903,8 @@ function forestSky(): THREE.ShaderMaterial {
         float ang = atan(r.x, r.z);
         c += vec3(0.10, 0.15, 0.27) * exp(-acos(clamp(m, -1.0, 1.0)) * 7.0);
         // the forest going on for ever: tier behind tier of trunks and crowns, each a little deeper into the blue
-        vec3 mistC = mix(airFar, airWarm, side * 0.62);
+        vec3 mistC = mix(mix(airFar, airWarm, side * 0.62), vec3(0.062, 0.032, 0.076), dusk);
+        float wood = smoothstep(0.19, 0.10, r.y); c = mix(c, mistC * 0.8, wood * dusk); // no evening light between the trunks
         for (int i = 0; i < 4; i++) {
           float f = float(i); float n = 26.0 + f * -5.0;
           float q = ang / 6.2831853 * n * 3.0 + f * 11.3;
@@ -907,10 +919,11 @@ function forestSky(): THREE.ShaderMaterial {
           float bush = smoothstep(0.010, -0.010, r.y - 0.018 - 0.03 * fbm(vec2(ang * 24.0 + f * 7.0, 2.0)));
           float m2 = max(max(trunk * step(r.y, tops), leaves), bush);
           vec3 tone = mistC * (0.86 - 0.12 * f) * (0.72 + 0.5 * smoothstep(0.30, 0.0, r.y)) * (0.92 + 0.16 * vn(vec2(ang * 90.0, r.y * 60.0 + f * 7.0)));
-          c = mix(c, tone, m2);
+          c = mix(c, tone, m2); wood = max(wood, m2);
         }
         c += (h21(gl_FragCoord.xy * 0.713) - 0.5) * 0.003;
-        gl_FragColor = vec4(max(c, vec3(0.0)), over);
+        // from the terrace only the far trees show, on the side where the forest is, and the evening sky stays
+        gl_FragColor = vec4(max(c, vec3(0.0)), max(over, wood * dusk * here * smoothstep(0.10, 0.42, r.z)));
       }`,
   });
 }

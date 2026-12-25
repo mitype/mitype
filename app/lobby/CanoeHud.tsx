@@ -18,9 +18,13 @@ interface Props {
   /** Turn round in the seat (true), or back (false). */
   onTurn: (round: boolean) => void;
   onSelfie: () => void;
+  /** Everyone in Seven Oaks just now. */
+  friends: string[];
+  nameOf: (id: string) => string;
+  onInvite: (id: string) => void;
 }
 
-export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTurn, onSelfie }: Props) {
+export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTurn, onSelfie, friends, nameOf, onInvite }: Props) {
   // a slow tick for the progress line and the short waits
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -34,6 +38,8 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
   const left = backAt === null ? ASHORE_AFTER : Math.max(0, Math.ceil(ASHORE_AFTER - (now - backAt) / 1000));
   useEffect(() => { if (stage === 'back' && left === 0) onLeave(); }, [stage, left, onLeave]);
 
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   const wait = Math.ceil(canoes.wait(now));
   const seats = CANOES[slot]?.seats ?? 2;
   const ride = canoes.find(canoes.mine);
@@ -57,9 +63,27 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
         <div className="so-canoe-title">Back at the dock</div>
         <div className="so-canoe-row">
           <button type="button" className="lb-action lb-action-game" onClick={onAgain} disabled={wait > 0 || busy}>{busy ? 'Another canoe is landing' : wait > 0 ? `Ride again in ${wait}` : 'Ride again'}</button>
-          <button type="button" className="lb-action" onClick={onLeave}>Exit</button>
-          {camera}
         </div>
+        <div className="so-canoe-row">
+          {camera}
+          <button type="button" className="lb-action" onClick={onLeave}>Exit</button>
+        </div>
+      </div>
+    );
+  }
+  if (asking) {
+    return (
+      <div className="so-canoe" role="dialog" aria-label="Invite a friend">
+        <div className="so-canoe-title">Invite a friend</div>
+        <div className="so-canoe-note">{friends.length ? 'They come straight to your canoe when they say yes.' : 'Nobody else is in Seven Oaks right now. Message a friend to come over and join you.'}</div>
+        {friends.length > 0 && (
+          <ul className="so-canoe-list">
+            {friends.map((id) => (
+              <li key={id}><span>{nameOf(id)}</span><button type="button" className="lb-action" disabled={asked.has(id)} onClick={() => { onInvite(id); setAsked(new Set([...asked, id])); }}>{asked.has(id) ? 'Invited' : 'Invite'}</button></li>
+            ))}
+          </ul>
+        )}
+        <div className="so-canoe-row"><button type="button" className="lb-action" onClick={() => { setAsking(false); setAsked(new Set()); }}>Back</button></div>
       </div>
     );
   }
@@ -72,6 +96,7 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
         <button type="button" className="lb-action" onClick={onLeave}>Step out</button>
       </div>
       <div className="so-canoe-row">{turn}{camera}</div>
+      {aboard < seats && <div className="so-canoe-row"><button type="button" className="lb-action" onClick={() => setAsking(true)}>Invite a friend</button></div>}
     </div>
   );
 }

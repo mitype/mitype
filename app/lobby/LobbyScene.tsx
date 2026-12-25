@@ -51,7 +51,7 @@ import { canoes, CANOE_SEATS } from './canoes';
 import { CanoeHud } from './CanoeHud';
 import { SelfieCam } from './SelfieCam';
 import { SelfieHud, finishPhoto } from './SelfieHud';
-import { COUNT_MS, plan, selfie, selfieFrom, type Selfie } from './selfie';
+import { COUNT_MS, SPOTS, isPose, plan, planStanding, selfie, selfieFrom, spotNear, type Selfie, type SelfiePose } from './selfie';
 import { forest } from './forestState';
 import { showerOn } from './nightSky';
 import { DOCK, inCanoe, inForest, sameCanoe } from './forestPath';
@@ -174,7 +174,11 @@ function trustShaders({ gl }: { gl: THREE.WebGLRenderer }) { if (process.env.NOD
 function turnInSeat(round: boolean) { canoes.turned = round; }
 
 /** Everyone in the canoe reads the selfie from here (see selfie.ts). */
-function setSelfie(s: Selfie | null) { selfie.now = s; }
+function setSelfie(s: Selfie | null) { selfie.now = s; if (!s) selfie.card = false; }
+function setCard(on: boolean) { selfie.card = on; }
+/** Sits you in a friend's canoe, wherever you are. */
+function goToSeat(acts: PlayerActions, id: string) { acts.walkTo = null; acts.takeSeat = id; }
+function callForest(on: boolean) { forest.called = on; }
 
 /** Sits down, or stands up again (read by LocalPlayer on the next frame). */
 function requestSeat(acts: PlayerActions) { acts.sitRequest = true; }
@@ -483,7 +487,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     mitypeHear(text, me.x, me.z);
     return true;
   };
-  const actionsRef = useRef<PlayerActions>({ sitRequest: false, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null, watch: null });
+  const actionsRef = useRef<PlayerActions>({ sitRequest: false, takeSeat: null, drinkRequest: false, danceRequest: false, nextDanceRequest: false, gesture: 0, gestureUntil: 0, walkTo: null, drinkSet: null, watch: null });
   const goTo = (place: Place) => requestWalk(actionsRef.current, place);
   const [status, setStatus] = useState<PlayerStatus>({ canSit: false, seated: false, atBar: false, drink: false, dancing: false, danceStyle: 0, station: null, canoe: null });
   const { progress, active: loadingFiles } = useProgress();
@@ -563,6 +567,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     gameView.current = { view: null, body: gameView.current.body };
     setSession(null);
   };
+  // the latest of each, for messages that arrive later
+  const nameRef = useRef(nameOf); const sendGameRef = useRef(sendGame); const leaveRef = useRef(leaveGame);
+  useEffect(() => { nameRef.current = nameOf; sendGameRef.current = sendGame; leaveRef.current = leaveGame; });
   const nearStation = !session && status.station ? stationById(status.station) : undefined;
   const nearTable = nearStation ? tables[nearStation.id] : undefined;
   const nearFull = !!nearTable && store.seatsOf(nearTable).every((p) => p && p !== HOUSE);
@@ -745,6 +752,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // Wish lanterns: yours and everyone else's, in the sky over the terrace.
   const skyRef = useRef<Sky>({ lanterns: [], wish: null });
   const [atWishes, setAtWishes] = useState(false);
+  const [atSpot, setAtSpot] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
   const wishedAt = useRef(-Infinity);
   const openWish = () => {
@@ -797,6 +805,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         setAboard((a) => (a.slot === slot && a.n === n ? a : { slot, n }));
       }
       setNearCanoe(inForest(me.x, me.z) && me.z > DOCK.z0);
+      setAtSpot(isOutside(me.x) && !!spotNear(me.x, me.z));
       const here = inWishCircle(me.x, me.z);
       setAtWishes(here);
       if (!here) setWishOpen(false);
@@ -829,15 +838,26 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   }, [sendGame]);
   const startRide = () => { const m = canoes.leave(aboard.slot, userId, performance.now()); if (m) sendGame(m); };
   const rideAgain = () => { const m = canoes.again(userId, performance.now()); if (m) sendGame(m); };
-  // The canoe selfie: whoever presses the button holds the camera, and everyone aboard is in it.
+  // The selfie: whoever presses the button holds the camera. In a canoe everyone aboard is in it; on the terrace
+  // people close by are asked first.
   const [shot, setShot] = useState<Selfie | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoFailed, setPhotoFailed] = useState(false);
-  const showSelfie = useCallback((s: Selfie | null) => { setSelfie(s); setShot(s); setPhoto(null); setPhotoFailed(false); }, []);
+  const showSelfie = useCallback((s: Selfie | null) => { setSelfie(s); setShot(s); setCard(false); setPhoto(null); setPhotoFailed(false); }, []);
+  const saidYes = useRef('');
   const openSelfie = () => {
     const seat = canoes.taken;
-    if (!seat) return;
     const now = performance.now();
+    if (!seat) {
+      const spot = spotNear(selfRef.current.x, selfRef.current.z);
+      const s = spot && planStanding(`${userId.slice(0, 8)}-${Math.floor(now)}`, spot, userId);
+      if (!s) return;
+      setShowMoves(false);
+      setChatOpen(false);
+      showSelfie(s);
+      sendGame({ t: 'selfie', k: 'ask', id: s.id, s: s.seat });
+      return;
+    }
     const slot = canoes.find(canoes.mine)?.slot ?? aboard.slot;
     const others = [...samples.current.entries()]
       .filter(([id, s]) => !isMitypeId(id) && now - s.at < STALE_MS && s.pose.a === 's' && inCanoe(s.pose.x, s.pose.z) && sameCanoe(s.pose.x, s.pose.z, selfRef.current.x, selfRef.current.z))
@@ -849,7 +869,13 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     setShowMoves(false);
     setChatOpen(false);
     showSelfie(s);
-    if (s.people.length > 1) sendGame({ t: 'selfie', k: 'start', id: s.id, s: s.seat, p: s.people, d: s.dir });
+    if (s.people.length > 1) sendGame({ t: 'selfie', k: 'start', id: s.id, s: s.seat, p: s.people, d: s.dir, o: s.pose });
+  };
+  const poseSelfie = (pose: SelfiePose) => {
+    if (!shot || shot.at) return;
+    const s = { ...shot, pose };
+    setSelfie(s); setShot(s);
+    if (s.people.length > 1) sendGame({ t: 'selfie', k: 'pose', id: s.id, o: pose });
   };
   const snapSelfie = () => {
     if (!shot || shot.at) return;
@@ -864,16 +890,43 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   };
   const closeSelfie = () => {
     if (shot && shot.holder === userId && shot.people.length > 1) sendGame({ t: 'selfie', k: 'end', id: shot.id });
+    // out of a terrace picture: the others close up
+    else if (shot && SPOTS[shot.seat] && !photo) sendGame({ t: 'selfie', k: 'out', id: shot.id });
     showSelfie(null);
   };
   const keepPhoto = useCallback((picture: HTMLCanvasElement | null) => {
     const again = () => { const s = selfie.now ? { ...selfie.now, at: null } : null; setSelfie(s); setShot(s); setPhotoFailed(true); };
     if (!picture) { again(); return; }
-    finishPhoto(picture, new Date()).then((f) => { if (f) setPhoto(f); else again(); }).catch(again);
+    finishPhoto(picture, new Date()).then((f) => { if (f) { setPhoto(f); if (selfie.now) setCard(true); } else again(); }).catch(again);
   }, []);
   useEffect(() => onGame((msg, from) => {
     if (msg.t !== 'selfie') return;
     const cur = selfie.now;
+    const mate = samples.current.get(from);
+    const close = !!mate && Math.hypot(mate.pose.x - selfRef.current.x, mate.pose.z - selfRef.current.z) < 9;
+    if (msg.k === 'ask') {
+      const { id, s } = msg;
+      if (typeof id !== 'string' || id.length > 60 || typeof s !== 'string' || !close || cur || studioRef.current || spotNear(selfRef.current.x, selfRef.current.z) !== s) return;
+      addToastRef.current({ text: `${nameRef.current(from)} is taking a selfie. Want to be in it?`, action: { label: 'Join', run: () => { saidYes.current = id; sendGameRef.current({ t: 'selfie', k: 'join', id }); } } }, 14000);
+      return;
+    }
+    if (msg.k === 'join' || msg.k === 'out') {
+      // the picture is mine: make room for them, or close up again
+      if (!cur || cur.id !== msg.id || cur.holder !== userId || !SPOTS[cur.seat] || cur.at || selfie.card) return;
+      const inIt = cur.people.includes(from);
+      if (msg.k === 'join' ? inIt || !close || cur.people.length > 3 : !inIt) return;
+      const s = { ...cur, people: msg.k === 'join' ? [...cur.people, from] : cur.people.filter((p) => p !== from) };
+      setSelfie(s); setShot(s);
+      sendGameRef.current({ t: 'selfie', k: 'start', id: s.id, s: s.seat, p: s.people, d: s.dir, o: s.pose });
+      return;
+    }
+    if (msg.k === 'start' && typeof msg.s === 'string' && SPOTS[msg.s]) {
+      const s = selfieFrom(msg, from, userId);
+      if (!s || saidYes.current !== s.id || (cur && cur.id !== s.id) || studioRef.current) return;
+      setShowMoves(false);
+      showSelfie(s);
+      return;
+    }
     if (msg.k === 'start') {
       const s = selfieFrom(msg, from, userId);
       const p = samples.current.get(from);
@@ -886,7 +939,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       return;
     }
     if (!cur || cur.id !== msg.id || cur.holder !== from) return;
-    if (msg.k === 'go') { const s = { ...cur, at: performance.now() + COUNT_MS - 150 }; setSelfie(s); setShot(s); }
+    if (msg.k === 'pose') { if (isPose(msg.o) && !cur.at) { const s = { ...cur, pose: msg.o }; setSelfie(s); setShot(s); } }
+    else if (msg.k === 'go') { const s = { ...cur, at: performance.now() + COUNT_MS - 150 }; setSelfie(s); setShot(s); }
     else if (msg.k === 'again') showSelfie({ ...cur, at: null });
     // the photo you have stays yours until you close it
     else if (msg.k === 'end' && !cur.at) showSelfie(null);
@@ -894,11 +948,47 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // out of the canoe: no more selfie
   const afloat = !!status.canoe;
   useEffect(() => {
-    if (afloat || !selfie.now) return;
+    if (afloat || !selfie.now || SPOTS[selfie.now.seat]) return;
     const t = window.setTimeout(() => showSelfie(null), 0);
     return () => window.clearTimeout(t);
   }, [afloat, showSelfie]);
   useEffect(() => () => setSelfie(null), []);
+
+  // Asking a friend along from the dock, and going to them when they ask you.
+  const [travel, setTravel] = useState<{ slot: number; host: string } | null>(null);
+  const [arriving, setArriving] = useState(false);
+  const invite = (who: string) => sendGame({ t: 'aboard', to: who, slot: aboard.slot });
+  const lastAsk = useRef(new Map<string, number>());
+  useEffect(() => onGame((msg, from) => {
+    if (msg.t !== 'aboard' || msg.to !== userId || (msg.slot !== 0 && msg.slot !== 1)) return;
+    const now = performance.now();
+    if (canoes.taken || selfie.now || studioRef.current || now - (lastAsk.current.get(from) ?? -1e9) < 12000) return;
+    lastAsk.current.set(from, now);
+    const slot = msg.slot;
+    addToastRef.current({ text: `${nameRef.current(from)} saved you a seat in a canoe.`, action: { label: 'Join the ride', run: () => { leaveRef.current(); callForest(true); setWentOut(true); setTravel({ slot, host: from }); } } }, 20000);
+  }), [onGame, userId]);
+  useEffect(() => {
+    if (!travel) return;
+    const since = performance.now(); let landed = 0;
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const done = (say?: string) => { callForest(false); setTravel(null); setArriving(false); if (say) addToastRef.current({ text: say }, 6000); };
+      if (landed) { if (forest.here > 0.95 || now - landed > 5000) done(); return; }
+      if (forest.failed || now - since > 60000) { done('The canoe could not be reached. Try the gate at the end of the garden.'); return; }
+      const host = samples.current.get(travel.host);
+      const there = !!host && now - host.at < STALE_MS && inCanoe(host.pose.x, host.pose.z) && canoes.moored(travel.slot, now) === 1;
+      if (!there) { done('That canoe has already left.'); return; }
+      if (!forest.ready) return;
+      const sitting = [...samples.current.values()].filter((s) => now - s.at < STALE_MS && s.pose.a === 's');
+      const seat = CANOE_SEATS.find((s) => s.id.startsWith(`canoe-${travel.slot}-`) && !sitting.some((p) => Math.hypot(p.pose.x - s.x, p.pose.z - s.z) < 0.35));
+      if (!seat) { done('That canoe is full now.'); return; }
+      landed = now;
+      setArriving(true);
+      // once the picture has faded
+      window.setTimeout(() => goToSeat(actionsRef.current, seat.id), 380);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [travel, samples]);
 
   const stepOut = useCallback(() => requestSeat(actionsRef.current), []);
 
@@ -1060,7 +1150,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <DevHook />
           <ClubColliders />
           <Effects quality={quality} />
-          <LocalPlayer userId={userId} look={draft ?? look} studio={studio} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
+          <LocalPlayer userId={userId} look={draft ?? look} studio={studio} posing={!!shot && !status.canoe} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
           <group userData={{ veil: 'club' }}>
           <GamesScene quality={built} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
           </group>
@@ -1195,6 +1285,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             {status.seated ? 'Stand up' : nearCanoe ? 'Get in the canoe' : 'Sit'}
           </button>
         )}
+        {atSpot && !status.canoe && <button type="button" className="lb-action" onClick={openSelfie}>Selfie</button>}
         {atWishes && (
           <button type="button" className="lb-action so-wish-btn" onClick={openWish}>Make a wish</button>
         )}
@@ -1214,12 +1305,14 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       </div>
 
       {shot && !studio && (
-        <SelfieHud shot={shot} mine={shot.holder === userId} holderName={nameOf(shot.holder)} touch={touch} photo={photo} failed={photoFailed} onSnap={snapSelfie} onRetake={retakeSelfie} onClose={closeSelfie} />
+        <SelfieHud shot={shot} mine={shot.holder === userId} holderName={nameOf(shot.holder)} photo={photo} failed={photoFailed} onPose={poseSelfie} onSnap={snapSelfie} onRetake={retakeSelfie} onClose={closeSelfie} />
       )}
 
       {status.canoe && !studio && !session && !shot && (
-        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} onTurn={turnInSeat} onSelfie={openSelfie} />
+        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} onTurn={turnInSeat} onSelfie={openSelfie}
+          friends={peers.filter((id) => !isMitypeId(id))} nameOf={nameOf} onInvite={invite} />
       )}
+      {travel && <div className={`so-travel${arriving ? ' so-travel-on' : ''}`} role="status"><span>Taking you to the canoe</span></div>}
 
       <Toasts items={toasts} onClose={closeToast} />
 

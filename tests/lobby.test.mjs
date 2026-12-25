@@ -340,11 +340,11 @@ test('hair styles, hats, glasses, neckwear and skin tones are checked like colou
   assert.equal(styleFitsHat('braids'), true);
   assert.equal(styleFitsHat(undefined), true);
   // a hair style can be coloured even where the character has no hair of its own (Brian)
-  assert.deepEqual(cleanLook({ c: 'brian', style: 'bun', hair: '#d8b26a' }), { c: 'brian', style: 'bun', hair: '#d8b26a' });
+  assert.deepEqual(cleanLook({ c: 'brian', style: 'bun', hair: '#d8b26a' }), { c: 'brian', style: 'topbun', hair: '#d8b26a' });
   assert.deepEqual(cleanLook({ c: 'brian', style: 'bald', hair: '#d8b26a' }), { c: 'brian', style: 'bald' });
   // every choice changes the key, so a figure is rebuilt when it changes
   const base = lookKey({ c: 'josh' });
-  for (const extra of [{ skin: '#4d2c1c' }, { style: 'bun' }, { hat: 'cap' }, { glasses: 'shades' }, { neck: 'scarf' }, { accent: '#c8283f' }]) {
+  for (const extra of [{ skin: '#4d2c1c' }, { style: 'topbun' }, { hat: 'cap' }, { glasses: 'shades' }, { neck: 'scarf' }, { accent: '#c8283f' }]) {
     assert.notEqual(lookKey({ c: 'josh', ...extra }), base);
   }
   // lists are complete, with unique ids and six digit colours
@@ -364,4 +364,20 @@ test('the look studio camera shows you whole, from in front', async () => {
   assert.equal(v[3], 0);
   assert.equal(v[5], 5);
   assert.ok(v[4] < 1 && v[1] > v[4]);
+});
+test('hair: every style is complete, everyone can wear it unless a hat is part of them, and no woman can be bald', async () => {
+  const fs = await import('node:fs');
+  const { HAIR_STYLES, WOMEN, COVERED_HEADS, stylesFor, wornStyle, cleanLook, CHARACTER_PARTS } = await import('../app/lobby/avatarLook.ts');
+  for (const s of HAIR_STYLES) {
+    if ('cap' in s) for (const f of [`${s.cap}.bin`, `${s.cap === 'slick' ? 'lowbun' : s.cap}.webp`]) assert.ok(fs.statSync(`public/lobby/hair/${f}`).size > 10000, f);
+    assert.ok('cap' in s || 'grow' in s || s.id === 'bald');
+  }
+  for (const c of Object.keys(CHARACTER_PARTS)) {
+    const can = stylesFor(c).map((s) => s.id);
+    assert.equal(can.includes('bald'), !WOMEN.has(c) && !COVERED_HEADS.has(c));
+    for (const s of HAIR_STYLES) assert.equal(cleanLook({ c, style: s.id }).style, can.includes(s.id) ? s.id : undefined);
+    // a woman without hair of her own model always gets some
+    if (WOMEN.has(c)) assert.ok(CHARACTER_PARTS[c].hair || wornStyle({ c }));
+    if (wornStyle({ c })) assert.ok(can.includes(wornStyle({ c })));
+  }
 });

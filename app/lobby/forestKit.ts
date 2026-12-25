@@ -432,6 +432,8 @@ export const AIR = {
   airFar: { value: new THREE.Color(0.026, 0.082, 0.205) },
   airWarm: { value: new THREE.Color(0.078, 0.036, 0.178) },
   thick: { value: 0.0185 },
+  /** 1 while you look at it from the terrace, where the sun is only just down; 0 once you are inside. */
+  dusk: { value: 0 },
   /** 0: not there yet, 1: all here. The forest arrives softly, dot by dot, as the gate opens. */
   here: { value: 1 },
   /** People the plants can feel: x, z and how strongly (you, where you just were, and friends near you). */
@@ -439,7 +441,7 @@ export const AIR = {
 };
 
 export const AIR_GLSL = /* glsl */ `
-uniform vec3 airNear; uniform vec3 airFar; uniform vec3 airWarm; uniform float thick; uniform float here; uniform vec3 moonDir; uniform vec3 moon; uniform float t;
+uniform vec3 airNear; uniform vec3 airFar; uniform vec3 airWarm; uniform float thick; uniform float here; uniform float dusk; uniform vec3 moonDir; uniform vec3 moon; uniform float t;
 /** Part of the way between two shapes: each is drawn in its own share of the dots. */
 void melt(float k) {
   if (k > 0.9995) return;
@@ -458,7 +460,9 @@ vec3 throughAir(vec3 c, vec3 p, vec3 eye) {
   vec3 far = mix(airFar, airWarm, side * 0.62);
   far = mix(airNear, far, smoothstep(0.1, 0.75, k)) * (0.75 + 0.5 * smoothstep(-0.1, 0.35, r.y));
   far *= 1.0 + 0.9 * pow(max(dot(r, moonDir), 0.0), 6.0);
-  c = mix(c * 1.3, far * 1.12, k);
+  // from the terrace the wood stands dark against the evening, going to plum with distance, not blue
+  far = mix(far * 1.12, vec3(0.052, 0.027, 0.066) * (0.8 + 0.5 * smoothstep(0.25, -0.05, r.y)), dusk);
+  c = mix(c * mix(1.3, 0.5, dusk * smoothstep(8.0, 20.0, d)), far, max(k, dusk * smoothstep(12.0, 46.0, d) * 0.85));
   // one broken number would blank the whole picture once the glow spreads it, so none may leave here
   return (c.r >= 0.0 && c.r < 60.0 && c.g >= 0.0 && c.g < 60.0 && c.b >= 0.0 && c.b < 60.0) ? c : vec3(0.0);
 }

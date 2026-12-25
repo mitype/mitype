@@ -1,5 +1,5 @@
 'use client';
-// Takes the canoe selfie: for one frame the whole picture is drawn again,
+// Takes the selfie: for one frame the whole picture is drawn again,
 // story size, through the same effects as always, and kept as a photo. The
 // screen is put back in the same breath, so nothing is seen to change.
 
@@ -12,7 +12,14 @@ import { PHOTO, SELFIE_FOV, lensOf, selfie } from './selfie';
 
 const held: { composer: EffectComposer | null } = { composer: null };
 /** Effects.tsx hands over the picture pipeline. */
-export function keepComposer(c: EffectComposer | null) { held.composer = c; }
+export function keepComposer(c: EffectComposer | null) {
+  if (c && c !== held.composer) {
+    // behind the finished photo the club stands still, so the phone rests too
+    const draw = c.render.bind(c);
+    c.render = (dt?: number) => { if (!selfie.card) draw(dt); };
+  }
+  held.composer = c;
+}
 
 /** Draws the photo and copies it onto a canvas of its own. */
 function take(gl: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, size: { width: number; height: number }, now: number, t: number): HTMLCanvasElement | null {

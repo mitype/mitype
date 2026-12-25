@@ -6,11 +6,11 @@
 // moves: the sky, the fire, the glowing orbs, fireflies, a breeze through the
 // leaves, and bulbs that breathe with whatever DJ Neo is playing.
 
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { Quality, SelfState } from './Club';
-import { buildTerrace, ORBS, type Terrace } from './gardenBuild';
+import { growTerrace, ORBS, type Terrace } from './gardenBuild';
 import { DECK, FIRE, GATE, terraceHeightAt } from './gardenLayout';
 import { forest } from './forestState';
 import { ORDINARY_EVERY, meteorAt, showerOn } from './nightSky';
@@ -249,9 +249,27 @@ function shootingStar(m: THREE.ShaderMaterial, t: number, every: number) {
   if (s.k >= 0) { m.uniforms.shootA.value.set(...s.from); m.uniforms.shootB.value.set(...s.to); }
 }
 
-export default function Garden({ quality, selfRef, sky, onReady }: { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void }) {
+interface GardenProps { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void }
+
+/** Grows the terrace in short steps (the loading picture keeps moving), then opens it. */
+export default function Garden(props: GardenProps) {
+  const low = props.quality === 'low';
+  const [grown, setGrown] = useState<{ low: boolean; terrace: Terrace } | null>(null);
+  useEffect(() => {
+    const work = growTerrace(low); let timer = 0; let over = false;
+    const step = () => {
+      const t0 = performance.now();
+      while (performance.now() - t0 < 24) { const r = work.next(); if (r.done) { over = true; setGrown({ low, terrace: r.value }); return; } }
+      timer = window.setTimeout(step, 0);
+    };
+    timer = window.setTimeout(step, 0);
+    return () => { if (!over) window.clearTimeout(timer); };
+  }, [low]);
+  return grown ? <Grown key={String(grown.low)} {...props} terrace={grown.terrace} /> : null;
+}
+
+function Grown({ quality, selfRef, sky, onReady, terrace }: GardenProps & { terrace: Terrace }) {
   const low = quality === 'low';
-  const terrace = useMemo(() => buildTerrace(low), [low]);
   useEffect(() => {
     onlyForYou(terrace.group);
     return () => terrace.dispose();

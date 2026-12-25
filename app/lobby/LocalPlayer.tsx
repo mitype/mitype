@@ -41,6 +41,8 @@ interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: 
 /** Requests from the buttons and keys, read and cleared every frame. */
 export interface PlayerActions {
   sitRequest: boolean;
+  /** Go straight to this seat, wherever you are (a friend's canoe). */
+  takeSeat: string | null;
   drinkRequest: boolean;
   danceRequest: boolean;
   /** Switch to the next dance move (and start dancing if not already). */
@@ -182,6 +184,8 @@ interface Props {
   look: Look;
   /** True while the look studio is open: you stand still and the camera faces you. */
   studio: boolean;
+  /** Standing still for a selfie. */
+  posing: boolean;
   spawn: [number, number];
   lookRef: MutableRefObject<LookState>;
   actionsRef: MutableRefObject<PlayerActions>;
@@ -196,7 +200,7 @@ interface Props {
   onTapPerson?: (id: string) => void;
 }
 
-export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus, onTapPerson }: Props) {
+export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, actionsRef, samples, selfRef, gameView, onPose, onStatus, onTapPerson }: Props) {
   const tapPerson = useRef(onTapPerson);
   const watched = useRef<{ yaw: number; pitch: number } | null>(null);
   const turnTo = useRef<{ yaw: number; pitch: number } | null>(null);
@@ -361,6 +365,12 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       setSeated(true);
     };
 
+    if (acts.takeSeat) {
+      const s = SEATS.find((x) => x.id === acts.takeSeat);
+      acts.takeSeat = null;
+      if (s && !occupied.current.ids.has(s.id)) { dancing.current = false; eye.current = null; sitOn(s); }
+    }
+
     // In a canoe, your seat goes where the canoe goes, and your view turns with it.
     let canoe: CanoeStage | null = null;
     canoes.taken = seat.current && isCanoeSeat(seat.current.id) ? seat.current.id : null;
@@ -376,6 +386,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       if (canoe === 'riding' || selfie.now) acts.sitRequest = false;
     }
 
+    if (selfie.now) acts.sitRequest = false;
     // Sit down, or stand up.
     if (acts.sitRequest) {
       acts.sitRequest = false;
@@ -528,13 +539,13 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
 
     // In a selfie: everyone leans in, and the view is the camera's.
     const snap = selfie.now;
-    const spot = snap && canoe ? placeOf(snap, userId, now, state.clock.elapsedTime) : null;
+    const spot = snap && (canoe || !isCanoeSeat(snap.seat)) ? placeOf(snap, userId, now, state.clock.elapsedTime) : null;
     if (snap && spot && sb) {
       const l = lensOf(snap, now, state.clock.elapsedTime);
-      sb.position.set(spot.x, spot.y - CANOE_SIT, spot.z);
+      sb.position.set(spot.x, spot.y - (spot.sit ? CANOE_SIT : 0), spot.z);
       sb.rotation.set(0, spot.r, 0);
-      fig.a = 's'; fig.h = CANOE_SIT; fig.g = 0; fig.m = false; fig.d = false;
-      fig.pose = { peace: spot.peace, hold: spot.hold, lens: lens.set(l.x, l.y, l.z), lean: spot.lean, tilt: spot.tilt };
+      fig.a = spot.sit ? 's' : 'i'; fig.h = spot.sit ? CANOE_SIT : 0; fig.g = 0; fig.m = false; fig.d = false;
+      fig.pose = { peace: spot.peace, sign: selfie.now?.pose, low: !spot.sit, time: state.clock.elapsedTime, hold: spot.hold, lens: lens.set(l.x, l.y, l.z), lean: spot.lean, tilt: spot.tilt };
       selfView.head = true;
       cam.position.copy(lens);
       cam.lookAt(l.tx, l.ty, l.tz);
@@ -743,7 +754,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
         maxWalkSpeed={1.7}
         maxRunSpeed={4}
         jumpVel={0}
-        paused={seated || inGame || studio}
+        paused={seated || inGame || studio || posing}
       />
       {/* your own body (its head hidden while you look out through it) */}
       <group ref={selfBody} visible={false}>

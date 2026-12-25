@@ -30,7 +30,7 @@ export const PLANT_LAYER = 1;
 const Z = V(0, 0, 1);
 const IDENTITY = new THREE.Matrix4();
 
-export function addPlants(kit: Kit): void {
+export function* addPlants(kit: Kit): Generator<void, void> {
   const { low, field, group, rand, jitter, keep, addMesh, sway } = kit;
   const k = low ? 0.5 : 1;
   const grow = low ? 1.32 : 1;
@@ -55,10 +55,13 @@ export function addPlants(kit: Kit): void {
     return new THREE.Matrix4().compose(V(x, y, z), q, V(size, size, size));
   };
 
+  yield;
   // --- clipped hedges: solid leafy inside, dressed in small leaves ---------------
   const boxwood = C('#8ab058', 1.95);
   const inner = C('#7a9c50', 1.7);
+  yield;
   for (const h of HEDGES) {
+    yield;
     cores.box(h.x, h.h / 2 - 0.01, h.z, h.w - 0.05, h.h - 0.02, h.d - 0.05, inner, { seg: 0.24, tile: 0.55, wrap: 0.25 });
     const faces: Array<[number, () => [number, number, number, number, number, number]]> = [
       [h.w * h.d, () => [h.x + (rand() - 0.5) * h.w, h.h, h.z + (rand() - 0.5) * h.d, 0, 1, 0]],
@@ -118,7 +121,9 @@ export function addPlants(kit: Kit): void {
 
   const barkCol = C('#c9ab8c', 1.35);
   const green = C('#86a452', 0.95);
+  yield;
   for (const t of BED_TREES) {
+    yield;
     wood.add(limb([V(t.x, 0, t.z), V(t.x + 0.03, 0.9, t.z - 0.02), V(t.x - 0.02, 1.75, t.z + 0.03), V(t.x, 2.4, t.z)], 0.06, 0.04, 9, 14, 0.12), IDENTITY, barkCol, { wrap: 0.2 });
     crown(broad, t.x, 2.85, t.z, 0.82, 0.74, 640, 0.34, green, 0.55);
   }
@@ -128,6 +133,7 @@ export function addPlants(kit: Kit): void {
     crown(small, x, r * 0.95, z, r, r, 1700 * r * r, 0.15, boxwood, 0.95);
   };
 
+  yield;
   // --- roses: real petals, not pictures -------------------------------------------
   const ROSE = ['#e8a08c', '#efb9a0', '#d97f7c', '#f0dcc2'];
   const rose = (x: number, y: number, z: number, nx: number, nz: number, s: number, c: string) => {
@@ -176,15 +182,20 @@ export function addPlants(kit: Kit): void {
     }
   };
 
+  yield;
   // --- grasses ------------------------------------------------------------------------
   const tuft = keep(grassTuft(low ? 18 : 28));
   const grass = (x: number, z: number, y: number, s: number, c: string) => blades.put(place(x, y, z, 0, rand() * 6.28, 0, s), jitter(C(c), 0.3), 0, 0.8, 0, 1, 0.8);
   const clump = (x: number, z: number, s: number) => { for (let i = 0; i < 3; i++) grass(x + (rand() - 0.5) * 0.2 * s, z + (rand() - 0.5) * 0.2 * s, 0, s * (0.8 + rand() * 0.3), '#b9b47a'); };
 
+  yield;
   for (const [x, z, r] of [[19.0, 2.4, 0.34], [20.1, 4.3, 0.38], [18.95, 6.6, 0.36], [20.1, 6.7, 0.32]] as const) ball(x, z, r);
+  yield;
   for (const [i, [x, z]] of ([[19.1, 4.3], [20.0, 5.6], [19.0, 7.4], [20.1, 8.2]] as const).entries()) bush(x, z, 0.36, 0.7, ROSE[i % 4], 9);
+  yield;
   for (const [x, z] of [[18.85, 5.2], [20.25, 3.3], [20.2, 7.5], [18.85, 8.3], [19.6, 2.4]] as const) clump(x, z, 0.85);
 
+  yield;
   // --- the beds along the fence: tall at the back, low in front ------------------------
   const border = (x0: number, z0: number, x1: number, z1: number, nx: number, nz: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
@@ -231,15 +242,19 @@ export function addPlants(kit: Kit): void {
   border(12.85, TERRACE.z0 + 1.4, 12.85, -9.4, 1, 0);
   border(20.95, TERRACE.z1 - 0.6, 28.4, TERRACE.z1 - 0.6, 0, -1);
   border(31.7, TERRACE.z1 - 0.6, TERRACE.x1 - 0.8, TERRACE.z1 - 0.6, 0, -1);
+  yield;
   // the deep bed behind the rose wall
   for (let i = 0; i < 26 * (low ? 0.7 : 1); i++) {
+    yield;
     const x = 12.7 + rand() * 7.8;
     const z = 9.3 + rand() * 2.3;
     crown(broad, x, 0.7 + rand() * 0.5, z, 0.55, 0.75, 130, 0.27, C('#648a48', 1.6), 0.3, inside);
   }
 
+  yield;
   // deck planters: low shrubs with small pink flowers
   for (const p of DECK_PLANTERS) {
+    yield;
     cores.box(p.x, p.h - 0.06, p.z, p.w - 0.3, 0.04, p.d - 0.3, C('#6b4e3a'), { tile: 0.55 });
     const n = Math.round(p.w * p.d * 1.9);
     for (let i = 0; i < n; i++) {
@@ -250,16 +265,21 @@ export function addPlants(kit: Kit): void {
     }
   }
 
+  yield;
   // climbing roses over the wall behind the lounge, and over the gate's arch
   const wallZ = 8.79;
+  yield;
   for (let i = 0; i < 900 * k; i++) {
+    yield;
     const x = 12.7 + rand() * 5.7;
     const reach = 1.0 + 1.2 * Math.abs(Math.sin(x * 1.35 + 0.6)) + Math.sin(x * 4.1) * 0.15;
     const y = Math.pow(rand(), 0.8) * reach;
     broad.put(cardAt(x, y + 0.1, wallZ - 0.06 - rand() * 0.16, 0, 0.25, -1, 0.9, (0.18 + rand() * 0.08) * grow), jitter(C('#6f964a', 1.7), 0.5), 0, 0.3, -1, 0.7 + rand() * 0.4);
     if (i % 9 === 0) rose(x, y + 0.12, wallZ - 0.19, 0, -1, 0.06 + rand() * 0.025, ROSE[Math.floor(rand() * 4)]);
   }
+  yield;
   for (let i = 0; i < 640 * k; i++) {
+    yield;
     const a = Math.PI * rand();
     const R = GATE.w / 2 + 0.1;
     const side = rand() < 0.42;
@@ -270,8 +290,10 @@ export function addPlants(kit: Kit): void {
     if (i % 8 === 0) rose(x, y, GATE.z - 0.23, 0, -1, 0.055 + rand() * 0.025, ROSE[Math.floor(rand() * 4)]);
   }
 
+  yield;
   // --- evergreens lit from below ----------------------------------------------------------
   for (const t of EVERGREENS) {
+    yield;
     cores.add(new THREE.ConeGeometry(0.3, t.h * 0.94, 12, 10), place(t.x, t.h * 0.49, t.z), C('#4b6a3c'), { tile: 0.45, wrap: 0.3 });
     for (let i = 0; i < 620 * k; i++) {
       const u = Math.pow(rand(), 1.25);
@@ -283,6 +305,7 @@ export function addPlants(kit: Kit): void {
     }
   }
 
+  yield;
   // --- short lawn tufts, so the grass has depth close to where people walk ---------------------
   const onGrass = (x: number, z: number) => {
     if (underfoot(x, z) !== 'grass' || clearance(x, z) < 0.04 || Math.hypot(x - WISH.x, z - WISH.z) < WISH.r + 0.2) return false;
@@ -291,17 +314,22 @@ export function addPlants(kit: Kit): void {
     return x > 12.4 && x < 41.8 && z > -21.8 && z < 11.8;
   };
   const nTufts = low ? 1500 : 9000;
+  yield;
   for (let i = 0; i < nTufts; i++) {
+    yield;
     const x = 12.3 + rand() * 29.4;
     const z = TERRACE.z0 + rand() * 34;
     if (onGrass(x, z)) blades.put(place(x, -0.015, z, 0, rand() * 6.28, 0, 0.05 + rand() * 0.03), jitter(C('#7a9c50', 0.85), 0.3), 0, 1, 0, 0.85, 0.6);
   }
+  yield;
   // longer grass against the edges of the paths, where a mower misses it
   const edges: Array<[number, number, number, number]> = [
     [PATHS.games[0] - 0.14, -20.5, PATHS.games[0] - 0.14, -1.7], [PATHS.games[1] + 0.14, -20.5, PATHS.games[1] + 0.14, -1.7],
     [21, 1.62, 28.6, 1.62], [31.55, 1.8, 31.55, 7.1], [31.55, 9.2, 31.55, 10.7], [31.6, 7.15, 33.6, 7.15],
   ];
+  yield;
   for (const [x0, z0, x1, z1] of edges) {
+    yield;
     const n = Math.hypot(x1 - x0, z1 - z0) * (low ? 3 : 8);
     for (let i = 0; i < n; i++) {
       const t = rand();
@@ -310,15 +338,19 @@ export function addPlants(kit: Kit): void {
       if (clearance(x, z) > 0.02) blades.put(place(x, -0.01, z, 0, rand() * 6.28, 0, 0.075 + rand() * 0.05), jitter(C('#7a9c50'), 0.35), 0, 1, 0, 0.9, 0.6);
     }
   }
+  yield;
   for (const p of PATH_LIGHTS) if (clearance(p.x, p.z) > 0.15) grass(p.x + 0.12, p.z + 0.1, 0, 0.2, '#8fa35c');
 
+  yield;
   // --- the big shade tree over the deck -----------------------------------------------------------
   const tx = SHADE_TREE.x;
   const tz = SHADE_TREE.z;
   const trunkTop = V(tx + 0.5, 3.1, tz + 0.35);
   wood.add(limb([V(tx - 0.12, 0, tz - 0.05), V(tx, 0.9, tz), V(tx + 0.18, 2, tz + 0.12), trunkTop], SHADE_TREE.r, 0.24, low ? 16 : 28, low ? 20 : 40, 0.13), IDENTITY, barkCol, { wrap: 0.25 });
+  yield;
   // roots that spread into the ground
   for (let i = 0; i < 6; i++) {
+    yield;
     const a = i * 1.05 + 0.3;
     wood.add(limb([V(tx - 0.1, 0.42, tz - 0.04), V(tx - 0.1 + Math.cos(a) * 0.36, 0.13, tz - 0.04 + Math.sin(a) * 0.36), V(tx - 0.1 + Math.cos(a) * 0.72, -0.05, tz - 0.04 + Math.sin(a) * 0.72)], 0.15, 0.05, 8, 8, 0.1), IDENTITY, barkCol, { wrap: 0.25 });
   }
@@ -341,11 +373,15 @@ export function addPlants(kit: Kit): void {
     }
   };
   const canopy = C('#8aa95a', 1.7);
+  yield;
   for (const a of arms) dress(a.pts, a.r, 6, 0.45, 1, (x, y, z) => crown(broad, x, y, z, 0.95, 0.6, 175, 0.44, canopy, 0.2));
 
+  yield;
   // --- blossom trees -----------------------------------------------------------------------------------
   const pink = C('#ffe2e8', 2.3);
+  yield;
   for (const t of BLOSSOMS) {
+    yield;
     const s = t.s;
     const at = (x: number, y: number, z: number) => V(t.x + x * s, y * s, t.z + z * s);
     const fork = at(0.12, 1.35, 0.05);
@@ -373,6 +409,7 @@ export function addPlants(kit: Kit): void {
     }
   }
 
+  yield;
   // --- trees beyond the fence, dark against the sky ---------------------------------------------------------
   const far = C('#6f8a68', 2.3);
   const clearOfFence = (px: number, _y: number, pz: number, s: number) => {
@@ -382,20 +419,27 @@ export function addPlants(kit: Kit): void {
   const treeRand = seededRandom(515);
   const outside: Array<[number, number, number, number]> = [];
   const ring = (x: number, z: number) => { const h = 4.2 + treeRand() * 2.0; outside.push([x, z, h, h * (0.4 + treeRand() * 0.07)]); };
+  yield;
   for (let x = 10; x < 47; x += 3.7) ring(x + (treeRand() - 0.5) * 1.4, TERRACE.z0 - 3.0 - treeRand() * 1.6);
+  yield;
   for (let z = -19.5; z < 12; z += 3.7) if (Math.abs(z - 1) > 2.6) ring(TERRACE.x1 + 3.0 + treeRand() * 1.8, z + (treeRand() - 0.5) * 1.4);
+  yield;
   for (const x of [13.8, 17.6, 21.4, 25.2, 35.2, 39.2, 43.2]) ring(x, TERRACE.z1 + 3.0 + treeRand() * 1.4);
   ring(24.6, 18.4);
   ring(37.2, 18.6);
+  yield;
   for (const [x, z, h, r] of outside) {
+    yield;
     wood.add(limb([V(x, 0, z), V(x + 0.1, h * 0.4, z), V(x, h * 0.85, z + 0.1)], 0.2, 0.1, 6, 5, 0.1), IDENTITY, C('#4a3d34'));
     farCrown(x, h, z, r, r * 0.86, 250, 0.8, far, 0.4, clearOfFence);
     farCrown(x + (rand() - 0.5) * 2, 2.1 + rand() * 0.8, z + (rand() - 0.5) * 1.2, r * 1.1, 1.3, 140, 0.8, far, 0.4, clearOfFence);
     farCrown(x + (rand() - 0.5) * r * 1.4, h - r * 0.55, z + (rand() - 0.5) * r * 1.4, r * 0.75, r * 0.6, 100, 0.75, far, 0.45, clearOfFence);
   }
 
+  yield;
   // --- into the scene -----------------------------------------------------------------------------------------
   addMesh(cores, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(foliageTexture()) })));
+  yield;
   addMesh(wood, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(gardenBarkTexture()) })));
   const swaying = (map: THREE.Texture, amount: number) => {
     const m = keep(new THREE.MeshBasicMaterial({ map: keep(map), alphaTest: 0.42, side: THREE.DoubleSide }));

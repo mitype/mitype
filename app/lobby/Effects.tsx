@@ -14,6 +14,7 @@ import { useEffect, useMemo } from 'react';
 import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing';
 import { Vector2 } from 'three';
 import type { Quality } from './Club';
+import { softHair } from './hairEdges';
 import { keepComposer } from './SelfieCam';
 
 const FRINGE = new Vector2(0.0005, 0.0004);
@@ -32,6 +33,7 @@ class KeepPositive extends Effect {
 export function Effects({ quality }: { quality: Quality }) {
   const safe = useMemo(() => [new KeepPositive(), new KeepPositive()], []);
   useEffect(() => () => safe.forEach((e) => e.dispose()), [safe]);
+  useEffect(() => softHair(quality === 'high'), [quality]);
   const bloom = <Bloom mipmapBlur luminanceThreshold={0.82} luminanceSmoothing={0.2} intensity={1.15} radius={0.72} />;
   const grade = (
     <>

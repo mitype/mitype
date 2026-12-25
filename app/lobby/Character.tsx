@@ -11,16 +11,18 @@
 // While a character or the clips are loading, or if they fail to load, the
 // simple jointed figure from Avatar.tsx stands in.
 
-import { Component, Suspense, useEffect, useMemo, type MutableRefObject, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useMemo, useState, type MutableRefObject, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
-import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
+import { BODY_MESH, CHARACTER_PARTS, LOOK_SLOTS, lookKey, NATURAL, WOMEN, type Look } from './avatarLook';
 import { makeDrink, makeMug } from './houseDrink';
 import { Hands, type Posture } from './handPose';
+import { hairEdge, litAsHair } from './hairEdges';
+import { teachSmile } from './smile';
 import { addLookGear, disposeGear } from './lookGear';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
@@ -287,8 +289,11 @@ function tintedMaterial(mesh: THREE.Mesh, hex: string, floor = 0.3): THREE.Mater
   if (hit) return hit;
   const mean = base.map ? partBrightness(mesh, base.map) : 0.5;
   const mat = base.clone();
+  if (base.alphaTest > 0) hairEdge(mat);
   const tint = new THREE.Color(hex);
+  const hair = base.alphaTest > 0;
   mat.onBeforeCompile = (shader) => {
+    if (hair) litAsHair(shader);
     shader.uniforms.uTint = { value: tint };
     shader.uniforms.uMean = { value: mean };
     shader.uniforms.uFloor = { value: floor };
@@ -306,7 +311,7 @@ function tintedMaterial(mesh: THREE.Mesh, hex: string, floor = 0.3): THREE.Mater
 #endif`,
     );
   };
-  mat.customProgramCacheKey = () => 'lobby-tint';
+  mat.customProgramCacheKey = () => (hair ? 'lobby-tint-hair' : 'lobby-tint');
   tintCache.set(key, mat);
   return mat;
 }
@@ -324,6 +329,27 @@ export function paintPart(model: THREE.Object3D, meshName: string, hex: string, 
 }
 
 /**
+ * The hair and lashes in the character files were saved fully see-through, so
+ * nobody ever saw them. This gives them back: real strands, with crisp gaps.
+ */
+function wakeHair(source: THREE.Object3D) {
+  if (source.userData.hairAwake) return;
+  source.userData.hairAwake = true;
+  source.traverse((o) => {
+    const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!mat?.isMeshStandardMaterial || !/hair|lash/i.test(mat.name)) return;
+    // (his are a solid black band: better without)
+    if (mat.name === 'Eyelashmat') { o.visible = false; return; }
+    if (mat.opacity < 0.01) { mat.opacity = 1; mat.color.set('#ffffff'); }
+    const lash = /lash/i.test(mat.name);
+    mat.transparent = false; mat.alphaTest = lash ? 0.4 : 0.34; hairEdge(mat); mat.onBeforeCompile = litAsHair; mat.customProgramCacheKey = () => 'lobby-own-hair'; mat.depthWrite = true;
+    mat.metalness = 0; mat.roughness = Math.max(0.55, mat.roughness); mat.side = THREE.DoubleSide;
+    if (mat.map) mat.map.anisotropy = 8;
+    mat.needsUpdate = true;
+  });
+}
+
+/**
  * Paints a character's skin, clothes and hair in the look's colours, and adds
  * its hair style, hat, glasses and neckwear. Returns what it added.
  */
@@ -331,7 +357,7 @@ function applyLook(model: THREE.Object3D, look: Look): THREE.Object3D[] {
   const parts = CHARACTER_PARTS[look.c];
   // the hair's colour before it is painted, so a hair style matches it when no colour is chosen
   const hairMesh = parts.hair ? (model.getObjectByName(parts.hair) as THREE.Mesh | undefined) : undefined;
-  const hairHex = look.hair ?? (hairMesh?.isMesh ? partColour(hairMesh, '#2a1b12') : '#2a1b12');
+  const hairHex = look.hair ?? NATURAL[look.c] ?? (hairMesh?.isMesh ? partColour(hairMesh, '#2a1b12') : '#2a1b12');
   for (const slot of LOOK_SLOTS) {
     const hex = look[slot];
     const name = parts[slot];
@@ -353,6 +379,7 @@ export interface FigureExtras {
   after?: (model: THREE.Object3D, dt: number, time: number) => void;
 }
 
+const scratchHips = new THREE.Vector3();
 /** The peace sign from the Moves menu. */
 const PEACE: Posture = { peace: 'Right', hold: null, lens: null, lean: 0, tilt: 0 };
 
@@ -374,6 +401,12 @@ class Rig {
 
   private readonly hands: Hands;
   private handK = 0;
+  private face: THREE.SkinnedMesh | null = null;
+  private smileK = 0;
+  private kissK = 0;
+  private teeth: THREE.Mesh | null = null;
+  private kisses = false;
+  private hips: THREE.Object3D | null = null;
   private posture: Posture = { ...PEACE };
   private readonly after: FigureExtras['after'];
   /** Hair styles, hats, glasses and neckwear hung on this figure. */
@@ -386,9 +419,12 @@ class Rig {
   private readonly tmpQ = new THREE.Quaternion();
 
   constructor(source: THREE.Object3D, clips: ClipSet, extras?: FigureExtras, look?: Look | null) {
+    wakeHair(source);
     this.model = cloneSkinned(source);
     this.hands = new Hands(this.model);
     if (look) this.gear = applyLook(this.model, look);
+    for (const n of ['Ch06_2', ...(look ? [BODY_MESH[look.c]] : Object.values(BODY_MESH))]) { const f = this.model.getObjectByName(n) as THREE.SkinnedMesh | undefined; if (f?.isSkinnedMesh) { this.face = f; break; } }
+    this.kisses = !!look && WOMEN.has(look.c);
     this.after = extras?.after;
     if (extras?.dress) {
       this.model.updateMatrixWorld(true);
@@ -423,6 +459,7 @@ class Rig {
     // The clip is in the file's own units; a file may scale its whole rig (remy does).
     this.model.updateMatrixWorld(true);
     const hipsBone = this.model.getObjectByName('Hips');
+    this.hips = hipsBone ?? null;
     const unit = hipsBone?.parent ? hipsBone.parent.getWorldScale(this.tmp).y : 1;
     this.sitHipsY = hips ? hips.values[1] * unit : 0.53;
     this.mug = look?.drink ? makeDrink(look.drink) : makeMug();
@@ -462,6 +499,22 @@ class Rig {
    * Advances the figure. Far away figures (or very many of them) animate at
    * half rate, which is hard to notice and saves work on phones.
    */
+  /** Smiles, blows a kiss, or stops. The face learns how the first time. */
+  private smile(on: boolean, kiss: boolean, dt: number) {
+    if (!on && this.smileK < 0.004 && this.kissK < 0.004) return;
+    if (!this.face) return;
+    if (on && !this.face.morphTargetInfluences?.length) {
+      const learned = teachSmile(this.model, this.face);
+      if (!learned) { this.face = null; return; }
+      this.teeth = learned.teeth;
+    }
+    this.smileK += ((on && !kiss ? 1 : 0) - this.smileK) * damp(on ? 5 : 3, dt);
+    this.kissK += ((on && kiss ? 1 : 0) - this.kissK) * damp(on ? 5 : 3, dt);
+    const m = this.face.morphTargetInfluences;
+    if (m) { m[0] = this.smileK; m[1] = this.kissK; }
+    if (this.teeth) this.teeth.visible = this.smileK > 0.12;
+  }
+
   update(dt: number, s: FigureState, distance: number) {
     this.frame++;
     if (s.pose) distance = 0;
@@ -525,6 +578,7 @@ class Rig {
     const lift = sitting ? s.h + HIPS_ABOVE_SEAT - this.sitHipsY : 0;
     this.lift += (lift - this.lift) * damp(8, dt);
     this.model.position.y = this.lift;
+    this.model.position.x = 0; this.model.position.z = 0;
 
     this.mixer.update(dt);
     // Seated gestures: turn the moving arm towards the clip's own pose.
@@ -542,7 +596,14 @@ class Rig {
     if (s.pose) this.posture = s.pose; else if (wantHands) this.posture = PEACE;
     this.handK += (wantHands - this.handK) * damp(7, dt);
     if (this.handK > 0.995 && wantHands) this.handK = 1;
+    // standing about, people shift their weight from foot to foot: for a picture they hold still where they were placed
+    if (s.pose && s.a !== 's' && this.hips && this.model.parent) {
+      this.model.updateWorldMatrix(true, true);
+      this.model.parent.worldToLocal(this.hips.getWorldPosition(scratchHips));
+      this.model.position.x = -scratchHips.x * this.handK; this.model.position.z = -scratchHips.z * this.handK;
+    }
     this.hands.apply(this.posture, this.model, this.handK);
+    this.smile(!!s.smile || !!s.pose, this.kisses && (s.kiss || s.pose?.sign === 'kiss'), dt);
     this.time += dt;
     this.after?.(this.model, dt, this.time);
   }
@@ -572,7 +633,30 @@ class Rig {
   }
 }
 
-function MixamoFigure({ name, stateRef, extras, look }: { name: string; stateRef: MutableRefObject<FigureState>; extras?: FigureExtras; look?: Look | null }) {
+/** Figures are put together one at a time, a frame apart, so a room full of people arriving at once never stops the picture. */
+const queue: Array<() => void> = [];
+function nextInLine() {
+  queue.shift()?.();
+  if (queue.length) window.setTimeout(nextInLine, 30);
+}
+function useTurn(): boolean {
+  const [mine, setMine] = useState(false);
+  useEffect(() => {
+    const go = () => setMine(true);
+    queue.push(go);
+    if (queue.length === 1) window.setTimeout(nextInLine, 0);
+    return () => { const i = queue.indexOf(go); if (i >= 0) queue.splice(i, 1); };
+  }, []);
+  return mine;
+}
+
+function MixamoFigure(props: { name: string; stateRef: MutableRefObject<FigureState>; extras?: FigureExtras; look?: Look | null }) {
+  // (loading first: the files arrive in any order)
+  useGLTF(characterUrl(props.name)); useGLTF(ANIM_URLS);
+  return useTurn() ? <Built {...props} /> : null;
+}
+
+function Built({ name, stateRef, extras, look }: { name: string; stateRef: MutableRefObject<FigureState>; extras?: FigureExtras; look?: Look | null }) {
   const character = useGLTF(characterUrl(name));
   const anims = useGLTF(ANIM_URLS);
   // useGLTF hands back a new list on every render, but the loaded files inside

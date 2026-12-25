@@ -177,7 +177,8 @@ function arcBlock(r0: number, r1: number, a0: number, a1: number, y0: number, y1
   return g;
 }
 
-export function buildTerrace(low: boolean): Terrace {
+/** Builds the terrace a little at a time, so nothing on screen has to stop and wait for it. */
+export function* growTerrace(low: boolean): Generator<void, Terrace> {
   const field = new LightField(buildLamps());
   const group = new THREE.Group();
   const trash: Array<{ dispose: () => void }> = [];
@@ -196,6 +197,7 @@ export function buildTerrace(low: boolean): Terrace {
     return mesh;
   };
 
+  yield;
   // --- ground ---------------------------------------------------------------
   const cell = low ? 0.34 : 0.2;
   const stone = new Baker(field);
@@ -205,32 +207,43 @@ export function buildTerrace(low: boolean): Terrace {
     PATHS.main, PATHS.games, PATHS.quiet, QUIET.floor, PATHS.gate,
     [12, 18.45, 1.45, 8.8], [12, 15.2, -3.2, -1.45],
   ];
-  for (const r of paved) stone.ground(r[0], r[1], r[2], r[3], 0, stoneCol, S);
+  for (const r of paved) { stone.ground(r[0], r[1], r[2], r[3], 0, stoneCol, S); yield; }
+  yield;
   addMesh(stone, closeUp(mapped(flagstoneTexture(low))));
 
   const lawn = new Baker(field);
-  lawn.ground(TERRACE.x0 - 0.1, TERRACE.x1, TERRACE.z0, TERRACE.z1, -0.014, C('#a6c46e', 2.5), { tile: 2.4, cell: low ? 0.5 : 0.3, shade: groundShade });
+  // (in strips whose edges fall on the same grid)
+  const LAWN = 6; const wide = (TERRACE.x1 - TERRACE.x0 + 0.1) / LAWN;
+  for (let i = 0; i < LAWN; i++) { lawn.ground(TERRACE.x0 - 0.1 + i * wide, TERRACE.x0 - 0.1 + (i + 1) * wide, TERRACE.z0, TERRACE.z1, -0.014, C('#a6c46e', 2.5), { tile: 2.4, cell: low ? 0.5 : 0.3, shade: groundShade }); yield; }
+  yield;
   addMesh(lawn, mapped(lawnTexture()));
 
+  yield;
   // beds: river pebbles and dark mulch
   const pebbles = new Baker(field);
-  for (const b of BEDS) pebbles.ground(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2, 0.006, C('#a8957e'), { tile: 1.2, cell: low ? 0.5 : 0.3 });
+  for (const b of BEDS) { yield; pebbles.ground(b.x - b.w / 2, b.x + b.w / 2, b.z - b.d / 2, b.z + b.d / 2, 0.006, C('#a8957e'), { tile: 1.2, cell: low ? 0.5 : 0.3 }); }
+  yield;
   addMesh(pebbles, mapped(pebbleTexture()));
 
+  yield;
   // fine gravel for cornhole, and two sand pits for horseshoes
   const sand = new Baker(field);
   const court = GAME_AREAS.cornhole;
   const gravel = new Baker(field);
   gravel.ground(court.x0, court.x1, court.z0, court.z1, 0.004, C('#dccbb0', 1.75), { tile: 1, cell, shade: groundShade });
+  yield;
   addMesh(gravel, mapped(gravelTexture()));
   const PIT = 0.95;
   for (const p of HORSESHOE_PITS) sand.ground(p.x - PIT, p.x + PIT, p.z - PIT, p.z + PIT, 0.01, C('#e2c9a0'), { tile: 1.5, cell: 0.2, shade: groundShade });
+  yield;
   addMesh(sand, mapped(sandTexture()));
 
+  yield;
   // --- hard surfaces ----------------------------------------------------------
   const hard = new Baker(field);
   const cutStone = new Baker(field);
   const beyond = C('#1c2a1c');
+  yield;
   // dark ground beyond the gate, until the forest is there (see Forest.tsx)
   const front = new Baker(field);
   front.ground(12.2, 110, TERRACE.z1, 100, -0.03, beyond, { cell: 4 });
@@ -241,6 +254,7 @@ export function buildTerrace(low: boolean): Terrace {
   const concrete = C('#cfc3b4', 0.78);
   const block = C('#8a8078');
   const teak = C('#a8733f');
+  yield;
   // cut stone edging where paving meets grass
   const edging = C('#b9aa96');
   const edge = (x0: number, x1: number, z0: number, z1: number) => cutStone.box((x0 + x1) / 2, 0.004, (z0 + z1) / 2, x1 - x0, 0.034, z1 - z0, edging, { seg: 0.5, tile: 1.6 });
@@ -255,6 +269,7 @@ export function buildTerrace(low: boolean): Terrace {
   for (const [x0, x1, z0, z1] of [[court.x0, court.x1, court.z0, court.z1]]) {
     edge(x0 - E, x1 + E, z0 - E, z0); edge(x0 - E, x1 + E, z1, z1 + E); edge(x0 - E, x0, z0, z1); edge(x1, x1 + E, z0, z1);
   }
+  yield;
   // deck: big pale slabs with fine joints, floating on a dark recess with light under the lip
   const dw = (DECK.x1 - DECK.x0) / 4;
   const dd = (DECK.z1 - DECK.z0) / 4;
@@ -279,6 +294,7 @@ export function buildTerrace(low: boolean): Terrace {
     strip(stepX, top - 0.079, z + DECK_STEPS.depth / 2 - 0.02, w - 0.1, 0.02);
     for (const s of [-1, 1]) strip(stepX + s * (w / 2 - 0.022), top - 0.079, z - 0.01, 0.02, DECK_STEPS.depth - 0.06);
   }
+  yield;
   // planters: block walls, a white cap, recessed lights
   for (const p of DECK_PLANTERS) {
     hard.box(p.x, p.h / 2 - 0.04, p.z, p.w, p.h - 0.08, p.d, block, { seg: 0.2 });
@@ -297,6 +313,7 @@ export function buildTerrace(low: boolean): Terrace {
   }
 
 
+  yield;
   // --- the fence -------------------------------------------------------------
   const board = C('#8f6246');
   const fenceRun = (x0: number, z0: number, x1: number, z1: number, face: number) => {
@@ -325,6 +342,7 @@ export function buildTerrace(low: boolean): Terrace {
   fenceRun(12.2, FZ1, GATE.x - GATE.w / 2 - 0.2, FZ1, Math.PI);
   fenceRun(GATE.x + GATE.w / 2 + 0.2, FZ1, FX, FZ1, Math.PI);
   fenceRun(12.2, FZ0, 12.2, -9.2, Math.PI / 2);
+  yield;
   // small lights on the fence: a brass plate with a frosted glass
   for (const f of FENCE_LIGHTS) {
     const yaw = Math.atan2(f.nx, f.nz);
@@ -334,6 +352,7 @@ export function buildTerrace(low: boolean): Terrace {
     for (const y of [1.6, 1.84]) hard.add(new THREE.CylinderGeometry(0.056, 0.056, 0.025, 12), at(y, 0.12), C('#6a4c32'));
   }
 
+  yield;
   // free standing slatted walls, the same from both sides
   for (const w of WALLS) {
     const long = w.w > w.d;
@@ -352,6 +371,7 @@ export function buildTerrace(low: boolean): Terrace {
     }
   }
 
+  yield;
   // the fire bench: warm slats, charcoal end blocks
   const slat = C('#b5733f');
   const char = C('#4b4a50');
@@ -372,6 +392,7 @@ export function buildTerrace(low: boolean): Terrace {
   benchRun(DECK_BENCHES.back, [true, false]);
   benchRun(DECK_BENCHES.side, [false, true]);
 
+  yield;
   // fire bowl: spun concrete
   const bowl = new THREE.LatheGeometry([
     new THREE.Vector2(0.001, 0), new THREE.Vector2(0.3, 0), new THREE.Vector2(0.46, 0.08), new THREE.Vector2(0.57, 0.2),
@@ -386,6 +407,7 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(new THREE.IcosahedronGeometry(0.05 + rand() * 0.04, 0), place(FIRE.x + Math.cos(a) * r, DECK.height + FIRE.h - 0.05 + rand() * 0.04, FIRE.z + Math.sin(a) * r, rand() * 3, rand() * 3), C('#2b2320'), { glow: C('#ff5a14', 0.15 + hot * 1.5 * rand()) });
   }
 
+  yield;
   // the sectional: teak base, deep cream cushions, rust and sand pillows
   const cream = C('#dcc6a4', 0.92);
   const soft = (m: THREE.Matrix4, w: number, h: number, d: number, r: number, c: THREE.Color) =>
@@ -414,6 +436,7 @@ export function buildTerrace(low: boolean): Terrace {
   pillow(longAt(0.32, 0.64, 0.0, -0.3, 0.12, 0.15), '#a9563a', 0.38);
   pillow(shortAt(-0.75, 0.66, 0.0, -0.3, 0.3, 0.1), '#e2b98a');
   pillow(shortAt(1.02, 0.66, 0.0, -0.3, -0.35, -0.05), '#c46f42');
+  yield;
   // a knitted throw over the end of the sofa
   const throwG = new THREE.PlaneGeometry(0.62, 1.7, 18, 34);
   const tp = throwG.getAttribute('position');
@@ -432,6 +455,7 @@ export function buildTerrace(low: boolean): Terrace {
   const soften = new Baker(field);
   soften.add(throwG, shortAt(0.55, 0, 0), C('#c98a68'), { wrap: 0.4, shade: (x, y, z) => 0.86 + 0.14 * Math.sin((y * 2 + x + z) * 46) });
 
+  yield;
   // low slatted table with a candle, a bowl and two glasses
   const T = LOUNGE_TABLE;
   for (let i = 0; i < 6; i++) hard.box(T.x, T.h - 0.02, T.z - T.d / 2 + (i + 0.5) * (T.d / 6), T.w, 0.04, T.d / 6 - 0.012, jitter(teak, 0.22), { seg: 0.2 });
@@ -443,6 +467,7 @@ export function buildTerrace(low: boolean): Terrace {
   hard.add(new THREE.LatheGeometry([new THREE.Vector2(0.001, 0.01), new THREE.Vector2(0.07, 0), new THREE.Vector2(0.14, 0.06), new THREE.Vector2(0.15, 0.075), new THREE.Vector2(0.12, 0.05), new THREE.Vector2(0.001, 0.03)], 24), place(T.x + 0.32, T.h, T.z + 0.08), C('#c9b49a'), { wrap: 0.3 });
   for (let i = 0; i < 9; i++) hard.add(new THREE.SphereGeometry(0.032, 10, 8), place(T.x + 0.32 + (rand() - 0.5) * 0.13, T.h + 0.07 + rand() * 0.03, T.z + 0.08 + (rand() - 0.5) * 0.13), C(rand() > 0.5 ? '#c8542a' : '#e0a040'), { wrap: 0.3 });
 
+  yield;
   // --- the quiet corner -----------------------------------------------------------
   for (const [i, c] of QUIET.chairs.entries()) {
     const at = sofa({ x: c.x, z: c.z, length: 0.78, r: c.r }, 1, [-1, 1], 0.8);
@@ -459,6 +484,7 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(new THREE.SphereGeometry(0.014, 8, 8), place(qt.x + dx, qt.h + h + 0.026, qt.z + dz).scale(V(0.7, 1.8, 0.7)), C('#000'), { glow: C('#ffd08a', 4) });
   }
 
+  yield;
   // lanterns: black frames, a candle inside
   const iron = C('#3a3634');
   for (const l of LANTERNS) {
@@ -474,6 +500,7 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(new THREE.SphereGeometry(0.02 * s, 8, 8), place(l.x, 0.215 * s + 0.02, l.z).scale(V(0.8, 1.9, 0.8)), C('#000'), { glow: C('#ffd08a', 5) });
   }
 
+  yield;
   // posts and cables for the string lights
   for (const p of POSTS) {
     hard.add(new THREE.CylinderGeometry(0.035, 0.045, 3.6, 10, 8), place(p.x, 1.8, p.z), C('#57483c'), { wrap: 0.2 });
@@ -481,6 +508,7 @@ export function buildTerrace(low: boolean): Terrace {
   }
   for (const s of STRINGS) hard.add(limb([0, 0.25, 0.5, 0.75, 1].map((t) => onString(s, t)), 0.007, 0.007, 3, 14), new THREE.Matrix4(), C('#2a2422'));
 
+  yield;
   // the ring that carries the orbs, hung from the tree
   // each string is screwed to the underside of the eave
   for (const s of STRINGS) if (s.a[0] === 12.95) hard.add(new THREE.CylinderGeometry(0.022, 0.03, 0.03, 12), place(s.a[0], 4.195, s.a[2]), C('#2a2422'));
@@ -491,6 +519,7 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(limb([V(ORB_RING.x + Math.cos(a) * ORB_RING.r, ORB_RING.y, ORB_RING.z + Math.sin(a) * ORB_RING.r), V(ORB_RING.x + Math.cos(a) * 0.45, ORB_RING.y + 0.3, ORB_RING.z + Math.sin(a) * 0.45), V(ORB_RING.x, ORB_RING.y + 0.62, ORB_RING.z)], 0.007, 0.007, 3, 4), new THREE.Matrix4(), C('#2a2422'));
   }
 
+  yield;
   // low path lights: a slim stem and a little hat
   for (const p of PATH_LIGHTS) {
     cyl(p.x, 0.22, p.z, 0.014, 0.018, 0.44, C('#4a3a2c'));
@@ -498,6 +527,7 @@ export function buildTerrace(low: boolean): Terrace {
     hard.add(new THREE.ConeGeometry(0.105, 0.07, 18, 1), place(p.x, 0.485, p.z), C('#7a5636'), { wrap: 0.3 });
   }
 
+  yield;
   // --- the wish circle -------------------------------------------------------------
   // rings of cut stone, a star laid into the middle, light round the rim
   const W = (y: number) => place(WISH.x, y, WISH.z);
@@ -513,6 +543,7 @@ export function buildTerrace(low: boolean): Terrace {
       cutStone.add(arcBlock(r0 + gap, r1 - gap, a + gap / r1, a + (Math.PI * 2) / n - gap / r1, 0, 0.022, low ? 1 : 2), W(0), jitter(C(col), 0.24), { tile: 1.6, shade: groundShade });
     }
   }
+  yield;
   // the star: eight points in two tones, on a pale ground
   cutStone.add(arcBlock(0, 1.33, 0, Math.PI * 2, 0, 0.004, 40), W(0.014), C('#cdbda6'), { tile: 1.6 });
   const wedge = (a: number, tip: number, base: number, half: number, col: THREE.Color, side: number) => {
@@ -527,6 +558,7 @@ export function buildTerrace(low: boolean): Terrace {
   for (let i = 0; i < 4; i++) for (const s of [-1, 1]) wedge((i * Math.PI) / 2, 1.26, 0.3, Math.PI / 4, C(s > 0 ? '#5b5a63' : '#3f3e47'), s);
   hard.add(arcBlock(3.6, 3.645, 0, Math.PI * 2, 0, 0.004, low ? 48 : 96), W(0.02), C('#000'), { glow: C(LED, 1.9) });
   cutStone.add(arcBlock(3.66, 3.8, 0, Math.PI * 2, 0, 0.03, low ? 40 : 72), W(0), C('#a99a86'), { tile: 1.6 });
+  yield;
   // the curved bench: a stone foot, warm slats, light underneath
   cutStone.add(arcBlock(WISH.bench - 0.1, WISH.bench + 0.24, -BENCH_ARC + 0.06, BENCH_ARC - 0.06, 0, 0.36, low ? 16 : 28), W(0.02), C('#9a8c7c'), { tile: 1.6 });
   hard.add(arcBlock(WISH.bench - 0.14, WISH.bench - 0.12, -BENCH_ARC + 0.08, BENCH_ARC - 0.08, 0.34, 0.358, low ? 16 : 28), W(0.02), C('#000'), { glow: C(LED, 2) });
@@ -539,6 +571,7 @@ export function buildTerrace(low: boolean): Terrace {
     }
   }
 
+  yield;
   // the stand: posts, a little roof, two shelves of paper lanterns waiting to be lit
   const stand = place(WISH_STAND.x, 0, WISH_STAND.z, 0, WISH_STAND.r);
   const onStand = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => stand.clone().multiply(place(x, y, z, rx, ry, rz));
@@ -572,9 +605,11 @@ export function buildTerrace(low: boolean): Terrace {
   signs.add(new THREE.PlaneGeometry(0.74, 0.185, 4, 1), onStand(0, 2.02, 0.125), C('#ffffff', 0.45), { wrap: 0.3, glow: C('#ffb060', 0.12) });
   part(0, 2.02, 0.11, 0.78, 0.215, 0.018, timber.clone().multiplyScalar(0.6));
 
+  yield;
   // --- the games -------------------------------------------------------------------
   // pong: six red cans at each end, a chalk line to throw from, a ball waiting
   const red = C('#dc2f22', 1.35);
+  yield;
   // moulded plastic: a foot, a waist with two raised hoops, a rolled rim
   const can = [
     [0.001, 0.02], [0.19, 0], [0.206, 0.012], [0.212, 0.05], [0.226, 0.215], [0.24, 0.225], [0.243, 0.25], [0.232, 0.262], [0.243, 0.41], [0.257, 0.42], [0.26, 0.445], [0.249, 0.457],
@@ -610,6 +645,7 @@ export function buildTerrace(low: boolean): Terrace {
   hard.add(new THREE.TorusGeometry(0.1055, 0.003, 5, 40), place(17.7, 0.1, -12.6, 0.6, 0.3), C('#7a4a2c'));
   hard.add(new THREE.TorusGeometry(0.1055, 0.003, 5, 40), place(17.7, 0.1, -12.6, 0.6, 1.87), C('#7a4a2c'));
 
+  yield;
   // cornhole: raked boards with a painted border, and their bags
   const PLY = C('#c99a5e');
   for (const [bi, b] of CORNHOLE_BOARDS.entries()) {
@@ -636,6 +672,7 @@ export function buildTerrace(low: boolean): Terrace {
     }
   }
 
+  yield;
   // horseshoes: a timber frame round each pit, an iron stake, a few shoes
   const metal = C('#8b8f9a');
   for (const p of HORSESHOE_PITS) {
@@ -655,12 +692,14 @@ export function buildTerrace(low: boolean): Terrace {
     shoe(p.x + 0.36, 0.022, p.z + 0.33, -Math.PI / 2, 4.1, metal);
   }
 
+  yield;
   // benches for watching: stone ends, warm slats
   for (const b of GAME_BENCHES) {
     for (const s of [-1, 1]) cutStone.box(b.x, 0.2, b.z + s * 0.62, 0.42, 0.4, 0.2, C('#9a8c7c'), { seg: 0.2, tile: 1.6 });
     for (let i = 0; i < 4; i++) hard.box(b.x - 0.18 + i * 0.12, 0.425, b.z, 0.105, 0.05, 1.85, jitter(slat, 0.22), { seg: 0.3 });
   }
 
+  yield;
   // --- the club from outside ----------------------------------------------------
   const wx = ROOM.halfWidth;
   const facade = C('#8a5a38');
@@ -674,6 +713,7 @@ export function buildTerrace(low: boolean): Terrace {
   hard.box(wx + 0.55, eave + 0.09, (back + ROOM.front) / 2, 1.1, 0.16, ROOM.front - back + 0.2, C('#5b4a40'), { seg: 0.45 });
   hard.box(wx + 0.12, top + 0.04, (back + ROOM.front) / 2, 0.3, 0.09, ROOM.front - back + 0.3, C('#4a3d36'), { seg: 0.8 });
   for (const z of EAVE_ZS) hard.add(new THREE.CircleGeometry(0.06, 16), place(12.75, eave + 0.005, z, Math.PI / 2), C('#000'), { glow: C('#ffdcae', 4) });
+  yield;
   // the whole back of the building, and solid cladding round its corner
   hard.box(0, top / 2, back + 0.1, wx * 2 + 0.24, top, 0.12, dark, { seg: 1.5 });
   for (let x = wx + 0.09; x > -wx; x -= x > 4 ? step : 0.45) hard.box(x, top / 2, back + 0.02, x > 4 ? step - 0.02 : 0.42, top, 0.05, jitter(facade, 0.3), { seg: 0.9 });
@@ -684,10 +724,12 @@ export function buildTerrace(low: boolean): Terrace {
   };
   clad(back, -5.6);
   clad(11.6, 17.85);
+  yield;
   // a wall lantern on that corner
   hard.box(12.24, 2.3, -7.3, 0.14, 0.09, 0.07, C('#3a3432'));
   cyl(12.4, 2.28, -7.3, 0.07, 0.055, 0.26, C('#ffe2b8'), C('#ffb562', 1.3));
   hard.add(new THREE.ConeGeometry(0.11, 0.09, 6), place(12.4, 2.46, -7.3), C('#3a3432'));
+  yield;
   // outdoor speakers: on brackets, tipped toward the lounge, with proper cones
   for (const s of [-1, 1]) {
     const box = place(12.5, 3.05, s * 1.85, 0.2, Math.PI / 2 - s * 0.22);
@@ -706,6 +748,7 @@ export function buildTerrace(low: boolean): Terrace {
   }
   for (const z of [8.55, -8.55]) hard.box(12.95, eave / 2, z, 0.09, eave, 0.09, C('#4a3d36'), { seg: 0.4 });
 
+  yield;
   // --- the gate -----------------------------------------------------------------
   const G = GATE;
   const leaves: THREE.Mesh[] = [];
@@ -734,6 +777,7 @@ export function buildTerrace(low: boolean): Terrace {
   hard.add(limb(arch(G.w / 2 + 0.1, G.z - 0.08), 0.03, 0.03, 6, 30), new THREE.Matrix4(), bronze);
   hard.add(limb(arch(G.w / 2 + 0.1, G.z + 0.08), 0.03, 0.03, 6, 30), new THREE.Matrix4(), bronze);
 
+  yield;
   // a first few glowing buds past the gate
   for (let i = 0; i < 26; i++) {
     const s = rand() < 0.5 ? -1 : 1;
@@ -745,17 +789,24 @@ export function buildTerrace(low: boolean): Terrace {
     front.add(bud, place(x, 0, z, (rand() - 0.5) * 0.4, rand() * 6, (rand() - 0.5) * 0.4, h), C('#000'), { glow: c });
   }
 
+  yield;
   // --- planting ------------------------------------------------------------------
   const sway = { value: 0 };
-  addPlants({ low, field, group, hard, rand, jitter, keep, addMesh, plain, sway });
+  yield* addPlants({ low, field, group, hard, rand, jitter, keep, addMesh, plain, sway });
 
+  yield;
   addMesh(hard, plain, false);
   const ahead = addMesh(front, plain);
+  yield;
   addMesh(cutStone, mapped(grainTexture()));
+  yield;
   addMesh(soften, both);
+  yield;
   addMesh(waiting, mapped(lanternPaperTexture(), THREE.DoubleSide));
+  yield;
   addMesh(signs, mapped(wishSignTexture()));
 
+  yield;
   // --- screens ------------------------------------------------------------------
   const screens = new Baker(field);
   const fittings = new Baker(field);
@@ -766,9 +817,12 @@ export function buildTerrace(low: boolean): Terrace {
     fittings.add(new THREE.CylinderGeometry(0.03, 0.055, 0.07, 14), place(s.x + nx * 0.1, SCREEN_SIZE.y + 0.5, s.z + nz * 0.1), C('#3a3432'), { glow: C('#3a2410') });
     fittings.add(new THREE.CircleGeometry(0.045, 14), place(s.x + nx * 0.1, SCREEN_SIZE.y + 0.462, s.z + nz * 0.1, Math.PI / 2), C('#000'), { glow: C('#ffd9a0', 5) });
   }
+  yield;
   addMesh(screens, keep(new THREE.MeshBasicMaterial({ vertexColors: true, map: keep(screenTexture()), alphaTest: 0.5, side: THREE.DoubleSide })));
+  yield;
   addMesh(fittings, plain);
 
+  yield;
   // --- bulbs --------------------------------------------------------------------
   const bulbs = keep(bulbMaterial());
   const glass = keep(new THREE.LatheGeometry(new THREE.SplineCurve([[0.0005, -0.062], [0.013, -0.0595], [0.025, -0.049], [0.031, -0.030], [0.030, -0.012], [0.022, 0.010], [0.0135, 0.026], [0.011, 0.034]].map(([x, y]) => new THREE.Vector2(x, y))).getPoints(low ? 12 : 20), low ? 14 : 24));
@@ -789,6 +843,8 @@ export function buildTerrace(low: boolean): Terrace {
 
   return { group, sway, bulbs, leaves, ahead, dispose: () => trash.forEach((t) => t.dispose()) };
 }
+/** All of it at once (tests). */
+export function buildTerrace(low: boolean): Terrace { const g = growTerrace(low); for (;;) { const r = g.next(); if (r.done) return r.value; } }
 
 /** Fine grit and tiny pits in the stone, worked out on the spot, for when you look down at your feet. */
 function closeUp(m: THREE.MeshBasicMaterial): THREE.MeshBasicMaterial {

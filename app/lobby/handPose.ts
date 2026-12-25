@@ -36,8 +36,14 @@ function aim(bone: THREE.Object3D, child: THREE.Object3D, dir: THREE.Vector3, k:
 
 /** What the arms and head should do, in world space. */
 export interface Posture {
-  /** Peace sign with this hand. */
+  /** This hand makes the sign. */
   peace: Side | null;
+  /** Which one: a peace sign or a wave (a kiss goes with the peace sign). */
+  sign?: 'peace' | 'wave' | 'kiss';
+  /** Standing: the arm holding the camera reaches lower, out of the picture. */
+  low?: boolean;
+  /** Seconds, for a wave's small movement. */
+  time?: number;
   /** This hand holds the camera here. */
   hold: Side | null;
   lens: THREE.Vector3 | null;
@@ -138,7 +144,7 @@ export class Hands {
       const arm = this.arms[p.hold];
       if (arm) {
         const out = p.hold === 'Left' ? 1 : -1;
-        const to = v().copy(p.lens).addScaledVector(up, -0.36).addScaledVector(left, out * 0.40).addScaledVector(toward, -0.25);
+        const to = v().copy(p.lens).addScaledVector(up, p.low ? -0.62 : -0.36).addScaledVector(left, out * (p.low ? 0.62 : 0.40)).addScaledVector(toward, p.low ? -0.12 : -0.25);
         this.reach(arm, to, v().copy(up).multiplyScalar(-1).addScaledVector(left, out * 0.6), k);
         const way = v().copy(p.lens).sub(arm.hand.getWorldPosition(v())).normalize();
         this.turn(arm, way.addScaledVector(up, 0.5), v().copy(left).multiplyScalar(-out), k);
@@ -152,8 +158,19 @@ export class Hands {
         const out = p.peace === 'Left' ? 1 : -1;
         const s = arm.upper.getWorldPosition(v());
         // beside the cheek, a little in front
-        const to = v().copy(s).addScaledVector(left, out * (p.hold ? -0.01 : p.lens ? -0.045 : 0.10)).addScaledVector(up, p.hold ? -0.02 : p.lens ? 0.05 : 0.08).addScaledVector(toward, p.hold ? 0.24 : 0.25);
-        this.reach(arm, to, v().copy(up).multiplyScalar(-1).addScaledVector(left, out * 0.75).addScaledVector(fwd, -0.2), k);
+        // raised beside its own shoulder, elbow down by the ribs, so the whole arm can be seen and it is plain whose hand it is
+        const to = p.lens
+          ? v().copy(s).addScaledVector(left, out * 0.035).addScaledVector(up, p.hold ? 0.015 : 0.05).addScaledVector(toward, 0.19)
+          : v().copy(s).addScaledVector(left, out * 0.10).addScaledVector(up, 0.08).addScaledVector(toward, 0.25);
+        const elbow = v().copy(up).multiplyScalar(-1).addScaledVector(left, out * (p.lens ? 0.42 : 0.75)).addScaledVector(fwd, -0.2);
+        const sign = p.sign ?? 'peace';
+        this.reach(arm, to, elbow, k);
+        if (sign === 'wave') {
+          this.turn(arm, v().copy(up).addScaledVector(left, out * (0.16 + 0.20 * Math.sin((p.time ?? 0) * 5.2))), toward, k);
+          arm.fingers.forEach((f, i) => f.forEach((j, n) => this.bend(j, 0.05, n ? 0 : out * (0.13 - i * 0.09), k)));
+          arm.thumb.forEach((j) => this.bend(j, -0.1, 0, k));
+          return;
+        }
         this.turn(arm, v().copy(up).addScaledVector(left, out * 0.22), toward, k);
         const [index, middle, ring, pinky] = arm.fingers;
         // which way round "apart" is depends on the hand

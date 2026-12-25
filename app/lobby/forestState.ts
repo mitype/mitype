@@ -19,6 +19,8 @@ export const forest = {
   hitch: false,
   /** You are at the gate and it is still opening. */
   waiting: false,
+  /** You said yes to a canoe ride from across the club: get it ready now. */
+  called: false,
   /** People near you (x, z), kept by the voice timer, so the plants can answer them too. */
   near: [] as Array<[number, number]>,
   /** Someone in your canoe is talking (0 to 1). */

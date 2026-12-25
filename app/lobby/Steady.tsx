@@ -8,6 +8,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { forest } from './forestState';
+import { selfie } from './selfie';
 
 const LOOK_MS = 3000;
 /** Slower than about 42 frames a second. */
@@ -21,7 +22,7 @@ export function Steady({ onLighter, onSharper }: { onLighter: () => boolean; onS
     const w = watch.current;
     const ms = dt * 1000;
     // while the forest is being made ready, or just after a change, frames are not typical
-    if (forest.hitch || ms > 250) { w.list = []; w.sum = 0; return; }
+    if (forest.hitch || selfie.now || ms > 250) { w.list = []; w.sum = 0; w.settle = Math.max(w.settle, 600); return; }
     if (w.settle > 0) { w.settle -= ms; return; }
     w.list.push(ms);
     w.sum += ms;

@@ -8,20 +8,39 @@
 // (known character, known colours only) before it is used.
 
 import { CHARACTERS, characterFor } from './lobbyMath';
+import type { HairCut } from './hair';
+import type { Cap } from './hairCaps';
 
 export type CharacterName = (typeof CHARACTERS)[number];
 export type LookSlot = 'skin' | 'top' | 'bottom' | 'shoes' | 'hair';
 export const LOOK_SLOTS: readonly LookSlot[] = ['skin', 'top', 'bottom', 'shoes', 'hair'];
 
-/** Hair styles built on top of a character (the character's own hair stays unless it is "bald"). */
+/**
+ * Hair styles anyone can pick; without one, a character wears the hair it was made with.
+ * `cap`: the artist's hairstyle on the crown (hairCaps.ts). `grow`: what is added to it (hair.ts).
+ */
 export const HAIR_STYLES = [
+  { id: 'messybun', name: 'Messy bun', cap: 'messybun' },
+  { id: 'topbun', name: 'Top bun', cap: 'topbun' },
+  { id: 'lowbun', name: 'Low bun', cap: 'lowbun' },
+  { id: 'pixie', name: 'Pixie', cap: 'pixie' },
+  { id: 'curlycrop', name: 'Curly crop', cap: 'curlycrop' },
+  { id: 'long', name: 'Long and straight', cap: 'messybun', grow: 'long' },
+  { id: 'swept', name: 'Long, swept bangs', cap: 'pixie', grow: 'long' },
+  { id: 'bangs', name: 'Long, full bangs', cap: 'lowbun', grow: 'bangs' },
+  { id: 'waves', name: 'Long waves', cap: 'messybun', grow: 'waves' },
+  { id: 'curls', name: 'Long curls', cap: 'curlycrop', grow: 'curls' },
+  { id: 'curlybangs', name: 'Curls with bangs', cap: 'curlycrop', grow: 'curlybangs' },
+  { id: 'ponytail', name: 'Ponytail', cap: 'slick', grow: 'ponytail' },
+  { id: 'braids', name: 'Two braids', cap: 'slick', grow: 'braids' },
+  { id: 'afro', name: 'Afro', cap: 'curlycrop', grow: 'afro' },
+  { id: 'puffs', name: 'Afro puffs', cap: 'slick', grow: 'puffs' },
+  { id: 'quiff', name: 'Quiff', cap: 'quiff' },
+  { id: 'sidepart', name: 'Side part', cap: 'sidepart' },
+  { id: 'shaggy', name: 'Shaggy', cap: 'shaggy' },
+  { id: 'fade', name: 'Fade', cap: 'fade' },
   { id: 'bald', name: 'Bald' },
-  { id: 'afro', name: 'Afro' },
-  { id: 'puffs', name: 'Puffs' },
-  { id: 'bun', name: 'Bun' },
-  { id: 'ponytail', name: 'Ponytail' },
-  { id: 'braids', name: 'Braids' },
-] as const;
+] as const satisfies ReadonlyArray<{ id: string; name: string; cap?: Cap; grow?: HairCut }>;
 export const HATS = [
   { id: 'beanie', name: 'Beanie' },
   { id: 'cap', name: 'Cap' },
@@ -50,12 +69,28 @@ export type HatId = (typeof HATS)[number]['id'];
 export type GlassesId = (typeof GLASSES)[number]['id'];
 export type NeckId = (typeof NECKWEAR)[number]['id'];
 const ids = (list: ReadonlyArray<{ id: string }>) => new Set(list.map((x) => x.id));
-const STYLE_IDS = ids(HAIR_STYLES);
 const HAT_IDS = ids(HATS);
 const GLASSES_IDS = ids(GLASSES);
 const NECK_IDS = ids(NECKWEAR);
 /** Hair styles that sit under a hat. Big shapes (afro, puffs, bun) would poke through it. */
-const UNDER_HAT: ReadonlySet<string> = new Set(['bald', 'ponytail', 'braids']);
+const UNDER_HAT: ReadonlySet<string> = new Set(HAIR_STYLES.map((x) => x.id).filter((id) => id !== 'afro' && id !== 'puffs' && id !== 'topbun'));
+
+/** The women: none of them can be bald. */
+export const WOMEN: ReadonlySet<string> = new Set(['megan', 'kate', 'elizabeth', 'sophie', 'louise', 'michelle', 'jackie']);
+/** What someone wears until they pick a style, when it is not simply the hair they were made with. */
+const AT_FIRST: Partial<Record<CharacterName, HairStyle>> = { sophie: 'waves', michelle: 'curls', jackie: 'waves' };
+/** Their own hair colours, for a style in the same colour. */
+export const NATURAL: Partial<Record<CharacterName, string>> = {
+  megan: '#4a2f1e', kate: '#97714a', elizabeth: '#17120f', sophie: '#bfa06c', louise: '#16120f', michelle: '#17120f', jackie: '#8f8bd0',
+  remy: '#a88758', leonard: '#17130f', brian: '#3b2a1c', josh: '#1a1410', alex: '#14100d', adam: '#1d1511', bryce: '#2f1f17', james: '#14100d',
+};
+/** These come with a hat, helmet or puffs that are part of them: long hair is added below it, and the other styles do not fit. */
+export const COVERED_HEADS: ReadonlySet<string> = new Set(['michelle', 'jackie', 'james', 'alex']);
+const BELOW_A_HAT: ReadonlySet<string> = new Set(['long', 'waves', 'curls', 'braids']);
+/** The styles a character can pick from. */
+export function stylesFor(c: CharacterName) { return HAIR_STYLES.filter((s) => (COVERED_HEADS.has(c) ? BELOW_A_HAT.has(s.id) : s.id !== 'bald' || !WOMEN.has(c))); }
+/** The hair style someone is seen with (none: the hair they were made with). */
+export function wornStyle(look: Look): HairStyle | undefined { return look.style ?? AT_FIRST[look.c]; }
 
 export interface Look {
   c: CharacterName;
@@ -213,11 +248,13 @@ export function cleanLook(raw: unknown): Look | null {
   const name = c as CharacterName;
   const look: Look = { c: name };
   const parts = CHARACTER_PARTS[name];
-  const style = typeof r.style === 'string' && STYLE_IDS.has(r.style) ? (r.style as HairStyle) : undefined;
+  // (the bun of the first version is the top bun now)
+  const asked = r.style === 'bun' ? 'topbun' : r.style;
+  const style = stylesFor(name).find((s) => s.id === asked)?.id;
   for (const slot of LOOK_SLOTS) {
     const v = r[slot];
     // a hair style can be coloured even on a character with no hair of its own
-    const has = parts[slot] || (slot === 'hair' && style && style !== 'bald');
+    const has = parts[slot] || (slot === 'hair' && ((style && style !== 'bald') || AT_FIRST[name]));
     if (typeof v === 'string' && ALLOWED.has(v.toLowerCase()) && has) look[slot] = v.toLowerCase();
   }
   if (style) look.style = style;
