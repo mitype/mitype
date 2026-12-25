@@ -44,6 +44,23 @@ export function fallsAt(x: number, z: number, riding: boolean): number {
   return Math.max(near, 0.75 * (1 - ease(1.5, 11, Math.hypot(DOOR.x - x, DOOR.z - z))));
 }
 
+/**
+ * Which ear a sound at (sx, sz) is nearer, from -1 (left) to 1 (right), for someone at
+ * (x, z) looking along (lookX, lookZ). Right beside you it is all around, not in one ear.
+ */
+export function earFor(x: number, z: number, lookX: number, lookZ: number, sx: number, sz: number): number {
+  const dx = sx - x; const dz = sz - z; const d = Math.hypot(dx, dz); const l = Math.hypot(lookX, lookZ);
+  if (d < 1e-3 || l < 1e-3) return 0;
+  return clamp((dz * lookX - dx * lookZ) / (d * l), -1, 1) * 0.72 * ease(0.4, 3.5, d);
+}
+
+/** The fall you hear most from here. */
+function nearestFall(x: number, z: number): { x: number; z: number } {
+  let best: { x: number; z: number } = DOOR; let d = Math.hypot(DOOR.x - x, DOOR.z - z);
+  for (const f of FALLS) { const q = Math.hypot(f.x - x, f.z - z); if (q < d) { d = q; best = f; } }
+  return best;
+}
+
 const RATE = 22050;
 type Bed = 'night' | 'forest' | 'stream' | 'falls' | 'fire';
 /** Each recording repeats from a quarter second in, for this many seconds. */
@@ -74,7 +91,7 @@ async function record(ctx: AudioContext, name: string): Promise<AudioBuffer> {
   return by.decodeAudioData(data);
 }
 
-interface Playing { gain: GainNode; at: number }
+interface Playing { gain: GainNode; at: number; pan: StereoPannerNode | null; ear: number }
 interface Night { kind: Shot; volume: number; tone: number; wait: [number, number] }
 
 /** What might be heard next from here, and how long the quiet after it lasts. */
@@ -103,6 +120,7 @@ export class GardenSound {
   private next = 9;
   private insideFor = 0;
   private loud = 0;
+  private sent = -1;
 
   constructor() {
     this.stopListening = onUserGesture(() => this.unlock());
@@ -140,7 +158,7 @@ export class GardenSound {
   }
 
   /** Sets how loud a recording that plays all the time should be, starting it the first time it is needed. */
-  private bed(name: Bed, level: number, glide: number) {
+  private bed(name: Bed, level: number, glide: number, ear = 0) {
     const { ctx, out } = this;
     if (!ctx || !out) return;
     const p = this.beds.get(name);
@@ -155,20 +173,22 @@ export class GardenSound {
         const gain = ctx.createGain();
         gain.gain.value = 0;
         src.connect(gain);
-        gain.connect(out);
+        const pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+        if (pan) { gain.connect(pan); pan.connect(out); } else gain.connect(out);
         src.start(0, 0.25 + this.rand() * BEDS[name] * 0.9);
-        this.beds.set(name, { gain, at: -1 });
+        this.beds.set(name, { gain, at: -1, pan, ear: 0 });
       });
       return;
     }
     const v = level * MIX[name];
+    if (p.pan && v > 0.002 && Math.abs(ear - p.ear) > 0.02) { p.ear = ear; p.pan.pan.setTargetAtTime(ear, ctx.currentTime, 0.12); }
     if (Math.abs(v - p.at) < 0.002 && (v > 0 || p.at === 0)) return;
     p.at = v;
     p.gain.gain.setTargetAtTime(v, ctx.currentTime, glide);
   }
 
-  /** Call often: where you are, and how loud sound should be (0 to 1). */
-  update(x: number, z: number, volume: number, dt: number) {
+  /** Call often: where you are, how loud sound should be (0 to 1), and which way you look. */
+  update(x: number, z: number, volume: number, dt: number, lookX = 0, lookZ = -1) {
     const ctx = this.ctx;
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
     this.last = { x, z };
@@ -181,7 +201,7 @@ export class GardenSound {
     if (x > 10) this.want('shots', (b) => { this.shots = b; });
     // the night comes in at the doorway and is all around you a few steps out
     this.loud = volume * clamp((x - 10.6) / 4.5, 0, 1);
-    this.out.gain.setTargetAtTime(this.loud, ctx.currentTime, 0.25);
+    if (Math.abs(this.loud - this.sent) > 0.002) { this.sent = this.loud; this.out.gain.setTargetAtTime(this.loud, ctx.currentTime, 0.25); }
 
     const beyond = outside && inForest(x, z);
     const afloat = beyond && inCanoe(x, z);
@@ -192,10 +212,11 @@ export class GardenSound {
     const cave = afloat && CAVE.some((p) => Math.hypot(p.x - x, p.z - z) < 4);
     this.bed('night', x > 10 ? 1 - 0.8 * deep : 0, 0.8);
     this.bed('forest', deep * (cave ? 0.18 : 1 - 0.5 * falls), 0.9);
-    this.bed('fire', outside && !beyond ? Math.exp(-Math.hypot(x - FIRE.x, z - FIRE.z) / 2.6) : 0, 0.3);
+    this.bed('fire', outside && !beyond ? Math.exp(-Math.hypot(x - FIRE.x, z - FIRE.z) / 2.6) : 0, 0.3, earFor(x, z, lookX, lookZ, FIRE.x, FIRE.z));
     // water is heard only from a canoe: a quiet lapping, and the falls as they pass
     this.bed('stream', riding ? 0.55 : afloat ? 0.3 : 0, 1);
-    this.bed('falls', falls, 0.7);
+    const fall = falls > 0 ? nearestFall(x, z) : FALLS[0];
+    this.bed('falls', falls, 0.7, earFor(x, z, lookX, lookZ, fall.x, fall.z));
 
     this.next -= dt;
     if (this.next <= 0 && this.shots) {

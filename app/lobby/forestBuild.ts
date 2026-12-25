@@ -2,6 +2,7 @@
 // waterfalls, dock and canoes. Everything is grown from fixed random numbers,
 // so every member walks through exactly the same forest.
 
+import { buildFish } from './forestFish';
 import * as THREE from 'three';
 import type { Lamp } from './gardenBake';
 import { NOISE } from './gardenSky';
@@ -218,7 +219,16 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     put('bulb', matrix(x, y - 0.02, z, 0.48, rand() * 6), WHITE, vary(AMBER, 0.95));
     shineLamp(x, y + 0.12, z, col(AMBER), 0.34, 4.2);
   }
-  strips.add(new Shape().tube([v3(DOCK.x0, DOCK.y - 0.06, DOCK.z1 + 0.01), v3((DOCK.x0 + DOCK.x1) / 2, DOCK.y - 0.06, DOCK.z1 + 0.01), v3(DOCK.x1, DOCK.y - 0.06, DOCK.z1 + 0.01)], () => 0.01, 5, 6, () => col('#1fe0d0', 0.95), () => 1), 33, DOCK.z1);
+// the same rounded rail as the walk has, over a heavy beam: no sawn ends to see from the water
+  const rim = (a: THREE.Vector3, b: THREE.Vector3) => {
+    const line = (y: number) => Array.from({ length: 9 }, (_, i) => a.clone().lerp(b, i / 8).setY(DOCK.y + y));
+    wood.add(new Shape().tube(line(0.030), (q) => 0.052 + 0.003 * Math.sin(q * 40), low ? 7 : 12, low ? 8 : 22, () => col('#ffffff', 0.74)), a.x, a.z);
+    wood.add(new Shape().tube(line(-0.085), (q) => 0.070 + 0.005 * Math.sin(q * 23 + 1), low ? 7 : 12, low ? 8 : 22, () => col('#ffffff', 0.50)), a.x, a.z);
+  };
+  rim(v3(DOCK.x0 - 0.03, 0, DOCK.z1 + 0.015), v3(DOCK.x1 + 0.03, 0, DOCK.z1 + 0.015));
+  rim(v3(DOCK.x0 - 0.02, 0, DOCK.z0), v3(DOCK.x0 - 0.02, 0, DOCK.z1 + 0.03));
+  rim(v3(DOCK.x1 + 0.02, 0, DOCK.z0), v3(DOCK.x1 + 0.02, 0, DOCK.z1 + 0.03));
+  // its light falls on the water from out of sight
   for (let x = DOCK.x0; x <= DOCK.x1; x += 1.1) shineLamp(x, -0.08, DOCK.z1 + 0.2, col(TEAL), 0.12, 2.6);
 
   /** How far from the middle of the river: the canoes need the middle clear. */
@@ -526,9 +536,11 @@ export function* growForest(low: boolean): Generator<void, Forest> {
       for (let i = 0; i < 26; i++) { innerAt(between(0.9, 2.2), i / 25, spot); shineLamp(spot.x, spot.y - 0.5, spot.z, col(i % 3 ? CYAN : TEAL), 0.42, 5); }
       // water slides down either side of the way out, like curtains drawn back
       const p = RIVER_LINE[u.to];
+      // the top of the rock over a place to the side of the way out: the water comes over that edge
+      const lipOver = (c: number) => { let best = 9; let y = 3.7; for (let i = 0; i <= 60; i++) { outerAt(0.15 + (i / 60) * 2.84, 1, probe); const off = Math.abs((probe.x - p.x) * p.dz - (probe.z - p.z) * p.dx - c); if (off < best) { best = off; y = probe.y; } } return y; };
       for (const side of [-1, 1]) for (const [w, off, seed] of [[1.25, 0, 3.1], [0.6, 0.18, 8.4]] as const) {
         const g = keep(new THREE.PlaneGeometry(1, 1, 10, 26)); const q = g.attributes.position as THREE.BufferAttribute; const info: number[] = [];
-        for (let i = 0; i < q.count; i++) { const x = q.getX(i); const v = q.getY(i) + 0.5; const c = side * (2.35 + x * w); const go = 1.35 + off + 0.55 * Math.sqrt(1 - v); q.setXYZ(i, p.x + p.dz * c + p.dx * go, WATER_Y - 0.03 + v * 3.7, p.z - p.dx * c + p.dz * go); info.push(seed + side, 3.7, w); }
+        for (let i = 0; i < q.count; i++) { const x = q.getX(i); const v = q.getY(i) + 0.5; const c = side * (2.35 + x * w); const top = lipOver(c) + 0.06 - WATER_Y; const go = 0.10 + off + 1.75 * Math.pow(1 - v, 0.36) * (1 - 0.18 * v); q.setXYZ(i, p.x + p.dz * c + p.dx * go, WATER_Y - 0.03 + v * top, p.z - p.dx * c + p.dz * go); info.push(seed + side, 4.6, w); }
         g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3));
         const m = new THREE.Mesh(g, fallM); m.renderOrder = 3; m.matrixAutoUpdate = false; m.layers.set(1); group.add(m);
         shineLamp(p.x + p.dz * side * 2.3 + p.dx * 2, 0.6, p.z - p.dx * side * 2.3 + p.dz * 2, col('#4fc8ff'), 0.6, 5);
@@ -945,7 +957,7 @@ function sprayMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Living things: fish that glow under the surface, and moths that open and close like slow blinks. */
+/** Living things: koi under the surface (see forestFish.ts), and moths that open and close like slow blinks. */
 function creatures(low: boolean, rand: () => number, ground: (x: number, z: number) => number): { meshes: THREE.Mesh[] } {
   const quad = (n: number, make: (i: number) => { a: number[]; b: number[] }) => {
     const g = new THREE.InstancedBufferGeometry();
@@ -960,43 +972,7 @@ function creatures(low: boolean, rand: () => number, ground: (x: number, z: numb
   };
   const fishAt = (): [number, number] => { for (;;) { const lagoon = rand() < 0.3; const p = RIVER_LINE[Math.floor(rand() * RIVER_LINE.length)]; const x = lagoon ? LAGOON.x + (rand() - 0.5) * 17 : p.x + (rand() - 0.5) * p.w; const z = lagoon ? LAGOON.z + (rand() - 0.5) * 12 : p.z + (rand() - 0.5) * p.w; if (shore(x, z) < -1.7) return [x, z]; } };
   const shared = { transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide } as const;
-  const fish = new THREE.Mesh(quad(low ? 40 : 70, () => { const [x, z] = fishAt(); return { a: [x, z, 0.5 + rand() * 0.9, rand() * 6.283], b: [rand(), 0.15 + rand() * 0.20, 0.16 + rand() * 0.22, rand() < 0.5 ? 1 : -1] }; }), new THREE.ShaderMaterial({
-    ...shared, uniforms: { ...AIR },
-    vertexShader: /* glsl */ `
-      attribute vec4 home; attribute vec4 kind; uniform float t; varying vec2 q; varying float hue; varying vec3 vP; varying float ph;
-      void main() {
-        float a = home.w + t * kind.w * kind.z / home.z * 1.4; float r = home.z * (1.0 + 0.25 * sin(t * 0.13 + home.w * 3.0));
-        vec2 c = home.xy + vec2(cos(a), sin(a) * 0.7) * r;
-        vec2 d = normalize(vec2(-sin(a), cos(a) * 0.7)) * kind.w; vec2 n = vec2(-d.y, d.x);
-        q = position.xz; hue = kind.x; ph = home.w * 5.0;
-        // seen low across the water a flat fish would be a sliver: fill it out toward you, as its real body would
-        vec3 to = normalize(cameraPosition - vec3(c.x, 0.0, c.y)); float fat = clamp(0.62 / max(to.y, 0.12), 1.0, 3.2); float far1 = min(fat, 1.2); vec2 flat2 = normalize(to.xz + 1e-4);
-        vec2 p = c + d * q.x * kind.y * 1.25 + n * q.y * kind.y * 1.12; p += flat2 * (dot(n * q.y * kind.y * 1.12, flat2) * (fat - 1.0) + dot(d * q.x * kind.y * 1.25, flat2) * (far1 - 1.0));
-        vP = vec3(p.x, ${(WATER_Y + 0.006).toFixed(3)}, p.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
-      }`,
-    fragmentShader: /* glsl */ `
-      ${NOISE}
-      ${AIR_GLSL}
-      varying vec2 q; varying float hue; varying vec3 vP; varying float ph;
-      void main() {
-        arrive();
-        // seen through moving water, so its outline wavers
-        vec2 p = q + (vec2(vn(vP.xz * 9.0 + t * 0.7), vn(vP.zx * 9.0 - t * 0.6)) - 0.5) * 0.05;
-        p.y += sin(p.x * 3.4 - t * 5.0 + ph) * 0.17 * smoothstep(0.5, -1.0, p.x);
-        float body = 1.0 - smoothstep(0.0, 1.0, abs(p.y) / (0.33 * sqrt(max(0.0, 1.0 - pow(abs((p.x - 0.18) / 0.74), 2.4))) + 0.001));
-        float tail = smoothstep(0.10, 0.0, abs(p.y) - (-p.x - 0.52) * 0.75) * smoothstep(-1.0, -0.85, p.x) * smoothstep(-0.50, -0.62, p.x) * 0.55;
-        float fin = smoothstep(0.10, 0.0, length(vec2((p.x - 0.22 + abs(p.y) * 0.45) * 2.2, abs(p.y) - 0.34)) - 0.13) * 0.4;
-        vec3 c = hue < 0.55 ? vec3(0.10, 0.62, 0.95) : hue < 0.8 ? vec3(1.0, 0.42, 0.12) : vec3(0.75, 0.30, 1.0);
-        float spots = smoothstep(0.52, 0.66, vn(p * vec2(5.0, 6.0) + ph));
-        float a = clamp(max(body, max(tail, fin)), 0.0, 1.0);
-        vec3 lit = c * (0.30 + 0.85 * pow(body, 1.6)) * mix(1.0, 0.45, spots * body) + mix(c, vec3(0.6, 0.8, 0.9), 0.4) * pow(body, 6.0) * 0.18;
-        // deep in the water: soft at the edges, brightest along the back, with a dark eye
-        float eyeD = smoothstep(0.05, 0.02, length(vec2(p.x - 0.70, abs(p.y) - 0.10)));
-        lit *= 1.0 - 0.8 * eyeD;
-        gl_FragColor = vec4(throughAir(lit * 0.62, vP, cameraPosition), a * a * 0.62 * smoothstep(17.0, 8.0, distance(vP, cameraPosition)));
-      }`,
-  }));
-  fish.renderOrder = 2;
+  const fish = buildFish(low, rand, fishAt);
   const moths = new THREE.Mesh(quad(low ? 26 : 46, () => {
     const river = rand() < 0.6; const p = river ? RIVER_LINE[Math.floor(rand() * RIVER_LINE.length)] : walkAt(24 + rand() * (WALK_LENGTH - 28)); const off = (river ? (p as { w: number }).w + rand() * 2 : 1.6 + rand() * 3) * (rand() < 0.5 ? 1 : -1);
     const x = p.x - p.dz * off; const z = p.z + p.dx * off; return { a: [x, Math.max(ground(x, z), WATER_Y) + 0.7 + rand() * 1.5, z, rand() * 6.283], b: [rand(), 0.045 + rand() * 0.055, 0.5 + rand() * 0.9, rand()] };

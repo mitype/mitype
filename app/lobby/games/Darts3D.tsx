@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { Still } from '../Still';
 import { DART_NUMBERS, DART_RINGS } from './dartsRules';
 import { DART_BULL_Y, DART_PANEL, DART_THROW_DISTANCE, DART_WALL_X, type Station } from './stations';
 import type { TableState } from './gameStore';
@@ -194,6 +195,7 @@ export function Darts3D({ stations, tables, myStation, myTurn, aim }: Props) {
         const hits = g?.kind === 'darts' ? g.s.hits : [];
         return (
           <group key={st.id}>
+            <Still>
             <mesh position={[DART_WALL_X - 0.01, DART_BULL_Y, st.z]} rotation={[0, -Math.PI / 2, 0]} material={mats.surround}>
               <circleGeometry args={[DART_RINGS.board + 0.08, 48]} />
             </mesh>
@@ -204,6 +206,7 @@ export function Darts3D({ stations, tables, myStation, myTurn, aim }: Props) {
             <mesh position={[DART_WALL_X - DART_THROW_DISTANCE, 0.004, st.z]} rotation={[-Math.PI / 2, 0, 0]} material={mats.line}>
               <planeGeometry args={[0.04, 0.9]} />
             </mesh>
+            </Still>
             {/* darts in the board this turn */}
             {hits.map((h, i) => (
               <group key={i} position={[DART_WALL_X - 0.03, DART_BULL_Y + h.y, st.z + h.x]} rotation={[0.25, 0, Math.PI / 2 + 0.2]}>

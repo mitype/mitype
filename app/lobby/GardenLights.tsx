@@ -55,8 +55,16 @@ const toward = new THREE.Vector3();
 
 function setLight(l: THREE.Light | null, v: number) { if (l) l.intensity = v; }
 
-function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number) {
+function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number, studio: boolean) {
   if (!l) return;
+  if (studio) {
+    // My look: light from above and a little behind, so hair and shoulders stand out
+    g.near += (13 - g.near) * Math.min(1, dt * 5);
+    l.color.copy(SCREEN);
+    l.position.set(x - 0.5, 2.75, z + 0.35);
+    l.intensity = g.near;
+    return;
+  }
   const snap = selfie.now;
   if (snap) {
     // the screen's own glow on your faces, from just above the camera
@@ -107,7 +115,7 @@ export function GardenLights({ selfRef }: { selfRef: MutableRefObject<SelfState>
     setLight(sky.current, 1.5 * out);
     setLight(key.current, 0.9 * out);
     forestLight(sky.current, key.current, glow.current, inForest(me.x, me.z), dt);
-    glowNearby(pool.current, glow.current, me.x, me.z, dt);
+    glowNearby(pool.current, glow.current, me.x, me.z, dt, !!me.studio);
     setLight(fire.current, 16 + 2.2 * Math.sin(t * 9.1) + 0.8 * Math.sin(t * 14.7 + 1));
   });
   return (

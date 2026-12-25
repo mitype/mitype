@@ -85,6 +85,7 @@ export function* buildWater(field: GlowField, low: boolean): Generator<void, Wat
   yield;
   const bed = yield* bedTexture(field, low);
   const S = low ? 448 : 1024;
+  // (on a computer, the same kind of picture as the main one: the graphics card prepares each plant once, not twice)
   const target = new THREE.WebGLRenderTarget(S, S, { type: THREE.HalfFloatType, samples: low ? 0 : 4 });
   const mirror = new THREE.Matrix4();
   const material = new THREE.ShaderMaterial({

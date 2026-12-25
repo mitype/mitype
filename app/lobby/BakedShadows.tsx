@@ -151,13 +151,12 @@ export function BakedShadows({ x0, x1, z0, z1, opacity = 0.8, delayMs = 1800 }: 
   }, [w, d]);
   const mat = useMemo(() => shadowMaterial(res.a.texture, opacity), [res, opacity]);
   const self = useRef<THREE.Mesh>(null);
-  // Bake soon after loading, and once more a little later in case some
-  // furniture (the game tables) finished loading after the first bake.
+  // Once, behind the loading screen (nothing is drawn until everything is in).
   const state = useRef({ times: [] as number[] });
 
   useEffect(() => {
     const now = performance.now();
-    state.current = { times: [now + delayMs, now + delayMs + 5000] };
+    state.current = { times: [now + delayMs] };
   }, [delayMs, res]);
 
   useEffect(() => () => {

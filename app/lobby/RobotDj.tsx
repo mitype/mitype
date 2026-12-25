@@ -9,6 +9,7 @@
 // the mixer and now and then goes up in the air. The head nods to the music
 // and every light pulses with it.
 
+import { joinFigure } from './stillMerge';
 import { useMemo, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -34,7 +35,7 @@ const GLOW_PINK = new THREE.Color('#ff3d9a');
 
 let mats: ReturnType<typeof makeMats> | null = null;
 function makeMats() {
-  return {
+  const made = {
     shell: new THREE.MeshPhysicalMaterial({ color: '#eef1f5', metalness: 0.15, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06 }),
     frame: new THREE.MeshStandardMaterial({ color: '#16181e', metalness: 0.85, roughness: 0.32 }),
     chrome: new THREE.MeshStandardMaterial({ color: '#cfd8e2', metalness: 1, roughness: 0.14 }),
@@ -42,6 +43,9 @@ function makeMats() {
     cyan: new THREE.MeshBasicMaterial({ color: GLOW_CYAN.clone().multiplyScalar(2.2), toneMapped: false }),
     pink: new THREE.MeshBasicMaterial({ color: GLOW_PINK.clone().multiplyScalar(2.4), toneMapped: false, side: THREE.DoubleSide }),
   };
+  // its colour pulses with the music
+  made.cyan.userData.live = true;
+  return made;
 }
 function robotMats() {
   if (!mats) mats = makeMats();
@@ -287,6 +291,8 @@ function dressRobot(model: THREE.Object3D) {
   torso(model);
   limbs(model);
   partsOf.set(model, { visor: head(model) });
+  // about sixty little parts, drawn as five
+  joinFigure(model);
 }
 
 // --- moving: hands on the decks ----------------------------------------------

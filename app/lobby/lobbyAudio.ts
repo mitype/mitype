@@ -60,6 +60,8 @@ export class LobbyMusic {
   private level = 0;
   private average = 0;
   private kick = 0;
+  private beat = 0;
+  private beatAt = 0;
   private ducked = false;
   private pausedByHide = false;
   /** Tracks that failed to load in a row (stops skipping forever if none load). */
@@ -185,17 +187,24 @@ export class LobbyMusic {
    */
   pulse(): number {
     if (!this.analyser || !this.bins || this.audio.paused) return -1;
+    // the room, the stage and the terrace all ask: listen once a frame, so a kick fades at the same pace whoever asks
+    const now = performance.now();
+    const since = now - this.beatAt;
+    if (since < 5) return this.beat;
+    this.beatAt = now;
+    const steps = Math.min(6, since / 16.7);
     this.analyser.getByteFrequencyData(this.bins);
     // Bass: the lowest few bins (roughly 40 to 200 Hz).
     let sum = 0;
     for (let i = 1; i < 6; i++) sum += this.bins[i];
     const bass = sum / (5 * 255);
-    this.average += (bass - this.average) * 0.05;
+    this.average += (bass - this.average) * (1 - Math.pow(0.95, steps));
     // A kick is bass clearly above its recent average.
     if (bass > this.average * 1.18 && bass > 0.35) this.kick = 1;
-    this.kick *= 0.88;
-    this.level += (bass - this.level) * 0.3;
-    return Math.min(1, Math.max(this.kick, this.level * 0.6));
+    this.kick *= Math.pow(0.88, steps);
+    this.level += (bass - this.level) * (1 - Math.pow(0.7, steps));
+    this.beat = Math.min(1, Math.max(this.kick, this.level * 0.6));
+    return this.beat;
   }
 
   /** Loudness in `count` bands, 0 to 1, for the DJ's equaliser. */

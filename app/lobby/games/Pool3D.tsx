@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
+import { Still } from '../Still';
 import { BALL_R, POCKETS, TABLE, simulateShot, type ShotResult } from './poolGame';
 import { POOL_TABLE_POS } from './stations';
 import type { TableState } from './gameStore';
@@ -197,6 +198,7 @@ export function Pool3D({ table, myTurn, aim, onRolling }: Props) {
   return (
     <group>
       <group position={[x, 0, z]}>
+        <Still>
         {/* body and legs */}
         <RoundedBox args={[outerW, 0.2, outerL]} radius={0.03} smoothness={2} position={[0, CLOTH_Y - 0.12, 0]} material={mats.rail} />
         {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => (
@@ -241,6 +243,7 @@ export function Pool3D({ table, myTurn, aim, onRolling }: Props) {
             <circleGeometry args={[p.r * 0.95, 20]} />
           </mesh>
         ))}
+        </Still>
         {/* balls (positions are table relative) */}
         <group>
           {ballMats.map((m, i) => (
@@ -260,6 +263,7 @@ export function Pool3D({ table, myTurn, aim, onRolling }: Props) {
           </mesh>
         </group>
         {/* lamps */}
+        <Still>
         {[-0.7, 0, 0.7].map((lz) => (
           <group key={lz} position={[0, 1.95, lz]}>
             <mesh position={[0, 0.9, 0]} material={mats.leg}>
@@ -273,6 +277,7 @@ export function Pool3D({ table, myTurn, aim, onRolling }: Props) {
             </mesh>
           </group>
         ))}
+        </Still>
       </group>
       <pointLight position={[x, 1.7, z]} intensity={8} distance={4} decay={2} color="#fff1d6" />
     </group>

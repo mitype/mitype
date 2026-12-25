@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
+import { Still, StillHome } from './Still';
 import { Environment, Lightformer, MeshReflectorMaterial, RoundedBox, Sparkles } from '@react-three/drei';
 import { StaticCollider } from 'bvhecctrl';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
@@ -30,7 +31,7 @@ import { drawNeonSeal } from './sevenOaksLogo';
 import { HIGH_TABLE, TOPIC_TABLES } from './socialMath';
 import { BoothSigns, PlanterLights, TopicTables } from './ClubExtras';
 import { HOST_SPOT, HOST_RADIUS, Staff } from './ClubStaff';
-import { DART_PANEL } from './games/stations';
+import { DART_PANEL, DART_WALL_X } from './games/stations';
 import { GARDEN_DOOR } from './gardenLayout';
 import { TerraceColliders } from './GardenColliders';
 import { GameColliders } from './games/Games';
@@ -40,7 +41,7 @@ import { music } from './lobbyAudio';
 export type Quality = 'high' | 'low';
 
 /** The local player, as the screen sees them. Written by LocalPlayer every frame. */
-export interface SelfState { x: number; z: number; dancing: boolean; gesture: number }
+export interface SelfState { x: number; z: number; dancing: boolean; gesture: number; /** Looking at yourself in My look. */ studio?: boolean }
 
 export interface Crowd {
   self: MutableRefObject<SelfState>;
@@ -507,8 +508,8 @@ function Reflections() {
 function Lights() {
   return (
     <>
-      <ambientLight intensity={0.22} color="#b7a8ff" />
-      <hemisphereLight args={['#3c2e86', '#2a0d22', 0.45]} />
+      <ambientLight intensity={0.30} color="#b7a8ff" />
+      <hemisphereLight args={['#4a3a9c', '#3a1530', 0.62]} />
       <pointLight position={[-9.4, 3.8, -4]} intensity={18} distance={14} decay={2} color="#ff2e8f" />
       <pointLight position={[9.4, 3.8, 4]} intensity={18} distance={14} decay={2} color="#ff2e8f" />
       <pointLight position={[-9.6, 2.6, 0.6]} intensity={14} distance={8} decay={2} color="#ff5fb0" />
@@ -517,6 +518,19 @@ function Lights() {
       <pointLight position={[0, 0.6, -2.6]} intensity={9} distance={7} decay={2} color="#ff2e8f" />
     </>
   );
+}
+
+/**
+ * The mirror's picture is made just like the main one (four samples a dot, the
+ * same depth), so the graphics card can use what it has already prepared
+ * instead of preparing the whole room a second time.
+ */
+function matchMainPicture(mat: unknown) {
+  const target = (mat as { tDiffuse?: { renderTarget?: THREE.WebGLRenderTarget } } | null)?.tDiffuse?.renderTarget;
+  if (!target?.depthTexture || target.samples === 4) return;
+  target.samples = 4;
+  target.depthTexture.type = THREE.UnsignedIntType;
+  target.dispose();
 }
 
 const FLOOR_NORMAL_SCALE = new THREE.Vector2(0.25, 0.25);
@@ -545,6 +559,7 @@ function Floor({ quality }: { quality: Quality }) {
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, ZC]}>
           <planeGeometry args={[W * 2, DEPTH]} />
           <MeshReflectorMaterial
+            ref={matchMainPicture}
             map={tex.map}
             normalMap={tex.relief}
             normalScale={FLOOR_NORMAL_SCALE}
@@ -649,6 +664,60 @@ function LightPools() {
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
     m.renderOrder = 3;
+    m.userData.noBake = true;
+    return m;
+  }, []);
+  useEffect(() => () => {
+    mesh.geometry.dispose();
+    const mat = mesh.material as THREE.MeshBasicMaterial;
+    mat.map?.dispose();
+    mat.dispose();
+  }, [mesh]);
+  return <primitive object={mesh} />;
+}
+
+/**
+ * Light washing up the walls from little lamps in the floor, so the far ends
+ * of the room have depth instead of ending in black. Painted light, like the
+ * pools under the ceiling lamps: one draw for all of them.
+ */
+const WASHES: ReadonlyArray<{ x: number; z: number; r: number; pink?: boolean; k: number }> = [
+  // the front wall, either side of the door
+  ...[-10.6, -8.2, -5.8, -3.4].map((x, i) => ({ x, z: Z1 - 0.03, r: Math.PI, pink: i % 2 === 1, k: 1 })),
+  ...[7.4, 9.8].map((x, i) => ({ x, z: Z1 - 0.03, r: Math.PI, pink: i % 2 === 0, k: 1 })),
+  // the dart wall
+  ...[DART_PANEL.z0 + 0.5, DART_PANEL.z1 - 0.5].map((z, i) => ({ x: DART_WALL_X - 0.012, z, r: -Math.PI / 2, pink: i % 2 === 1, k: 0.55 })),
+  // beside the big screen
+  ...[-1, 1].map((s) => ({ x: s * 11.2, z: Z0 + 0.03, r: 0, k: 0.8 })),
+];
+
+function WallWash() {
+  const mesh = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 256;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const img = ctx.createImageData(128, 256);
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) {
+        // a narrow start that opens as it climbs, brightest near the lamp
+        const up = 1 - (y + 0.5) / 256; const across = (x + 0.5) / 64 - 1;
+        const open = 0.16 + 0.84 * Math.pow(up, 0.62);
+        const side = Math.max(0, 1 - Math.pow(Math.abs(across) / open, 2));
+        const fall = Math.pow(1 - up, 1.7) * (1 - Math.exp(-up * 26));
+        const slat = 0.72 + 0.28 * Math.abs(Math.sin((x / 128) * Math.PI * 11));
+        const v = Math.round(255 * Math.min(1, side * side * fall * slat));
+        img.data.set([v, v, v, 255], (y * 128 + x) * 4);
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.9, 4.1), mat, WASHES.length);
+    WASHES.forEach((w, i) => {
+      m.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(w.x, 2.07, w.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, w.r, 0)), new THREE.Vector3(1, 1, 1)));
+      m.setColorAt(i, new THREE.Color(w.pink ? '#ff4d9e' : '#9468ff').multiplyScalar(0.36 * w.k));
+    });
+    m.computeBoundingSphere();
     m.userData.noBake = true;
     return m;
   }, []);
@@ -833,7 +902,7 @@ function EndWalls() {
   const mats = useMemo(() => ({
     // Lambert: the screen's area light would otherwise flare on the wall it hangs on.
     wall: new THREE.MeshLambertMaterial({ map: slats, color: '#ffffff' }),
-    door: new THREE.MeshPhysicalMaterial({ color: '#7fa8ff', roughness: 0.05, transparent: true, opacity: 0.2 }),
+    door: new THREE.MeshLambertMaterial({ color: '#7fa8ff', transparent: true, opacity: 0.2 }),
     cyan: neon(CYAN, 2.6),
   }), [slats]);
   useEffect(() => () => { slats.dispose(); welcome.dispose(); disposeAll(Object.values(mats)); }, [slats, welcome, mats]);
@@ -858,8 +927,9 @@ function EndWalls() {
       <mesh position={[0, doorH / 2, Z1 - 0.02]} rotation={[0, Math.PI, 0]} material={mats.door}>
         <planeGeometry args={[doorW, doorH]} />
       </mesh>
+      {/* the dark outside the front door, wide enough that no evening sky shows past it from the side */}
       <mesh position={[0, doorH / 2, Z1 + 1.5]} rotation={[0, Math.PI, 0]}>
-        <planeGeometry args={[doorW + 1, doorH + 1]} />
+        <planeGeometry args={[doorW + 24, doorH + 10]} />
         <meshBasicMaterial color="#1a0f2e" />
       </mesh>
       <mesh position={[0, doorH + 0.04, Z1 - 0.04]} material={mats.cyan}>
@@ -989,6 +1059,9 @@ function spin(obj: THREE.Object3D | null, amount: number) {
   if (obj) obj.rotation.y -= amount;
 }
 
+/** Keeps something that moves out of the joined shapes (see Still.tsx). */
+const LIVE = { live: true };
+
 function DjBooth() {
   const eq = useMemo(() => new Equaliser(28, DJ_BOOTH.w - 0.4), []);
   const screen = useMemo(() => djScreenTexture(), []);
@@ -1032,7 +1105,7 @@ function DjBooth() {
       {[-1, 1].map((sx, i) => (
         <group key={sx} position={[sx * DJ_GEAR.deckX, top, DJ_GEAR.z]}>
           <RoundedBox args={[DJ_GEAR.deck.w, DJ_GEAR.deck.h, DJ_GEAR.deck.d]} radius={0.012} smoothness={2} position={[0, DJ_GEAR.deck.h / 2, 0]} material={mats.deck} />
-          <mesh ref={i === 0 ? left : right} position={[-0.04, DJ_GEAR.deck.h + DJ_GEAR.platterH / 2, 0]} material={mats.vinyl}>
+          <mesh ref={i === 0 ? left : right} userData={LIVE} position={[-0.04, DJ_GEAR.deck.h + DJ_GEAR.platterH / 2, 0]} material={mats.vinyl}>
             <cylinderGeometry args={[DJ_GEAR.platterR, DJ_GEAR.platterR, DJ_GEAR.platterH, 48]} />
           </mesh>
           <mesh position={[-0.04, DJ_GEAR.deck.h + DJ_GEAR.platterH + 0.001, 0]} rotation={[-Math.PI / 2, 0, 0]} material={i === 0 ? mats.pink : mats.cyan}>
@@ -1469,20 +1542,24 @@ export function Club({ quality, built, crowd }: { quality: Quality; built: Quali
       <Lights />
       <Floor quality={quality} />
       <LightPools />
-      <Ceiling />
-      <SideWalls />
-      <EndWalls />
+      <WallWash />
+      <StillHome />
+      <Still>
+        <Ceiling />
+        <SideWalls />
+        <EndWalls />
+        <TopicTables />
+        <PlanterLights quality={built} />
+        <Stage />
+        <DjBooth />
+        <Bar />
+        <Seating />
+        <FloorLamps quality={built} />
+      </Still>
       <ScreenWall quality={built} crowd={crowd} />
       <NeonSeals quality={built} />
-      <TopicTables />
-      <PlanterLights quality={built} />
       <BoothSigns />
-      <Stage />
       <StageBeams />
-      <DjBooth />
-      <Bar />
-      <Seating />
-      <FloorLamps quality={built} />
       <Staff decks={DJ_DECKS} pulse={pulseAt} />
       <Sparkles count={built === 'high' ? 70 : 30} scale={[13, 4, 5]} position={[0, 2.6, -6]} size={2.2} speed={0.25} opacity={0.5} color="#bfe8ff" />
     </group>

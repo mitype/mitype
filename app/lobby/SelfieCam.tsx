@@ -21,6 +21,9 @@ export function keepComposer(c: EffectComposer | null) {
   held.composer = c;
 }
 
+/** The picture pipeline in use, if there is one. */
+export function currentComposer(): EffectComposer | null { return held.composer; }
+
 /** Draws the photo and copies it onto a canvas of its own. */
 function take(gl: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, size: { width: number; height: number }, now: number, t: number): HTMLCanvasElement | null {
   const s = selfie.now;

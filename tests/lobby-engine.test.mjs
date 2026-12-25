@@ -1,0 +1,111 @@
+// Tests for what keeps Seven Oaks fast: joining what never moves, skipping
+// lamps that cannot reach, and getting the camera effects ready. Run with: npm test
+import { test } from 'node:test';
+import { register } from 'node:module';
+
+register('./ts-resolve.mjs', import.meta.url);
+import assert from 'node:assert/strict';
+
+const THREE = await import('three');
+const { joinStill, joinFigure, familyOf, rest } = await import('../app/lobby/stillMerge.ts');
+const { leanLoop, leanLights } = await import('../app/lobby/leanLights.ts');
+
+const box = (mat, x, z = 0, s = 1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), mat); m.position.set(x, 0, z); return m; };
+
+test('things that never move are joined where they stand, and keep their looks', () => {
+  const root = new THREE.Group();
+  root.position.set(0, 2, 0);
+  const red = new THREE.MeshStandardMaterial({ color: '#ff0000', roughness: 0.2, metalness: 0.8 });
+  const shine = new THREE.MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.6, clearcoatRoughness: 0.1 });
+  const neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0, 2), toneMapped: false });
+  const glass = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.2 });
+  const spin = box(red, 9); spin.userData.live = true;
+  const pane = box(glass, 5);
+  root.add(box(red, 1), box(red, 3), box(red, 1, 12), box(shine, 2), box(neon, 4), box(neon, 6), pane, spin);
+  const j = joinStill([root]);
+  // plain things near and in the wing apart, lacquered ones, lights
+  assert.equal(j.meshes.length, 4);
+  assert.equal(j.taken.length, 6);
+  assert.ok(pane.visible && spin.visible, 'glass and moving things are left alone');
+  const near = j.meshes.find((m) => m.geometry.attributes.aSurf && m.geometry.attributes.position.count === 48);
+  const { position, color, aSurf } = near.geometry.attributes;
+  for (let i = 0; i < position.count; i++) { assert.ok(position.getY(i) >= 1.5 - 1e-6 && position.getY(i) <= 2.5 + 1e-6); assert.ok(position.getX(i) >= 0.5 - 1e-6 && position.getX(i) <= 3.5 + 1e-6); }
+  assert.ok(Math.abs(color.getX(0) - 1) < 1e-3 && color.getY(0) < 1e-3);
+  assert.ok(Math.abs(aSurf.getX(0) - 0.2) < 0.005 && Math.abs(aSurf.getY(0) - 0.8) < 0.005);
+  const lights = j.meshes.find((m) => m.material.type === 'MeshBasicMaterial');
+  assert.ok(Math.abs(lights.geometry.attributes.color.getX(0) - 3) < 1e-6, 'neon stays brighter than white');
+  j.dispose();
+  assert.ok(root.children.every((c) => c.visible));
+});
+
+test('faces still look outward when something is mirrored', () => {
+  const root = new THREE.Group();
+  const m = box(new THREE.MeshStandardMaterial(), 0); m.scale.x = -1;
+  root.add(m, box(new THREE.MeshStandardMaterial(), 3));
+  const g = joinStill([root]).meshes[0].geometry;
+  const p = (i) => new THREE.Vector3().fromBufferAttribute(g.attributes.position, g.index.getX(i));
+  const n = (i) => new THREE.Vector3().fromBufferAttribute(g.attributes.normal, g.index.getX(i));
+  for (let i = 0; i < g.index.count; i += 3) assert.ok(p(i + 1).sub(p(i)).cross(p(i + 2).sub(p(i))).dot(n(i)) > 0);
+});
+
+test('only plain, solid surfaces share a material', () => {
+  assert.equal(familyOf(new THREE.MeshStandardMaterial()), 'plain');
+  assert.equal(familyOf(new THREE.MeshPhysicalMaterial({ clearcoat: 1 })), 'coated');
+  assert.equal(familyOf(new THREE.MeshPhysicalMaterial({ sheen: 1 })), 'velvet');
+  assert.equal(familyOf(new THREE.MeshStandardMaterial({ map: new THREE.Texture() })), null);
+  assert.equal(familyOf(new THREE.MeshStandardMaterial({ transparent: true })), null);
+  assert.equal(familyOf(new THREE.MeshStandardMaterial({ emissive: '#ffffff', emissiveIntensity: 2 })), null);
+  const pulsing = new THREE.MeshBasicMaterial({ toneMapped: false }); pulsing.userData.live = true;
+  assert.equal(familyOf(pulsing), null);
+});
+
+test('a joined figure still follows its joints', () => {
+  const root = new THREE.Group(); const arm = new THREE.Group(); arm.position.set(1, 0, 0); root.add(arm);
+  const mat = new THREE.MeshStandardMaterial(); arm.add(box(mat, 0.5, 0, 0.2)); root.add(box(mat, 0, 0, 0.2));
+  const [m] = joinFigure(root);
+  const at = (i) => { m.updateMatrixWorld(true); return m.getVertexPosition(i, new THREE.Vector3()); };
+  const who = [...Array(48).keys()].find((i) => m.skeleton.bones[m.geometry.attributes.skinIndex.getX(i)] === arm);
+  const before = at(who); arm.position.y = 2; root.updateMatrixWorld(true); const after = at(who);
+  assert.ok(Math.abs(after.y - before.y - 2) < 1e-5 && Math.abs(after.x - before.x) < 1e-5);
+});
+
+test('what is asleep is passed over, what is live is still followed', () => {
+  const root = new THREE.Group(); const still = new THREE.Group(); const hidden = box(new THREE.MeshBasicMaterial(), 1); hidden.visible = false; still.add(hidden);
+  const live = box(new THREE.MeshBasicMaterial(), 2); live.userData.live = true; root.add(still, live);
+  const wake = rest(root);
+  assert.equal(still.visible, false); assert.equal(live.visible, true);
+  live.position.x = 5; root.updateMatrixWorld(); assert.equal(live.matrixWorld.elements[12], 5);
+  wake(); assert.equal(still.visible, true);
+});
+
+test('lamps are gone through one by one and skipped when they add nothing', () => {
+  const was = THREE.ShaderChunk.lights_fragment_begin;
+  const now = leanLoop(leanLoop(was, 'Point'), 'Spot');
+  assert.notEqual(now, was, 'the library changed: leanLights.ts needs another look');
+  for (const k of ['point', 'spot']) assert.match(now, new RegExp(`Info\\( ${k}Lights\\[ lamp \\], geometryPosition, directLight \\);\\s*if \\( directLight.visible \\) \\{ RE_Direct\\(`));
+  // sunlight and the big screen are as they were
+  assert.ok(now.includes('directionalLight = directionalLights[ i ];') && now.includes('RE_Direct_RectArea'));
+  assert.equal((now.match(/unroll_loop_start/g) ?? []).length, (now.match(/unroll_loop_end/g) ?? []).length);
+  leanLights(); leanLights();
+  assert.equal(THREE.ShaderChunk.lights_fragment_begin, now);
+});
+
+test('sounds come from where they are', async () => {
+  const { earFor } = await import('../app/lobby/gardenAudio.ts');
+  assert.ok(earFor(0, 0, 0, -1, 5, 0) > 0.5, 'on your right, looking north, to the east');
+  assert.ok(earFor(0, 0, 0, -1, -5, 0) < -0.5);
+  assert.ok(Math.abs(earFor(0, 0, 0, -1, 0, -5)) < 1e-9);
+  assert.ok(Math.abs(earFor(0, 0, 0, -1, 0.2, 0)) < 0.05, 'right beside you it is all around');
+});
+
+test('a koi is whole: every corner used, no broken numbers, the glow drawn first', async () => {
+  const { koiShape } = await import('../app/lobby/forestFish.ts');
+  for (const low of [true, false]) {
+    const s = koiShape(low); const n = s.position.length / 3;
+    assert.ok([...s.position, ...s.normal, ...s.info].every(Number.isFinite));
+    assert.equal(s.normal.length, n * 3); assert.equal(s.info.length, n * 3);
+    assert.equal(new Set(s.index).size, n);
+    assert.ok(s.index.slice(0, 6).every((i) => s.info[i * 3] === 2));
+    assert.ok(s.index.length / 3 < (low ? 420 : 1100));
+  }
+});

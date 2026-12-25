@@ -7,6 +7,8 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Still } from '../Still';
 import { BALL, LANE, PIN, PIN_SPOTS, simulateBowl, type BowlResult } from './bowlingPhysics';
 import { LANE_FOUL_Z, LANE_TOTAL_WIDTH, type Station } from './stations';
 import { frameTotals, framesOf, type BowlingState } from './bowlingRules';
@@ -172,7 +174,37 @@ interface LaneProps {
   quality: 'high' | 'low';
 }
 
-function setPins(pins: Array<THREE.Group | null>, frame: ArrayLike<number> | null, standing: boolean[], x0: number) {
+/** Ten pins drawn as one shape, and their red stripes as another. */
+class PinSet {
+  readonly group = new THREE.Group();
+  readonly pins: THREE.Object3D[] = PIN_SPOTS.map(() => new THREE.Object3D());
+  private readonly parts: THREE.InstancedMesh[];
+  private seen = '';
+  constructor(body: THREE.BufferGeometry, bodyMat: THREE.Material, stripeMat: THREE.Material) {
+    const ring = (r: number, y: number) => new THREE.TorusGeometry(r, 0.003, 6, 18).rotateX(Math.PI / 2).translate(0, y, 0);
+    const [a, b] = [ring(0.0225, PIN.height * 0.7), ring(0.0215, PIN.height * 0.66)];
+    this.stripes = mergeGeometries([a, b]);
+    a.dispose(); b.dispose();
+    this.parts = [new THREE.InstancedMesh(body, bodyMat, 10), new THREE.InstancedMesh(this.stripes, stripeMat, 10)];
+    for (const m of this.parts) { m.frustumCulled = false; this.group.add(m); }
+  }
+  private readonly stripes: THREE.BufferGeometry;
+  /** After setPins: moves them only when something moved. */
+  place(rolling: boolean, standing: boolean[]) {
+    const now = rolling ? 'rolling' : standing.map(Number).join('');
+    if (now === this.seen && !rolling) return;
+    this.seen = now;
+    this.pins.forEach((p, i) => {
+      p.updateMatrix();
+      if (!p.visible) p.matrix.makeScale(0, 0, 0);
+      for (const m of this.parts) m.setMatrixAt(i, p.matrix);
+    });
+    for (const m of this.parts) m.instanceMatrix.needsUpdate = true;
+  }
+  dispose() { this.stripes.dispose(); for (const m of this.parts) m.dispose(); }
+}
+
+function setPins(pins: Array<THREE.Object3D | null>, frame: ArrayLike<number> | null, standing: boolean[], x0: number) {
   for (let i = 0; i < 10; i++) {
     const p = pins[i];
     if (!p) continue;
@@ -245,7 +277,8 @@ function Lane({ station, table, names, aim, canBowl, onRolling, quality }: LaneP
     markTextureDirty(board.t);
   }, [board, station.label, names, state]);
 
-  const pins = useRef<Array<THREE.Group | null>>([]);
+  const pinSet = useMemo(() => new PinSet(pinGeo, mats.pin, mats.stripe), [pinGeo, mats]);
+  useEffect(() => () => pinSet.dispose(), [pinSet]);
   const ball = useRef<THREE.Mesh>(null);
   const replay = useRef<{ n: number | null; result: BowlResult | null; standing: boolean[]; t: number }>({ n: null, result: null, standing: [], t: 0 });
 
@@ -278,13 +311,15 @@ function Lane({ station, table, names, aim, canBowl, onRolling, quality }: LaneP
       }
     }
     const standing = frame ? r.standing : (state?.standing ?? new Array(10).fill(true));
-    setPins(pins.current, frame, standing, x0);
+    setPins(pinSet.pins, frame, standing, x0);
+    pinSet.place(!!frame, standing);
     setBall(ball.current, frame, x0, !frame && canBowl && aim ? aim.current.x : null);
   });
 
   const laneLen = LANE.length;
   return (
     <group>
+      <Still>
       {/* lane bed */}
       <mesh position={[x0, 0.003, worldZ(-laneLen / 2)]} rotation={[-Math.PI / 2, 0, 0]} material={mats.lane}>
         <planeGeometry args={[LANE.width, laneLen]} />
@@ -329,18 +364,9 @@ function Lane({ station, table, names, aim, canBowl, onRolling, quality }: LaneP
         <planeGeometry args={[sign.aspect * 0.32, 0.32]} />
         <meshBasicMaterial map={sign.texture} transparent toneMapped={false} depthWrite={false} />
       </mesh>
+      </Still>
       {/* pins */}
-      {PIN_SPOTS.map((_, i) => (
-        <group key={i} ref={(el) => { pins.current[i] = el; }}>
-          <mesh geometry={pinGeo} material={mats.pin} />
-          <mesh position={[0, PIN.height * 0.7, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.stripe}>
-            <torusGeometry args={[0.0225, 0.003, 6, 18]} />
-          </mesh>
-          <mesh position={[0, PIN.height * 0.66, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.stripe}>
-            <torusGeometry args={[0.0215, 0.003, 6, 18]} />
-          </mesh>
-        </group>
-      ))}
+      <primitive object={pinSet.group} />
       <mesh ref={ball} material={mats.ball} visible={false}>
         <sphereGeometry args={[BALL.r, 28, 20]} />
       </mesh>

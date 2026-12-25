@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
+import { Still } from '../Still';
 import { BOARD_SQUARE, BOARD_TABLE, type Station } from './stations';
 import type { TableState } from './gameStore';
 import { colourOf, legalMoves, type ChessState } from './chessRules';
@@ -117,6 +118,7 @@ export function BoardGame3D({ station, table, mySeat, myTurn, onMove }: Props) {
 
   return (
     <group>
+      <Still>
       {/* table */}
       <RoundedBox args={[BOARD_TABLE.size, 0.04, BOARD_TABLE.size]} radius={0.015} smoothness={2} position={[cx, TOP - 0.02, cz]} material={mats.wood} />
       <mesh position={[cx, TOP / 2 - 0.02, cz]} material={mats.leg}>
@@ -157,6 +159,7 @@ export function BoardGame3D({ station, table, mySeat, myTurn, onMove }: Props) {
           </mesh>
         );
       })}
+      </Still>
       {/* highlights */}
       {last && [last.from, last.to].map((sq) => {
         const [x, z] = squarePos(cx, cz, sq);

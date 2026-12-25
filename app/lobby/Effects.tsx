@@ -1,14 +1,17 @@
 'use client';
 // Camera effects that make the room read as real and the club glow.
 //
-// Computers: soft shadow where things meet (ambient occlusion), bloom on
-// everything bright, a touch of lens colour fringing at the edges, fine film
+// Computers: bloom on everything bright, a touch of lens colour fringing at the edges, fine film
 // grain, a little extra contrast and colour, a vignette and filmic tone
 // mapping. Phones: bloom, colour, vignette and tone mapping, with SMAA to
 // smooth jagged edges (cheaper than the multisampling computers use).
+//
+// There is no screen wide ambient occlusion: the shadows where things meet are
+// baked (BakedShadows.tsx, gardenBake.ts). Side by side the extra pass could not
+// be seen, and it took a quarter of every frame.
 
 import {
-  Bloom, BrightnessContrast, ChromaticAberration, EffectComposer, HueSaturation, N8AO, Noise, SMAA, ToneMapping, Vignette,
+  Bloom, BrightnessContrast, ChromaticAberration, EffectComposer, HueSaturation, Noise, SMAA, ToneMapping, Vignette,
 } from '@react-three/postprocessing';
 import { useEffect, useMemo } from 'react';
 import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing';
@@ -30,6 +33,7 @@ class KeepPositive extends Effect {
   }
 }
 
+/** `quality` is what the visit started with: changing the effects midway would mean preparing everything again. */
 export function Effects({ quality }: { quality: Quality }) {
   const safe = useMemo(() => [new KeepPositive(), new KeepPositive()], []);
   useEffect(() => () => safe.forEach((e) => e.dispose()), [safe]);
@@ -49,7 +53,6 @@ export function Effects({ quality }: { quality: Quality }) {
   if (quality === 'high') {
     return (
       <EffectComposer ref={keepComposer} multisampling={4}>
-        <N8AO halfRes aoRadius={0.8} intensity={1.5} distanceFalloff={1.2} quality="medium" />
         {bloom}
         <ChromaticAberration offset={FRINGE} radialModulation modulationOffset={0.45} />
         {grade}

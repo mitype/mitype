@@ -77,6 +77,8 @@ async function save(file: File, url: string): Promise<void> {
 }
 
 interface Props {
+  /** Someone in the picture can blow a kiss. */
+  kiss: boolean;
   shot: Selfie;
   /** You hold the camera. */
   mine: boolean;
@@ -89,7 +91,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function SelfieHud({ shot, mine, holderName, photo, failed, onPose, onSnap, onRetake, onClose }: Props) {
+export function SelfieHud({ shot, mine, holderName, photo, failed, onPose, onSnap, onRetake, onClose, kiss }: Props) {
   const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const [now, setNow] = useState(() => 0);
   const [saved, setSaved] = useState(false);
@@ -136,7 +138,7 @@ export function SelfieHud({ shot, mine, holderName, photo, failed, onPose, onSna
         </div>
         {mine && !shot.at && (
           <div className="so-selfie-poses" role="radiogroup" aria-label="Pose">
-            {SELFIE_POSES.map((p) => <button key={p.id} type="button" role="radio" aria-checked={shot.pose === p.id} onClick={() => onPose(p.id)}>{p.name}</button>)}
+            {SELFIE_POSES.filter((p) => p.id !== 'kiss' || kiss).map((p) => <button key={p.id} type="button" role="radio" aria-checked={shot.pose === p.id} onClick={() => onPose(p.id)}>{p.name}</button>)}
           </div>
         )}
         <div className="so-selfie-foot">

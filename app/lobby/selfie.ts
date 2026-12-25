@@ -89,7 +89,8 @@ export function placeOf(s: Selfie, who: string, now: number, t: number): Place |
   const alone = s.people.length === 1;
   const stand = SPOTS[s.seat];
   // the holder leans to one side, the next person comes in close over their other shoulder
-  const back = (stand ? (s.people.length > 3 ? [0, 0.42, 0.95, 1.0] : s.people.length > 2 ? [0, 0.42, 0.50] : [0, 0.26]) : s.people.length > 2 ? [0, 0.42, 0.86, 0.92] : [0, 0.34])[n]; const side = alone ? 0 : (s.people.length > 2 ? (stand ? (s.people.length > 3 ? [0.20, -0.29, -0.01, 0.64] : [0.03, -0.36, 0.40]) : [0.10, -0.33, 0.42, -0.62]) : stand ? [0.17, -0.21] : [0.17, -0.16])[n]; const up = [0, 0.03, 0.13, 0.16][n];
+  const back = (stand ? (s.people.length > 3 ? [0, 0.42, 0.95, 1.0] : s.people.length > 2 ? [0, 0.42, 0.50] : [0, 0.26]) : s.people.length > 2 ? [0, 0.42, 0.86, 0.92] : [0, 0.34])[n]; // (on your own you stand a little to one side, so the raised hand is in the picture too)
+  const side = alone ? 0.13 : (s.people.length > 2 ? (stand ? (s.people.length > 3 ? [0.20, -0.29, -0.01, 0.64] : [0.03, -0.36, 0.40]) : [0.10, -0.33, 0.42, -0.62]) : stand ? [0.17, -0.21] : [0.17, -0.16])[n]; const up = [0, 0.03, 0.13, 0.16][n];
   const along = b.o - s.dir * back;
   const c = Math.cos(b.a); const d = Math.sin(b.a);
   const face = Math.PI / 2 - b.a + (s.dir < 0 ? Math.PI : 0);
@@ -99,7 +100,7 @@ export function placeOf(s: Selfie, who: string, now: number, t: number): Place |
   const base = stand ? stand.y : WATER_Y + CANOE_SEAT + up + bob(1.7, t).y;
   return {
     x: b.x + c * along + lx * side, z: b.z + d * along + lz * side, y: base, sit: !stand,
-    r: face - (alone ? 0 : inward * 0.10),
+    r: face - (alone ? 0.05 : inward * 0.10),
     hold: n === 0 ? (side >= 0 ? 'Left' : 'Right') : null,
     peace: n === 0 ? (side >= 0 ? 'Right' : 'Left') : side < 0 ? 'Right' : 'Left',
     // (standing, a little lean goes a long way)

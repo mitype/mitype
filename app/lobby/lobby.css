@@ -727,7 +727,8 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   cursor: pointer;
 }
 .lk-count { min-width: 140px; text-align: center; font-weight: 700; font-size: 15px; }
-.lk-rows { display: flex; flex-direction: column; gap: 8px; }
+/* always the same height, so the arrows above it stay where your finger is */
+.lk-rows { display: flex; flex-direction: column; justify-content: safe center; gap: 8px; height: 142px; overflow-y: auto; scrollbar-width: none; }
 .lk-row { display: flex; align-items: center; gap: 10px; }
 .lk-label { width: 62px; flex: none; font-size: 13px; font-weight: 700; color: #d7dcf5; }
 .lk-swatches {

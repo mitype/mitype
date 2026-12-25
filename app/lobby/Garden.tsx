@@ -59,6 +59,9 @@ function flameMaterial(): THREE.ShaderMaterial {
   });
 }
 
+/** Which way you look, for the sound. */
+const ahead = new THREE.Vector3();
+
 function flameGeometry(low: boolean): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   const plane = new THREE.PlaneGeometry(1, 1);
@@ -217,7 +220,7 @@ function settle(c: Calm, m: THREE.ShaderMaterial, x: number, z: number, camera: 
   c.calm = Math.min(1, Math.max(0, c.calm + (c.still > 3 ? dt / 9 : c.still > 0.3 ? 0 : -dt / 3)));
   m.uniforms.calm.value = c.calm;
   // they circle where you settled, and are left behind when you walk off
-  camera.getWorldDirection(facing);
+  camera.getWorldDirection(ahead);
   const look = Math.atan2(facing.z, facing.x);
   if (c.still > 0.3 && c.calm < 0.02) {
     (m.uniforms.me.value as THREE.Vector3).set(x, terraceHeightAt(x, z), z);
@@ -319,7 +322,8 @@ function Grown({ quality, selfRef, sky, onReady, terrace }: GardenProps & { terr
     if (heard.current > 0.1) {
       const p = musicOutside(me.x, me.z);
       music.player?.setPlace(p.level, p.cutoff);
-      gardenSound.current?.update(me.x, me.z, music.player?.loudness ?? 0.6, heard.current);
+      camera.getWorldDirection(ahead);
+      gardenSound.current?.update(me.x, me.z, music.player?.loudness ?? 0.6, heard.current, ahead.x, ahead.z);
       heard.current = 0;
     }
     const pulse = Math.max(0, music.player?.pulse() ?? 0);

@@ -699,7 +699,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
 
     // In the look studio, a soft light on you from the camera's side.
     if (fill.current) {
-      fill.current.intensity = inStudio ? 5 : 0;
+      fill.current.intensity = inStudio ? 9 : 0;
       if (inStudio) fill.current.position.copy(cam.position).add(scratch.up);
     }
 
@@ -724,6 +724,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
     me.x = sitting ? sitting.x : pos.x;
     me.z = sitting ? sitting.z : pos.z;
     me.dancing = dancing.current;
+    me.studio = inStudio;
     me.gesture = gesture;
     const st = status.current;
     if (st.canSit !== canSit || st.seated !== !!sitting || st.atBar !== atBar || st.drink !== drink.current || st.dancing !== dancing.current || st.danceStyle !== danceStyle.current || st.station !== near || st.canoe !== canoe) {

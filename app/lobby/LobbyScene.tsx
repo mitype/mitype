@@ -16,13 +16,14 @@ import { isMitypeId, mitypeId } from './mitypeNpc';
 import { TestBots, testBotsWanted } from './TestBots';
 import { GardenLights } from './GardenLights';
 import { SceneWarm } from './SceneWarm';
+import { leanLights } from './leanLights';
 import { Steady } from './Steady';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
 import { ChatBar, ChatLog, MicButton, type ChatLine } from './Social';
 import { LookStudio } from './LookStudio';
-import { defaultLook, type Look } from './avatarLook';
+import { WOMEN, defaultLook, type Look } from './avatarLook';
 import { LobbyVoice, type MicState } from './lobbyVoice';
 import { music } from './lobbyAudio';
 import { onUserGesture } from './audioUnlock';
@@ -74,6 +75,9 @@ import type { RemoteSample } from './useLobbyChannel';
 // cannot load, the club carries on without it.
 type GardenModule = { default: (props: { quality: Quality; selfRef: React.MutableRefObject<SelfState>; sky: React.MutableRefObject<Sky>; onReady?: () => void }) => React.ReactNode };
 /** The forest beyond the garden gate: fetched only once someone steps outside. */
+// before any material is made
+leanLights();
+
 type ForestModule = { default: (props: { quality: Quality; built: Quality; selfRef: React.MutableRefObject<SelfState> }) => React.ReactNode };
 const Forest = lazy((): Promise<ForestModule> => import('./Forest').catch((): ForestModule => { forest.failed = true; return { default: () => null }; }));
 /** If the garden cannot load, the club opens without it. */
@@ -282,7 +286,8 @@ function isTouchFirst(): boolean {
 }
 
 /** Phones start on the lighter look. Locally, /lobby?quality=low previews it on a computer. */
-const SHARP_KEY = 'seven_oaks_sharp';
+// (a new name: what a device could manage before the club was made lighter says little now)
+const SHARP_KEY = 'seven_oaks_sharp_2';
 /** How finely this device drew the club last time (1 to 2 screen dots per point). */
 function startingSharpness(): number {
   try {
@@ -380,7 +385,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // material is prepared again.
   const [built] = useState<Quality>(quality);
   // A computer that struggles first draws a little less finely, and only then
-  // gives up the mirror floor and the soft shading.
+  // gives up the mirror floor.
   const [sharp, setSharp] = useState(startingSharpness);
   const easeOff = useCallback(() => {
     if (quality === 'low') { if (sharp <= 1.1) return false; setSharp(Math.max(1.1, Math.min(sharp, 1.5) - 0.2)); return true; }
@@ -389,14 +394,15 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     return true;
   }, [quality, sharp]);
   const sharpen = useCallback(() => setSharp((v) => Math.min(2, v + (quality === 'low' ? 0.2 : 0.35))), [quality]);
-  // Next time, start where this device was comfortable, or a little sharper
-  // if a good while went by without trouble.
-  useEffect(() => { saveSharpness(sharp); }, [sharp]);
-  useEffect(() => {
-    if (quality !== 'high') return;
-    const t = window.setTimeout(() => saveSharpness(Math.min(2, sharp + 0.25)), 120000);
-    return () => window.clearTimeout(t);
+  // Plenty to spare: a little finer (Steady takes it back if that was too much).
+  const finer = useCallback(() => {
+    const most = quality === 'low' ? 1.5 : 2;
+    if (sharp >= most || sharp >= window.devicePixelRatio) return false;
+    setSharp(Math.min(most, sharp + 0.25));
+    return true;
   }, [quality, sharp]);
+  // Next time, start where this device was comfortable.
+  useEffect(() => { saveSharpness(sharp); }, [sharp]);
   const [showTips, setShowTips] = useState(() => !tipsSeen());
   const [showPeople, setShowPeople] = useState(false);
   const [showMoves, setShowMoves] = useState(false);
@@ -505,6 +511,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const markGarden = useCallback(() => setGardenIn(true), []);
   const [waited, setWaited] = useState(false);
   const [warm, setWarm] = useState(false);
+  const [fitted, setFitted] = useState(0);
   const markWarm = useCallback(() => setWarm(true), []);
   useEffect(() => {
     if (!mounted) return;
@@ -1129,27 +1136,27 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           frameloop={warm ? 'always' : 'never'}
           dpr={[1, quality === 'high' ? sharp : Math.min(sharp, 1.5)]}
           shadows={false}
-          gl={{ antialias: true, powerPreference: 'high-performance' }}
+          gl={{ antialias: false, powerPreference: 'high-performance' }}
           onCreated={trustShaders}
           camera={{ fov: 60, near: 0.05, far: 120, position: [spawn[0], 1.6, spawn[1]] }}
           fallback={<div className="lb-center">This device could not start Seven Oaks.</div>}
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
-          {roomReady && <Steady onLighter={easeOff} onSharper={sharpen} />}
+          {roomReady && <Steady onLighter={easeOff} onSharper={sharpen} onFiner={finer} />}
           <group userData={{ veil: 'club' }}>
           <Club quality={quality} built={built} crowd={crowd} />
-          <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={quality === 'high' ? 0.75 : 0.95} />
+          <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={0.92} />
           </group>
           <GardenLights selfRef={selfRef} />
           {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} /></Suspense>}
           {wentOut && <Suspense fallback={null}><Forest quality={quality} built={built} selfRef={selfRef} /></Suspense>}
           <SceneReady onReady={markMounted} />
-          <SceneWarm go={settled || waited} onWarm={markWarm} onShown={markReady} />
+          <SceneWarm go={settled || waited} onWarm={markWarm} onShown={markReady} onStep={setFitted} />
           <SelfieCam onPhoto={keepPhoto} />
           <DevHook />
           <ClubColliders />
-          <Effects quality={quality} />
+          <Effects quality={built} />
           <LocalPlayer userId={userId} look={draft ?? look} studio={studio} posing={!!shot && !status.canoe} spawn={spawn} lookRef={lookRef} actionsRef={actionsRef} samples={samples} selfRef={selfRef} gameView={gameView} onPose={sendPose} onStatus={setStatus} onTapPerson={onTapPerson} />
           <group userData={{ veil: 'club' }}>
           <GamesScene quality={built} store={store} session={session} gameView={gameView} aims={aims} namesFor={namesFor} onRolling={onRolling} />
@@ -1305,7 +1312,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       </div>
 
       {shot && !studio && (
-        <SelfieHud shot={shot} mine={shot.holder === userId} holderName={nameOf(shot.holder)} photo={photo} failed={photoFailed} onPose={poseSelfie} onSnap={snapSelfie} onRetake={retakeSelfie} onClose={closeSelfie} />
+        <SelfieHud shot={shot} mine={shot.holder === userId} holderName={nameOf(shot.holder)} photo={photo} failed={photoFailed} onPose={poseSelfie} onSnap={snapSelfie} onRetake={retakeSelfie} onClose={closeSelfie}
+          kiss={shot.people.some((id) => WOMEN.has((id === userId ? look : looks[id])?.c ?? ''))} />
       )}
 
       {status.canoe && !studio && !session && !shot && (
@@ -1380,7 +1388,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       {!roomReady && (
         <div className="lb-loading lb-loading-logo" aria-live="polite">
           <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={200} height={200} />
-          <span className="lb-chip">{!mounted ? `Setting up the room ${Math.round(progress)}%` : settled || waited ? 'Lighting the lanterns' : 'Planting the garden'}</span>
+          <span className="lb-chip">{!mounted ? `Setting up the room ${Math.round(progress)}%` : settled || waited ? `Lighting the lanterns ${Math.round(fitted * 100)}%` : 'Planting the garden'}</span>
           <span className="lb-loading-bar" aria-hidden="true"><i /></span>
         </div>
       )}

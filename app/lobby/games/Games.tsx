@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import { ROOM } from '../lobbyMath';
+import { Still } from '../Still';
 import { disposeAll, signTexture } from '../atriumTextures';
 import {
   BOOTHS, LANE_FOUL_Z, LANE_TOTAL_WIDTH, LANE_XS, POOL_TABLE_POS, SECTIONAL_DEPTH, SECTIONAL_SEAT, STATIONS,
@@ -141,10 +142,10 @@ function Wing({ quality }: { quality: 'high' | 'low' }) {
           <pointLight position={[9.6, 2.8, 14.7]} intensity={6} distance={6} decay={2} color="#9fd8ff" />
           <pointLight position={[0, 3.4, 18.6]} intensity={7} distance={9} decay={2} color="#ffc6a0" />
           {/* a wide soft fill over the middle of the wing so walls, darts and the booths read */}
-          <pointLight position={[-1, 3.6, 15.4]} intensity={19} distance={16} decay={2} color="#ffd2b0" />
+          <pointLight position={[-1, 3.6, 15.4]} intensity={30} distance={17} decay={2} color="#ffd2b0" />
         </>
       ) : (
-        <pointLight position={[-1, 3.4, 15.5]} intensity={20} distance={16} decay={2} color="#ffd2b0" />
+        <pointLight position={[-1, 3.4, 15.5]} intensity={30} distance={17} decay={2} color="#ffd2b0" />
       )}
     </group>
   );
@@ -281,7 +282,7 @@ export function GamesScene({ quality, store, session, gameView, aims, namesFor, 
 
   return (
     <group>
-      <Wing quality={quality} />
+      <Still><Wing quality={quality} /></Still>
       {boards.map((s) => (
         <BoardGame3D
           key={s.id}
