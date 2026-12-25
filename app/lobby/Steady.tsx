@@ -21,7 +21,7 @@ export function Steady({ onLighter, onSharper }: { onLighter: () => boolean; onS
     const w = watch.current;
     const ms = dt * 1000;
     // while the forest is being made ready, or just after a change, frames are not typical
-    if (forest.warming || ms > 250) { w.list = []; w.sum = 0; return; }
+    if (forest.hitch || ms > 250) { w.list = []; w.sum = 0; return; }
     if (w.settle > 0) { w.settle -= ms; return; }
     w.list.push(ms);
     w.sum += ms;

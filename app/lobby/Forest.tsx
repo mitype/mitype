@@ -15,11 +15,13 @@ import { GATE } from './gardenLayout';
 import { growForest, HERE_LAYER, type Forest as Grown } from './forestBuild';
 import { AIR, type Gathered } from './forestKit';
 import { inCanoe, inForest, walkDistance } from './forestPath';
+import { ORDINARY_EVERY, meteorAt, showerOn } from './nightSky';
 import { forest } from './forestState';
 import { isOutside } from './lobbyMath';
 
-/** Milliseconds of growing per frame. */
+/** Milliseconds of growing per frame: less while people are still inside the club. */
 const SLICE_MS = 5;
+const SLICE_INSIDE_MS = 3;
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Leaves things out of the picture without unmounting them (or touching any light, which would make every material be prepared again). */
@@ -62,7 +64,9 @@ async function ready(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.
  * graphics card finishes preparing a material only when something made of it
  * is really drawn, and a whole forest at once would freeze the picture for
  * seconds. Nothing shows: while the forest is not `here`, every dot of it is
- * thrown away.
+ * thrown away. The big picture and the water's reflection are prepared in
+ * separate frames, so no single pause is long, and only while you are standing
+ * still, where a short pause cannot be seen. At the gate it stops being shy.
  */
 class Warmer {
   private list: Array<{ o: THREE.Object3D; mask: number; all: boolean; key: string; size: number }> = [];
@@ -89,17 +93,43 @@ class Warmer {
     for (const e of this.list) { if (kinds.has(e.key)) rest.push(e); else { kinds.add(e.key); lead.push(e); } }
     this.list = [...lead, ...rest];
   }
-  /** Once a frame. False when everything has been drawn. */
-  step(dt: number): boolean {
+  /** Drawn in the picture already, waiting for its turn in the reflection. */
+  private glass: Array<{ o: THREE.Object3D; mask: number }> = [];
+  private last = 1;
+  private all = 0;
+  private still = 0;
+  private readonly eye = new THREE.Vector3();
+  private readonly way = new THREE.Quaternion();
+  /** Once a frame. False when everything has been drawn. `eager`: someone is waiting at the gate. `rest`: seconds between steps. */
+  step(dt: number, camera: THREE.Camera, eager: boolean, rest: number, reflect: () => void): boolean {
     for (const e of this.lit) { e.o.layers.mask = 0; }
     this.done.push(...this.lit);
+    if (this.lit.length) this.glass = this.lit;
     this.lit = [];
-    // give a slow frame time to pass before asking for more
-    this.calm = dt > 0.06 ? 0 : this.calm + 1;
-    if (!this.list.length) { for (const e of this.done) { e.o.layers.mask = e.mask; e.o.frustumCulled = e.all; } return false; }
-    // however slow the device, the gate opens in the end
+    // how long the last step held things up: once this device remembers the materials, there is nothing to spread out
+    if (this.calm === -3) this.last = Math.max(dt, this.last * 0.4);
+    else if (this.calm < 0) this.last = Math.max(this.last, dt);
+    this.calm = dt > 0.06 && this.calm >= 0 ? 0 : this.calm + 1;
+    forest.hitch = this.calm < 1;
     this.spent += dt;
-    if (this.calm < 3 && this.spent < 25) return true;
+    this.all += dt;
+    const moved = this.eye.distanceToSquared(camera.position) > 1e-5 || Math.abs(this.way.dot(camera.quaternion)) < 0.999999;
+    this.eye.copy(camera.position); this.way.copy(camera.quaternion);
+    this.still = moved ? 0 : this.still + dt;
+    const quick = this.last < 0.045;
+    // however slow the device, the gate opens in the end
+    if (this.calm < 3 && (this.calm < 0 || this.all < 40)) return true;
+    if (!eager && !quick && (this.still < 0.5 || this.spent < rest)) return true;
+    this.spent = 0;
+    if (this.glass.length) {
+      for (const e of this.glass) e.o.layers.mask = e.mask;
+      reflect();
+      for (const e of this.glass) e.o.layers.mask = 0;
+      this.glass = [];
+      this.calm = -3;
+      return true;
+    }
+    if (!this.list.length) { for (const e of this.done) { e.o.layers.mask = e.mask; e.o.frustumCulled = e.all; } forest.hitch = false; return false; }
     let bytes = 0;
     while (this.list.length && bytes < 1.5e6) {
       const e = this.list[0];
@@ -111,7 +141,8 @@ class Warmer {
       e.o.frustumCulled = false;
       this.lit.push(e);
       bytes += e.size;
-      if (fresh) { this.calm = -6; break; }
+      this.calm = -3;
+      if (fresh) break;
     }
     return true;
   }
@@ -130,12 +161,28 @@ function pace(p: Pace, dt: number): number {
   if (p.easy > 7) { p.reach = Math.min(1, p.reach * 1.08); p.easy = 0; }
   return p.reach;
 }
-interface Stage { grower: Generator<void, Grown> | null; grown: Grown | null; warm: Warmer | null; busy: boolean; clubOut: boolean; pace: Pace; got: Gathered }
+interface Stage { trail: { x: number; z: number; near: number[] }; every: number; grower: Generator<void, Grown> | null; grown: Grown | null; warm: Warmer | null; busy: boolean; clubOut: boolean; pace: Pace; got: Gathered }
 function publish(g: Gathered) {
   forest.soft[0] = g.ar; forest.soft[1] = g.ag; forest.soft[2] = g.ab;
   forest.lit[0] = g.lr; forest.lit[1] = g.lg; forest.lit[2] = g.lb;
   forest.from[0] = g.dx; forest.from[1] = g.dy; forest.from[2] = g.dz;
 }
+/** Tells the plants who is passing: you, the place you have just come from, and up to three friends. */
+function feel(trail: { x: number; z: number; near: number[] }, x: number, z: number, on: boolean, dt: number) {
+  const f = AIR.folk.value;
+  if (Math.hypot(trail.x - x, trail.z - z) > 14) { trail.x = x; trail.z = z; }
+  const k = Math.min(1, dt * 0.55);
+  trail.x += (x - trail.x) * k; trail.z += (z - trail.z) * k;
+  f[0].set(x, z, on ? 0.9 : 0, 0);
+  f[1].set(trail.x, trail.z, on ? 0.6 * Math.min(1, Math.hypot(trail.x - x, trail.z - z) / 2) : 0, 0);
+  for (let i = 0; i < 3; i++) {
+    const p = forest.near[i];
+    // they step in and out of it softly
+    trail.near[i] += ((p ? 0.8 : 0) - trail.near[i]) * Math.min(1, dt * 1.5);
+    if (p) f[i + 2].set(p[0], p[1], trail.near[i], 0); else f[i + 2].z = trail.near[i];
+  }
+}
+function allowAgain(f: typeof forest.again) { forest.again = f; }
 function setHere(v: number) { forest.here = v; AIR.here.value = v; }
 
 export default function Forest({ quality, built, selfRef }: { quality: Quality; built: Quality; selfRef: MutableRefObject<SelfState> }) {
@@ -143,7 +190,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const holder = useRef<THREE.Group>(null);
-  const stage = useRef<Stage>({ grower: null, grown: null, warm: null, busy: false, clubOut: false, pace: { ms: 16, slow: 0, easy: 0, reach: 1 }, got: { ar: 0, ag: 0, ab: 0, lr: 0, lg: 0, lb: 0, dx: 0, dy: 1, dz: 0 } });
+  const stage = useRef<Stage>({ trail: { x: 0, z: 0, near: [0, 0, 0] }, every: 0, grower: null, grown: null, warm: null, busy: false, clubOut: false, pace: { ms: 16, slow: 0, easy: 0, reach: 1 }, got: { ar: 0, ag: 0, ab: 0, lr: 0, lg: 0, lb: 0, dx: 0, dy: 1, dz: 0 } });
   const veils = useMemo(() => ({ club: new Veil('club'), garden: new Veil('garden') }), []);
 
   useEffect(() => {
@@ -156,6 +203,8 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
       st.grower = null;
       forest.ready = false;
       forest.warming = false;
+      forest.hitch = false;
+      forest.again = null;
       forest.fleet = null;
       forest.gate = 0;
       setHere(0);
@@ -167,11 +216,13 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     const me = selfRef.current;
     const cam = camera as THREE.PerspectiveCamera;
     if (!st.grown) {
+      forest.hitch = !forest.failed;
       if (st.busy) return;
       st.grower ??= growForest(low);
       const t0 = performance.now();
       try {
-        while (performance.now() - t0 < SLICE_MS) {
+        const slice = isOutside(me.x) ? SLICE_MS : SLICE_INSIDE_MS;
+        while (performance.now() - t0 < slice) {
           const r = st.grower.next();
           if (!r.done) continue;
           const grown = r.value;
@@ -200,13 +251,14 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
       // the canoes are built the first time they are asked for, so they come along too
       if (!st.warm) { if (!forest.fleet) return; st.warm = new Warmer([...g.sample(), ...(forest.fleet as THREE.Object3D[])]); }
       cam.layers.enable(HERE_LAYER);
-      if (!st.warm.step(dt)) {
+      const eager = isOutside(me.x) && Math.hypot(me.x - GATE.x, me.z - GATE.z) < 9;
+      if (!st.warm.step(dt, cam, eager, isOutside(me.x) ? 0.6 : 2.5, () => g.reflect(gl, scene, cam))) {
         st.warm = null;
         forest.warming = false;
         forest.ready = true;
         g.group.visible = false;
         g.sky(0);
-      } else g.reflect(gl, scene, cam);
+      }
       return;
     }
     const beyond = inForest(me.x, me.z);
@@ -227,12 +279,17 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     // your own light, for people walking here
     if (beyond) { g.field.at(me.x, 1.1, me.z, st.got); publish(st.got); }
     g.sky(smooth(2, 18, s));
+    feel(st.trail, me.x, me.z, beyond, dt);
+    if (!st.every) st.every = showerOn(new Date())?.every ?? ORDINARY_EVERY;
+    const shot = meteorAt(clock.elapsedTime, st.every);
+    g.meteor(shot.k, shot.from, shot.to);
     cam.layers.enable(HERE_LAYER);
     cam.updateMatrixWorld();
     const wet = s > 26;
     g.tick(clock.elapsedTime, cam, (low ? 0.68 : 1) * (quality === built ? 1 : 0.85) * (beyond ? pace(st.pace, dt) : 0.8), wet, size.height * gl.getPixelRatio());
     // after the player has moved the camera (0), before the effects draw the frame (1)
     if (wet) g.reflect(gl, scene, cam);
+    allowAgain((c, px) => { g.tick(clock.elapsedTime, c, low ? 0.8 : 1, true, px); g.reflect(gl, scene, c); });
   }, 0.95);
 
   return (

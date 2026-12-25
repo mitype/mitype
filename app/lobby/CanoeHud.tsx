@@ -17,9 +17,10 @@ interface Props {
   onLeave: () => void;
   /** Turn round in the seat (true), or back (false). */
   onTurn: (round: boolean) => void;
+  onSelfie: () => void;
 }
 
-export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTurn }: Props) {
+export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTurn, onSelfie }: Props) {
   // a slow tick for the progress line and the short waits
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -39,12 +40,14 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
   const busy = canoes.blocked(slot, now);
   const turn = <button type="button" className="lb-action" onClick={() => { setTurned(!turned); onTurn(!turned); }}>{turned ? 'Face forward' : 'Turn around'}</button>;
 
+  const camera = <button type="button" className="lb-action" onClick={onSelfie}>Selfie</button>;
+
   if (stage === 'riding') {
     const k = ride ? canoes.progress(ride, now) : 0;
     return (
       <div className="so-canoe so-canoe-quiet" role="status" aria-label="Canoe ride">
         <span className="so-canoe-line" aria-hidden="true"><i style={{ transform: `scaleX(${k.toFixed(3)})` }} /></span>
-        <div className="so-canoe-row">{turn}</div>
+        <div className="so-canoe-row">{camera}{turn}</div>
       </div>
     );
   }
@@ -55,6 +58,7 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
         <div className="so-canoe-row">
           <button type="button" className="lb-action lb-action-game" onClick={onAgain} disabled={wait > 0 || busy}>{busy ? 'Another canoe is landing' : wait > 0 ? `Ride again in ${wait}` : 'Ride again'}</button>
           <button type="button" className="lb-action" onClick={onLeave}>Exit</button>
+          {camera}
         </div>
       </div>
     );
@@ -66,8 +70,8 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
       <div className="so-canoe-row">
         <button type="button" className="lb-action lb-action-game" onClick={onStart} disabled={wait > 0 || busy}>{busy ? 'Another canoe is landing' : wait > 0 ? `Leaving in ${wait}` : 'Start the ride'}</button>
         <button type="button" className="lb-action" onClick={onLeave}>Step out</button>
-        {turn}
       </div>
+      <div className="so-canoe-row">{turn}{camera}</div>
     </div>
   );
 }

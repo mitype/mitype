@@ -19,6 +19,26 @@ export const FALLS: Fall[] = [
   { x: 108.6, z: 95.5, r: -Math.PI / 2 - 0.1, w: 5, h: 10, hue: 0 },
   { x: 62.5, z: 118.5, r: Math.PI + 0.25, w: 3.4, h: 7, hue: 1 },
 ];
+/** Where each fall lands, and the stream that carries its water on to the river or the lagoon: a line, wide at the fall. */
+const STREAMS = FALLS.map((f) => {
+  const a = { x: f.x + Math.sin(f.r) * 1.3, z: f.z + Math.cos(f.r) * 1.3 };
+  let b: { x: number; z: number } = { x: LAGOON.x, z: LAGOON.z }; let best = Math.hypot(a.x - b.x, a.z - b.z) - LAGOON.rz;
+  for (const p of RIVER_LINE) { const d = Math.hypot(p.x - a.x, p.z - a.z) - p.w; if (d < best) { best = d; b = { x: p.x, z: p.z }; } }
+  return { a, b, pool: f.w * 0.62 + 0.5, out: 1.0 };
+});
+function stream(x: number, z: number): number {
+  let best = Infinity;
+  for (const s of STREAMS) {
+    const vx = s.b.x - s.a.x; const vz = s.b.z - s.a.z; const l2 = vx * vx + vz * vz;
+    const k = Math.min(1, Math.max(0, ((x - s.a.x) * vx + (z - s.a.z) * vz) / l2));
+    // it wanders a little on the way
+    const bend = Math.sin(k * 6.283) * 0.7; const l = Math.sqrt(l2);
+    const px = s.a.x + vx * k - (vz / l) * bend; const pz = s.a.z + vz * k + (vx / l) * bend;
+    const near = Math.min(1, (k * l) / 3.2);
+    best = Math.min(best, Math.hypot(px - x, pz - z) - (s.pool + (s.out - s.pool) * near * near * (3 - 2 * near)));
+  }
+  return best;
+}
 /** The club and the terrace stand here: nothing of the forest grows in it. */
 export const taken = (x: number, z: number) => (x < 14.5 && z < 24) || z < 12.6;
 
@@ -46,6 +66,7 @@ export function shore(x: number, z: number): number {
   const ez = (z - LAGOON.z) / LAGOON.rz;
   const e = Math.hypot(ex, ez);
   best = Math.min(best, (e - 1) * Math.min(LAGOON.rx, LAGOON.rz));
+  best = Math.min(best, stream(x, z));
   // the landing: always deep enough for the canoes
   const hx = Math.max(0, Math.abs(x - (DOCK.x0 + DOCK.x1) / 2) - (DOCK.x1 - DOCK.x0) / 2 + 0.6);
   const hz = Math.max(0, Math.abs(z - 91.4) - 0.9);

@@ -34,10 +34,15 @@ export function readMusicPrefs(): MusicPrefs {
 export function saveMusicPrefs(p: MusicPrefs) {
   try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
 }
-
-/** Gentle curve so the slider feels even (ears hear loudness logarithmically). */
-function gainFor(volume: number, muted: boolean): number {
-  return muted ? 0 : volume * volume;
+/**
+ * How loud the music is from a place. Outside, a low volume setting takes less
+ * away from it, so at any setting it stays in step with the night sounds
+ * round you and can still be made out right across the terrace.
+ */
+export function outdoorGain(volume: number, muted: boolean, level: number): number {
+  if (muted) return 0;
+  if (level >= 1) return volume * volume;
+  return level * Math.min(Math.pow(volume, 2 - 0.8 * (1 - level)), (volume * volume * (0.55 + 0.4 * level)) / Math.max(level, 1e-6));
 }
 
 export class LobbyMusic {
@@ -225,7 +230,7 @@ export class LobbyMusic {
   private applyVolume() {
     if (this.gain && this.ctx) {
       const duck = this.ducked ? 0.35 : 1;
-      this.gain.gain.setTargetAtTime(gainFor(this.prefs.volume, this.prefs.muted) * duck * this.place.level, this.ctx.currentTime, 0.05);
+      this.gain.gain.setTargetAtTime(outdoorGain(this.prefs.volume, this.prefs.muted, this.place.level) * duck, this.ctx.currentTime, 0.05);
     }
   }
 }

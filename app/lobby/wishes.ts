@@ -7,15 +7,19 @@
 
 import { clamp } from './lobbyMath';
 import { WISH } from './gardenLayout';
+import { RIVER_LINE, UNDERPASSES, WATER_Y } from './forestPath';
 
 /** Lit and held while the paper fills with warm air (seconds). */
 export const FILL_TIME = 2.6;
-/** How long a lantern can be seen after it is lit (seconds). */
-export const LANTERN_LIFE = 105;
+/** It rises over the terrace, then the breeze takes it across the treetops to the river (seconds). */
+export const RISE_TIME = 38;
+const CROSS_TIME = 74;
+/** How fast it follows the river (metres a second): canoes glide past underneath. */
+const RIVER_SPEED = 0.62;
 /** Time between lanterns from one person (ms). */
 export const WISH_GAP_MS = 25000;
 /** Most lanterns in the sky at once; the oldest make way. */
-export const MAX_LANTERNS = 24;
+export const MAX_LANTERNS = 40;
 export const WISH_LENGTH = 60;
 
 export interface Lantern {
@@ -34,10 +38,62 @@ export interface Lantern {
 
 export interface LanternPose { x: number; y: number; z: number; tiltX: number; tiltZ: number; turn: number; /** 0 to 1: how full of air */ full: number; /** flame brightness */ glow: number; scale: number }
 
+// the way over the river: from beyond the dock to the great waterfall, by distance
+const UPSTREAM = (() => {
+  const out: Array<{ x: number; z: number; w: number; s: number; dx: number; dz: number; /** Metres to climb, to clear what stands over the river here. */ up: number }> = [];
+  let s = 0;
+  for (let i = 3; i <= 88; i++) {
+    const p = RIVER_LINE[i];
+    if (out.length) s += Math.hypot(p.x - out[out.length - 1].x, p.z - out[out.length - 1].z);
+    let up = 0;
+    for (const u of UNDERPASSES) { const d = Math.max(u.from - i, i - u.to, 0); up = Math.max(up, 1 - Math.min(1, d / 9)); }
+    out.push({ x: p.x, z: p.z, w: p.w, dx: p.dx, dz: p.dz, s, up: up * up * (3 - 2 * up) });
+  }
+  return out;
+})();
+export const RIVER_REACH = UPSTREAM[UPSTREAM.length - 1].s;
+/** How long a lantern can be seen after it is lit (seconds). */
+export const LANTERN_LIFE = Math.round(RISE_TIME + CROSS_TIME + RIVER_REACH / RIVER_SPEED);
+
+/** A lantern floating over the river, `s` metres along it. */
+export function overRiver(s: number, seed: number, t: number): { x: number; y: number; z: number } {
+  const at = Math.min(RIVER_REACH, Math.max(0, s));
+  let i = 0;
+  while (i < UPSTREAM.length - 2 && UPSTREAM[i + 1].s < at) i++;
+  const a = UPSTREAM[i]; const b = UPSTREAM[i + 1];
+  const k = Math.min(1, (at - a.s) / (b.s - a.s || 1));
+  const mix = (p: number, q: number) => p + (q - p) * k;
+  const g = seed * 6.283;
+  const off = (Math.sin(g * 7) * 0.62 + 0.18 * Math.sin(t * 0.11 + g * 3)) * mix(a.w, b.w);
+  return {
+    x: mix(a.x, b.x) - mix(a.dz, b.dz) * off,
+    y: WATER_Y + 2.7 + 1.5 * Math.abs(Math.sin(g * 5)) + 0.35 * Math.sin(t * 0.21 + g) + 6.4 * mix(a.up, b.up),
+    z: mix(a.z, b.z) + mix(a.dx, b.dx) * off,
+  };
+}
+
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Where a lantern is, `t` seconds after it was lit. */
 export function lanternAt(l: Pick<Lantern, 'x' | 'y' | 'z' | 'seed'>, t: number): LanternPose {
+  const p = rising(l, t);
+  if (t <= RISE_TIME) return p;
+  const u = t - RISE_TIME;
+  // across the treetops, high all the way, and down to the water only once the river is open below
+  const from = rising(l, RISE_TIME);
+  const k = Math.min(1, u / CROSS_TIME);
+  const go = ease(k);
+  const w = overRiver((u - CROSS_TIME) * RIVER_SPEED, l.seed, t);
+  const x = from.x + (w.x - from.x) * go;
+  const z = from.z + (w.z - from.z) * go;
+  const y = w.y + (Math.max(from.y, 24) + 2 * Math.sin(k * 3.1416) - w.y) * (1 - ease(clamp((k - 0.68) / 0.32, 0, 1)));
+  // the breeze takes hold of it little by little
+  const held = 1 - ease(clamp(u / 16, 0, 1));
+  return { ...p, x: x + (p.x - x) * held, y: y + (p.y - y) * held, z: z + (p.z - z) * held };
+}
+
+/** The first part of the flight, up over the terrace. */
+function rising(l: Pick<Lantern, 'x' | 'y' | 'z' | 'seed'>, t: number): LanternPose {
   const s = l.seed * 6.283;
   const full = ease(clamp(t / FILL_TIME, 0, 1));
   const up = Math.max(0, t - FILL_TIME);
@@ -58,9 +114,22 @@ export function lanternAt(l: Pick<Lantern, 'x' | 'y' | 'z' | 'seed'>, t: number)
     tiltZ: Math.sin(t * 0.7 + s * 1.3) * 0.08 * sway,
     turn: s + up * 0.09,
     full,
-    glow: ease(clamp((t - 0.35) / 1.4, 0, 1)) * (1 - ease(clamp((t - (LANTERN_LIFE - 16)) / 15, 0, 1))),
+    glow: ease(clamp((t - 0.35) / 1.4, 0, 1)) * (1 - ease(clamp((t - (LANTERN_LIFE - 13)) / 12, 0, 1))),
     scale: 0.42 + 0.36 * full,
   };
+}
+
+/** Lanterns that are always out over the river, in the same places for everyone. `clock`: the time of day in ms. */
+export const HOUSE_LANTERNS = 6;
+export function houseLantern(i: number, clock: number): LanternPose & { seed: number } {
+  const seed = (i * 0.61803 + 0.13) % 1;
+  const lap = RIVER_REACH + 6;
+  const sec = clock / 1000;
+  const s = (sec * 0.34 + (i / HOUSE_LANTERNS) * lap) % lap;
+  const t = sec % 6283;
+  const p = overRiver(s, seed, t);
+  const g = seed * 6.283;
+  return { ...p, tiltX: Math.cos(t * 0.8 + g) * 0.06, tiltZ: Math.sin(t * 0.7 + g * 1.3) * 0.07, turn: g + ((t * 0.07) % 6.283), full: 1, glow: 0.92 * ease(clamp(s / 5, 0, 1)) * (1 - ease(clamp((s - (RIVER_REACH - 7)) / 7, 0, 1))), scale: 0.72, seed };
 }
 
 /** A tidy, short wish. */

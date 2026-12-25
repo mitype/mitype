@@ -1,5 +1,5 @@
 // The sky over the terrace: dusk colours, thin cloud, a faint Milky Way, a
-// crescent moon, and stars.
+// the moon as it is tonight, and stars.
 //
 // The bright stars are the real ones, at their real places in the sky with
 // their real brightness and colour, turned the way they stand over Las Vegas
@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { seededRandom } from './lobbyMath';
+import { METEOR_GLSL, moonSun } from './nightSky';
 
 /** Right ascension (hours), declination (degrees), magnitude, colour (B minus V). */
 const BRIGHT: ReadonlyArray<readonly [number, number, number, number]> = [
@@ -229,13 +230,14 @@ export function skyMaterial(low: boolean): THREE.ShaderMaterial {
     depthWrite: false,
     toneMapped: false,
     uniforms: {
-      t: { value: 0 }, shoot: { value: -1 },
+      t: { value: 0 }, shoot: { value: -1 }, shootA: { value: new THREE.Vector3(1, 0, 0) }, shootB: { value: new THREE.Vector3(0, 1, 0) }, moonLit: { value: new THREE.Vector3(...moonSun(new Date())) },
       gx: { value: x }, gy: { value: y }, gn: { value: n }, galaxy: { value: milkyWay(low) }, moon: { value: moon },
     },
     vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform float t; uniform float shoot; uniform vec3 gx; uniform vec3 gy; uniform vec3 gn; uniform vec3 moon; uniform sampler2D galaxy; varying vec3 d;
+      uniform float t; uniform float shoot; uniform vec3 shootA; uniform vec3 shootB; uniform vec3 moonLit; uniform vec3 gx; uniform vec3 gy; uniform vec3 gn; uniform vec3 moon; uniform sampler2D galaxy; varying vec3 d;
       ${NOISE}
+      ${METEOR_GLSL}
       void main() {
         vec3 r = normalize(d);
         float y = r.y;
@@ -262,7 +264,7 @@ export function skyMaterial(low: boolean): THREE.ShaderMaterial {
         cl *= smoothstep(0.03, 0.12, y) * (1.0 - smoothstep(0.2, 0.42, y));
         c = mix(c, mix(vec3(0.055, 0.05, 0.13), vec3(0.72, 0.25, 0.27), warm), cl * 0.5);
 
-        // a crescent moon, with earthshine on its dark side and a little haze round it
+        // the moon as it is tonight, with earthshine on its dark side and a little haze round it
         float R = 0.034;
         vec3 mr = normalize(cross(moon, vec3(0.0, 1.0, 0.0)));
         vec3 mu = cross(mr, moon);
@@ -271,7 +273,7 @@ export function skyMaterial(low: boolean): THREE.ShaderMaterial {
         float q2 = dot(q, q);
         if (q2 < 1.1 && front > 0.5) {
           vec3 n3 = vec3(q, sqrt(max(1.0 - q2, 0.0)));
-          float lit = smoothstep(-0.02, 0.22, dot(n3, normalize(vec3(0.80, -0.36, -0.48))));
+          float lit = smoothstep(-0.02, 0.22, dot(n3, moonLit));
           float sea = 0.72 + 0.42 * fbm(q * 2.3 + 3.0) - 0.22 * smoothstep(0.5, 0.75, fbm(q * 1.4 + 8.0));
           float edge = smoothstep(1.0, 0.93, sqrt(q2));
           c = mix(c, vec3(0.030, 0.036, 0.062) * sea + lit * sea * vec3(2.3, 2.15, 1.8), edge);
@@ -279,16 +281,7 @@ export function skyMaterial(low: boolean): THREE.ShaderMaterial {
         c += front * exp(-length(q) * 0.62) * vec3(0.10, 0.105, 0.135) + front * exp(-length(q) * 0.16) * vec3(0.012, 0.014, 0.024);
 
         // now and then, a shooting star
-        if (shoot >= 0.0 && shoot < 1.0) {
-          vec3 a = normalize(vec3(0.55, 0.62, -0.5)), b = normalize(vec3(0.9, 0.34, 0.1));
-          vec3 head = normalize(mix(a, b, shoot));
-          vec3 dir = normalize(b - a);
-          vec3 s = r - head;
-          float back = dot(s, -dir);
-          float side = length(s + dir * back);
-          float tail = smoothstep(0.24, 0.0, back) * step(0.0, back);
-          c += smoothstep(0.0030 * (0.3 + tail), 0.0, side) * tail * tail * sin(shoot * 3.14) * vec3(2.4, 2.5, 2.7);
-        }
+        c += meteor(r);
 
         // desert mountains on the horizon
         float a2 = atan(-r.z, -r.x);

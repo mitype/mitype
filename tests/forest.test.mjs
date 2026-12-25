@@ -271,3 +271,66 @@ test('the club music is gone by the glowing forest', () => {
 test('the underpasses leave room for heads', () => {
   for (const u of path.UNDERPASSES) for (let i = u.from; i <= u.to; i++) assert.ok(RIVER_LINE[i].w > 2.9);
 });
+test('the gentle giant comes once on every ride, passes right under the canoe, and is never where the river is walled in', async () => {
+  const g = await import('../app/lobby/forestGiant.ts').catch(() => null);
+  if (!g) return; // needs the 3D library
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) seen.add(g.giantPlace(`ride-${i}-x`));
+  assert.equal(seen.size, 2);
+  let was = -99;
+  for (let t = 0; t <= g.GIANT_TIME; t += 0.25) { const a = g.giantAhead(t); assert.ok(a > was); was = a; }
+  assert.ok(g.giantAhead(0) < -6 && g.giantAhead(g.GIANT_TIME) > 18);
+  for (const slot of [0, 1]) for (const id of seen) {
+    const from = id; const to = id + 1.55 * g.GIANT_TIME;
+    assert.ok(to < path.canoeTrack(slot).length - 12, `${id} ends too near the dock`);
+  }
+});
+test('the moon and the meteor showers follow the real calendar', async () => {
+  const sky = await import('../app/lobby/nightSky.ts');
+  const lit = (s) => sky.moonLight(new Date(s));
+  assert.ok(lit('2026-12-24T01:30Z') > 0.99);   // full moon
+  assert.ok(lit('2027-01-07T20:24Z') < 0.01);   // new moon
+  assert.ok(Math.abs(lit('2027-01-15T20:34Z') - 0.5) < 0.04);   // first quarter
+  assert.ok(sky.moonSun(new Date('2027-01-15T20:34Z'))[0] > 0.8);   // lit on the right
+  assert.equal(sky.showerOn(new Date(2027, 7, 12, 22))?.name, 'Perseids');
+  assert.equal(sky.showerOn(new Date(2027, 7, 14, 2))?.name, 'Perseids');   // past midnight is still that night
+  assert.equal(sky.showerOn(new Date(2027, 5, 20, 22)), null);
+  for (const every of [5, 47]) for (let t = 0; t < 600; t += 0.1) { const m = sky.meteorAt(t, every); assert.ok(m.k < 1); assert.ok(m.from[1] > 0.4 && Math.abs(Math.hypot(...m.to) - 1) < 1e-6); }
+});
+test('a canoe selfie is the same picture for everyone aboard, story shaped, with room for its buttons', async () => {
+  const s = await import('../app/lobby/selfie.ts');
+  const { Canoes } = boats; assert.ok(Canoes);
+  const shot = s.plan('a-1', [{ who: 'ann', seat: 'canoe-0-1' }, { who: 'bob', seat: 'canoe-0-0' }]);
+  assert.equal(shot.dir, -1);   // ann sits behind, so the camera is at the back and both turn to it
+  assert.equal(s.plan('a-2', [{ who: 'bob', seat: 'canoe-0-0' }, { who: 'ann', seat: 'canoe-0-1' }]).dir, 1);
+  assert.equal(s.plan('a-3', [{ who: 'ann', seat: 'canoe-1-2' }]).dir, 1);
+  assert.equal(s.plan('a-4', [{ who: 'ann', seat: 'sofa-1' }]), null);
+  const msg = { t: 'selfie', k: 'start', id: shot.id, s: shot.seat, p: shot.people, d: shot.dir };
+  assert.deepEqual(s.selfieFrom(msg, 'ann', 'bob'), shot);
+  assert.equal(s.selfieFrom(msg, 'eve', 'bob'), null);            // not hers to start
+  assert.equal(s.selfieFrom(msg, 'ann', 'eve'), null);            // not in it
+  assert.equal(s.selfieFrom({ ...msg, d: 3 }, 'ann', 'bob'), null);
+  assert.equal(s.selfieFrom({ ...msg, p: ['ann', 7] }, 'ann', 'bob'), null);
+  // nobody sits outside the canoe or inside someone else, and everyone faces the camera
+  for (const people of [['ann'], ['ann', 'bob'], ['ann', 'bob', 'cat'], ['ann', 'bob', 'cat', 'dan']]) for (const slot of [0, 1]) {
+    const seats = people.map((who, i) => ({ who, seat: `canoe-${slot}-${i}` }));
+    if (slot === 0 && people.length > 2) continue;
+    const p = s.plan('x', seats); const lens = s.lensOf(p, 1000, 1);
+    const at = people.map((w) => s.placeOf(p, w, 1000, 1));
+    for (const a of at) {
+      const dx = lens.x - a.x; const dz = lens.z - a.z; const l = Math.hypot(dx, dz);
+      assert.ok(l > 0.7 && l < 2.4);
+      assert.ok((Math.sin(a.r) * dx + Math.cos(a.r) * dz) / l > 0.8, 'faces the camera');
+      assert.ok(a.hold !== a.peace);
+    }
+    assert.equal(at.filter((a) => a.hold).length, 1);
+    for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) assert.ok(Math.hypot(at[i].x - at[j].x, at[i].z - at[j].z) > 0.36);
+  }
+  assert.equal(s.placeOf(shot, 'eve', 0, 0), null);
+  assert.equal(s.PHOTO.w / s.PHOTO.h, 9 / 16);
+  for (const [w, h] of [[390, 844], [360, 640], [768, 1024], [1440, 900], [844, 390]]) {
+    const v = s.windowOn(w, h);
+    assert.ok(Math.abs(v.w / v.h - 9 / 16) < 1e-9 && v.w <= w && (h - v.h) / 2 >= Math.min(74, h * 0.114));
+    assert.ok(s.screenFov(w, h) > s.SELFIE_FOV && s.screenFov(w, h) < 100);
+  }
+});

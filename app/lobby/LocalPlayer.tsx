@@ -22,6 +22,7 @@ import type { SelfState } from './Club';
 import { bob, canoes, isCanoeSeat, type CanoeStage } from './canoes';
 import { CANOE_SEAT, DOCK, WATER_Y, inForest } from './forestPath';
 import { gateOpen } from './forestState';
+import { lensOf, placeOf, screenFov, selfie } from './selfie';
 import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
 import { makeDrink } from './houseDrink';
@@ -159,6 +160,7 @@ function turnToward(a: number, b: number, k: number): number {
   return wrapAngle(a + wrapAngle(b - a) * k);
 }
 
+const lens = new THREE.Vector3();
 const SEAT_RING_COLOR = new THREE.Color('#7fe3ff').multiplyScalar(2.2);
 const FLOOR = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const MUG_OFFSET = new THREE.Vector3(0.25, -0.25, -0.5);
@@ -371,7 +373,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
       const m = bob(1.7, state.clock.elapsedTime);
       seat.current = { ...was, x: at.x, z: at.z, r: at.r, height: WATER_Y + CANOE_SEAT + m.y };
       look.yaw = wrapAngle(look.yaw + wrapAngle(at.r - was.r));
-      if (canoe === 'riding') acts.sitRequest = false;
+      if (canoe === 'riding' || selfie.now) acts.sitRequest = false;
     }
 
     // Sit down, or stand up.
@@ -477,7 +479,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     let kind: ShowKind | null = null;
     if (inStudio) kind = 'studio';
     else if (dancing.current) kind = 'dance';
-    else if (gesture >= 1 && gesture <= 3) kind = sitting ? 'seated' : 'gesture';
+    else if (gesture === 5 || (gesture >= 1 && gesture <= 3)) kind = sitting ? 'seated' : 'gesture';
     // Hold the view a moment after a gesture ends, so you see it finish.
     if (kind) {
       sh.kind = kind;
@@ -524,9 +526,27 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     // camera steps out, your character holds it instead.
     fig.d = drink.current && out > 0.5;
 
+    // In a selfie: everyone leans in, and the view is the camera's.
+    const snap = selfie.now;
+    const spot = snap && canoe ? placeOf(snap, userId, now, state.clock.elapsedTime) : null;
+    if (snap && spot && sb) {
+      const l = lensOf(snap, now, state.clock.elapsedTime);
+      sb.position.set(spot.x, spot.y - CANOE_SIT, spot.z);
+      sb.rotation.set(0, spot.r, 0);
+      fig.a = 's'; fig.h = CANOE_SIT; fig.g = 0; fig.m = false; fig.d = false;
+      fig.pose = { peace: spot.peace, hold: spot.hold, lens: lens.set(l.x, l.y, l.z), lean: spot.lean, tilt: spot.tilt };
+      selfView.head = true;
+      cam.position.copy(lens);
+      cam.lookAt(l.tx, l.ty, l.tz);
+      const pc = cam as THREE.PerspectiveCamera;
+      pc.fov = screenFov(state.size.width, state.size.height);
+      pc.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+    } else fig.pose = null;
+
     // The drink in hand, lower right of the view.
     if (mug.current) {
-      mug.current.visible = drink.current && out < 0.5;
+      mug.current.visible = drink.current && out < 0.5 && !spot;
       if (drink.current) {
         // Keep the drink inside the view on any screen shape: a fixed offset fell
         // off the bottom of wide screens (their view is short) and the right edge of tall ones.
@@ -703,7 +723,7 @@ export function LocalPlayer({ userId, look, studio, spawn, lookRef, actionsRef, 
     // Send the pose a few times a second while moving, and a heartbeat when still.
     if (now - sent.current.at < POSE_SEND_MS) return;
     const pose = sitting
-      ? encodePose(sitting.x, sitting.z, sitting.r, 's', { drink: drink.current, gesture, seatHeight: sitting.height })
+      ? encodePose(sitting.x, sitting.z, sitting.r, 's', { drink: drink.current, gesture: spot ? 5 : gesture, seatHeight: sitting.height })
       : encodePose(pos.x, pos.z, bodyYawFromCamera(look.yaw), running ? 'r' : walking ? 'w' : 'i', {
         drink: drink.current, gesture, dance: dancing.current, danceStyle: danceStyle.current,
       });

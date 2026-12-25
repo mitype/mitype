@@ -20,11 +20,12 @@ import { HumanFigure, type FigureState } from './Avatar';
 import { DANCES, GESTURES, characterFor, damp } from './lobbyMath';
 import { CHARACTER_PARTS, LOOK_SLOTS, lookKey, type Look } from './avatarLook';
 import { makeDrink, makeMug } from './houseDrink';
+import { Hands, type Posture } from './handPose';
 import { addLookGear, disposeGear } from './lookGear';
 
 const FULL_GESTURES = ['wave', 'clap', 'cheer', 'talk'] as const;
 /** Gestures whose clips were recorded seated: used on the upper body only, never as a whole body move. */
-const UPPER_ONLY: ReadonlySet<string> = new Set(['talk']);
+const UPPER_ONLY: ReadonlySet<string> = new Set(['talk', 'peace']);
 const CLIP_NAMES = ['idle', 'walk', 'run', 'sit', ...DANCES, ...FULL_GESTURES, 'drink'] as const;
 const ANIM_URLS = CLIP_NAMES.map((n) => `/lobby/anims/${n}.glb`);
 const characterUrl = (name: string) => `/lobby/characters/${name}.glb`;
@@ -352,6 +353,9 @@ export interface FigureExtras {
   after?: (model: THREE.Object3D, dt: number, time: number) => void;
 }
 
+/** The peace sign from the Moves menu. */
+const PEACE: Posture = { peace: 'Right', hold: null, lens: null, lean: 0, tilt: 0 };
+
 /** One animated character: its own copy of the model, mixer and actions. */
 class Rig {
   readonly root: THREE.Group;
@@ -368,6 +372,9 @@ class Rig {
   private lift = 0;
   private readonly tmp = new THREE.Vector3();
 
+  private readonly hands: Hands;
+  private handK = 0;
+  private posture: Posture = { ...PEACE };
   private readonly after: FigureExtras['after'];
   /** Hair styles, hats, glasses and neckwear hung on this figure. */
   private gear: THREE.Object3D[] = [];
@@ -380,6 +387,7 @@ class Rig {
 
   constructor(source: THREE.Object3D, clips: ClipSet, extras?: FigureExtras, look?: Look | null) {
     this.model = cloneSkinned(source);
+    this.hands = new Hands(this.model);
     if (look) this.gear = applyLook(this.model, look);
     this.after = extras?.after;
     if (extras?.dress) {
@@ -456,6 +464,7 @@ class Rig {
    */
   update(dt: number, s: FigureState, distance: number) {
     this.frame++;
+    if (s.pose) distance = 0;
     this.pending += dt;
     if (distance > 11 && this.frame % 2 === 1) return;
     dt = this.pending;
@@ -528,6 +537,12 @@ class Rig {
         bone.quaternion.slerp(this.tmpQ, w);
       }
     }
+    // a peace sign, or a place in a selfie
+    const wantHands = s.pose ? 1 : gesture === 'peace' ? 1 : 0;
+    if (s.pose) this.posture = s.pose; else if (wantHands) this.posture = PEACE;
+    this.handK += (wantHands - this.handK) * damp(7, dt);
+    if (this.handK > 0.995 && wantHands) this.handK = 1;
+    this.hands.apply(this.posture, this.model, this.handK);
     this.time += dt;
     this.after?.(this.model, dt, this.time);
   }

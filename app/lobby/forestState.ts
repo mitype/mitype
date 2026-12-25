@@ -2,6 +2,8 @@
 // (the gate, the player, the lights on people, the sound). One small object;
 // Forest.tsx writes it and everyone else only reads it.
 
+import type { PerspectiveCamera } from 'three';
+
 export const forest = {
   /** Grown and ready to walk into. */
   ready: false,
@@ -13,6 +15,16 @@ export const forest = {
   warming: false,
   /** One of each canoe, built and waiting (for the same reason). */
   fleet: null as object[] | null,
+  /** A step of that is being drawn just now: this frame says nothing about the device. */
+  hitch: false,
+  /** You are at the gate and it is still opening. */
+  waiting: false,
+  /** People near you (x, z), kept by the voice timer, so the plants can answer them too. */
+  near: [] as Array<[number, number]>,
+  /** Someone in your canoe is talking (0 to 1). */
+  talk: 0,
+  /** Draws the forest's moving parts and the water again for another camera, in the same frame (the selfie). */
+  again: null as ((camera: PerspectiveCamera, px: number) => void) | null,
   /** It could not load on this device: the gate stays shut. */
   failed: false,
   /** Light on people: a soft part and a stronger part with its direction (set each frame while you are inside). */

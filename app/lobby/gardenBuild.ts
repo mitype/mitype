@@ -482,8 +482,8 @@ export function buildTerrace(low: boolean): Terrace {
   for (const s of STRINGS) hard.add(limb([0, 0.25, 0.5, 0.75, 1].map((t) => onString(s, t)), 0.007, 0.007, 3, 14), new THREE.Matrix4(), C('#2a2422'));
 
   // the ring that carries the orbs, hung from the tree
-  // each string is tied to a hook under the eave
-  for (const s of STRINGS) if (s.a[0] === 12.95) hard.box(s.a[0], 4.13, s.a[2], 0.012, 0.17, 0.012, C('#2a2422'));
+  // each string is screwed to the underside of the eave
+  for (const s of STRINGS) if (s.a[0] === 12.95) hard.add(new THREE.CylinderGeometry(0.022, 0.03, 0.03, 12), place(s.a[0], 4.195, s.a[2]), C('#2a2422'));
   hard.add(new THREE.TorusGeometry(ORB_RING.r, 0.028, 8, 48), place(ORB_RING.x, ORB_RING.y, ORB_RING.z, Math.PI / 2), C('#3a3432'), { wrap: 0.4 });
   for (const o of ORBS) hard.add(limb([V(o.x, ORB_RING.y, o.z), V(o.x, (ORB_RING.y + o.y + o.r) / 2, o.z), V(o.x, o.y + o.r, o.z)], 0.006, 0.006, 3, 2), new THREE.Matrix4(), C('#2a2422'));
   for (let i = 0; i < 3; i++) {
@@ -558,8 +558,8 @@ export function buildTerrace(low: boolean): Terrace {
   const PAPERS = ['#fbf1dc', '#f8e3c2', '#f6d6c2', '#f3ece2'];
   const paper = (m: THREE.Matrix4, s: number, lit = 0) => waiting.add(paperGeometry(low ? 24 : 40, low ? 10 : 16, 7, 0.17), m.scale(V(s, s, s)), C(PAPERS[Math.floor(rand() * PAPERS.length)], 0.8), { wrap: 0.6, glow: C('#ff8a3a', lit) });
   const hoop = (m: THREE.Matrix4, s: number) => hard.add(new THREE.TorusGeometry(0.158 * s, 0.009 * s + 0.002, 5, 20), m.multiply(place(0, 0.006, 0, Math.PI / 2)), C('#6e4526'), { wrap: 0.3 });
-  for (let i = 0; i < 4; i++) paper(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05, 0, rand() * 0.6), 0.5);
-  for (let i = 0; i < 3; i++) paper(onStand(-0.36 + i * 0.36, 0.38, 0.03, 0, rand() * 0.6), 0.6);
+  for (let i = 0; i < 4; i++) paper(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05, 0, rand() * 0.6), 0.5, i === 1 ? 0.16 : 0.035);
+  for (let i = 0; i < 3; i++) paper(onStand(-0.36 + i * 0.36, 0.38, 0.03, 0, rand() * 0.6), 0.6, 0.03);
   for (let i = 0; i < 4; i++) hoop(onStand(-0.42 + i * 0.28, 0.88, 0.02 + (i % 2) * 0.05), 0.5);
   for (let i = 0; i < 3; i++) hoop(onStand(-0.36 + i * 0.36, 0.38, 0.03), 0.6);
   for (const x of [-0.36, 0.36]) {
@@ -771,7 +771,7 @@ export function buildTerrace(low: boolean): Terrace {
 
   // --- bulbs --------------------------------------------------------------------
   const bulbs = keep(bulbMaterial());
-  const glass = keep(new THREE.LatheGeometry([[0.001, -0.062], [0.018, -0.056], [0.029, -0.036], [0.031, -0.018], [0.024, 0.008], [0.014, 0.026], [0.011, 0.034]].map(([x, y]) => new THREE.Vector2(x, y)), low ? 12 : 20));
+  const glass = keep(new THREE.LatheGeometry(new THREE.SplineCurve([[0.0005, -0.062], [0.013, -0.0595], [0.025, -0.049], [0.031, -0.030], [0.030, -0.012], [0.022, 0.010], [0.0135, 0.026], [0.011, 0.034]].map(([x, y]) => new THREE.Vector2(x, y))).getPoints(low ? 12 : 20), low ? 14 : 24));
   const cap = keep(new THREE.CylinderGeometry(0.012, 0.015, 0.045, 7));
   const spots: THREE.Matrix4[] = [];
   for (const s of STRINGS) {

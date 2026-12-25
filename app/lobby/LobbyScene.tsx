@@ -49,7 +49,11 @@ import { gardenSound } from './gardenAudio';
 import { PERKS } from './clubPerks';
 import { canoes, CANOE_SEATS } from './canoes';
 import { CanoeHud } from './CanoeHud';
+import { SelfieCam } from './SelfieCam';
+import { SelfieHud, finishPhoto } from './SelfieHud';
+import { COUNT_MS, plan, selfie, selfieFrom, type Selfie } from './selfie';
 import { forest } from './forestState';
+import { showerOn } from './nightSky';
 import { DOCK, inCanoe, inForest, sameCanoe } from './forestPath';
 import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
 import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, WishPanel, type DrinkChoice, type Toast } from './ClubSocial';
@@ -77,7 +81,8 @@ function NoGarden({ onReady }: { onReady?: () => void }) {
   useEffect(() => { onReady?.(); }, [onReady]);
   return null;
 }
-const Garden = lazy((): Promise<GardenModule> => import('./Garden').catch(() => ({ default: NoGarden })));
+const loadGarden = (): Promise<GardenModule> => import('./Garden').catch(() => ({ default: NoGarden }));
+const Garden = lazy(loadGarden);
 
 const TOUCH_TIPS = [
   'Drag anywhere to look around.',
@@ -168,11 +173,14 @@ function trustShaders({ gl }: { gl: THREE.WebGLRenderer }) { if (process.env.NOD
 /** Turns you round in your canoe seat, or back again. */
 function turnInSeat(round: boolean) { canoes.turned = round; }
 
+/** Everyone in the canoe reads the selfie from here (see selfie.ts). */
+function setSelfie(s: Selfie | null) { selfie.now = s; }
+
 /** Sits down, or stands up again (read by LocalPlayer on the next frame). */
 function requestSeat(acts: PlayerActions) { acts.sitRequest = true; }
 
 /** How long each gesture plays (wave, clap, cheer), in ms. */
-const GESTURE_MS = [0, 2600, 3200, 3000, 2600];
+const GESTURE_MS = [0, 2600, 3200, 3000, 2600, 3600];
 /** How long a speech bubble stays up. */
 const BUBBLE_MS = 7000;
 
@@ -194,12 +202,28 @@ function VoiceDriver({ voice, samples, selfRef }: {
         people.push({ id, distance: Math.hypot(s.pose.x - me.x, s.pose.z - me.z), hear: canHear(s.pose.x, s.pose.z, me.x, me.z) });
       }
       voice.update(people);
+      // the forest feels who is near, and your canoe's lamps warm while someone aboard talks
+      const wood = inForest(me.x, me.z);
+      const near: Array<[number, number]> = [];
+      let talk = voice.micState === 'on' && voice.micLevel() > 0.12 ? 1 : 0;
+      if (wood) {
+        for (const p of people) {
+          const s = samples.current.get(p.id);
+          if (!s || p.distance > 14 || !inForest(s.pose.x, s.pose.z)) continue;
+          if (near.length < 3) near.push([s.pose.x, s.pose.z]);
+          if (p.distance < 5 && voice.speaking(p.id)) talk = 1;
+        }
+      }
+      tellForest(near, wood ? talk : 0);
     };
     const timer = window.setInterval(tick, 400);
     return () => window.clearInterval(timer);
   }, [voice, samples, selfRef]);
   return null;
 }
+
+/** What the forest needs to know about people (read by Forest and Canoes3D). */
+function tellForest(near: Array<[number, number]>, talk: number) { forest.near = near; forest.talk = talk; }
 
 /** Local testing only: lets a test measure the scene from the console. */
 function DevHook() {
@@ -470,6 +494,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // First load, in order: the room, the garden, the people in it; then the
   // graphics card gets ready (SceneWarm); then drawing starts; then the room shows.
   const [mounted, setMounted] = useState(false);
+  // its code comes down alongside the people and furniture, not after them
+  useEffect(() => { void loadGarden(); }, []);
   const markMounted = useCallback(() => setMounted(true), []);
   const [gardenIn, setGardenIn] = useState(false);
   const markGarden = useCallback(() => setGardenIn(true), []);
@@ -748,13 +774,22 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [booth, setBooth] = useState<string | null>(null);
   // The forest is fetched the first time you step outside, and kept after that.
   const [wentOut, setWentOut] = useState(false);
+  const [gateWait, setGateWait] = useState(false);
+  const lookedUp = useRef(false);
   const [nearCanoe, setNearCanoe] = useState(false);
   const [aboard, setAboard] = useState({ slot: 0, n: 1 });
   useEffect(() => {
     const timer = window.setInterval(() => {
       const me = selfRef.current;
       setBooth(boothAt(me.x, me.z));
-      if (isOutside(me.x)) setWentOut(true);
+      // phones start on it as you walk toward the garden door
+      if (isOutside(me.x) || (me.x > 7.5 && Math.abs(me.z) < 6)) setWentOut(true);
+      setGateWait(isOutside(me.x) && !forest.ready && !forest.failed && Math.hypot(me.x - 30.15, me.z - 11.9) < 5);
+      if (isOutside(me.x) && !lookedUp.current) {
+        lookedUp.current = true;
+        const s = showerOn(new Date());
+        if (s) addToastRef.current({ text: `The ${s.name} meteor shower is out tonight. Look up and make a wish.`, tone: 'gold' }, 9000);
+      }
       if (inForest(me.x, me.z) && inCanoe(me.x, me.z)) {
         let n = 1;
         for (const s of samples.current.values()) if (performance.now() - s.at < STALE_MS && s.pose.a === 's' && inCanoe(s.pose.x, s.pose.z) && sameCanoe(s.pose.x, s.pose.z, me.x, me.z)) n++;
@@ -768,6 +803,13 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     }, 500);
     return () => window.clearInterval(timer);
   }, [samples]);
+
+  // A computer has room to get the forest ready quietly while you are still in the club.
+  useEffect(() => {
+    if (!roomReady || built !== 'high') return;
+    const t = window.setTimeout(() => setWentOut(true), 12000);
+    return () => window.clearTimeout(t);
+  }, [roomReady, built]);
 
   // Canoe rides: starting one, hearing about other people's, and repeating yours for people who have just arrived.
   useEffect(() => onGame((msg) => {
@@ -787,6 +829,77 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   }, [sendGame]);
   const startRide = () => { const m = canoes.leave(aboard.slot, userId, performance.now()); if (m) sendGame(m); };
   const rideAgain = () => { const m = canoes.again(userId, performance.now()); if (m) sendGame(m); };
+  // The canoe selfie: whoever presses the button holds the camera, and everyone aboard is in it.
+  const [shot, setShot] = useState<Selfie | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const showSelfie = useCallback((s: Selfie | null) => { setSelfie(s); setShot(s); setPhoto(null); setPhotoFailed(false); }, []);
+  const openSelfie = () => {
+    const seat = canoes.taken;
+    if (!seat) return;
+    const now = performance.now();
+    const slot = canoes.find(canoes.mine)?.slot ?? aboard.slot;
+    const others = [...samples.current.entries()]
+      .filter(([id, s]) => !isMitypeId(id) && now - s.at < STALE_MS && s.pose.a === 's' && inCanoe(s.pose.x, s.pose.z) && sameCanoe(s.pose.x, s.pose.z, selfRef.current.x, selfRef.current.z))
+      .map(([who]) => ({ who, seat: canoes.seatHeld(who) }))
+      .filter((p): p is { who: string; seat: string } => !!p.seat?.startsWith(`canoe-${slot}-`))
+      .sort((a, b) => (a.who < b.who ? -1 : 1)).slice(0, 3);
+    const s = plan(`${userId.slice(0, 8)}-${Math.floor(now)}`, [{ who: userId, seat }, ...others]);
+    if (!s) return;
+    setShowMoves(false);
+    setChatOpen(false);
+    showSelfie(s);
+    if (s.people.length > 1) sendGame({ t: 'selfie', k: 'start', id: s.id, s: s.seat, p: s.people, d: s.dir });
+  };
+  const snapSelfie = () => {
+    if (!shot || shot.at) return;
+    const s = { ...shot, at: performance.now() + COUNT_MS };
+    setSelfie(s); setShot(s); setPhotoFailed(false);
+    if (s.people.length > 1) sendGame({ t: 'selfie', k: 'go', id: s.id });
+  };
+  const retakeSelfie = () => {
+    if (!shot) return;
+    showSelfie({ ...shot, at: null });
+    if (shot.people.length > 1) sendGame({ t: 'selfie', k: 'again', id: shot.id });
+  };
+  const closeSelfie = () => {
+    if (shot && shot.holder === userId && shot.people.length > 1) sendGame({ t: 'selfie', k: 'end', id: shot.id });
+    showSelfie(null);
+  };
+  const keepPhoto = useCallback((picture: HTMLCanvasElement | null) => {
+    const again = () => { const s = selfie.now ? { ...selfie.now, at: null } : null; setSelfie(s); setShot(s); setPhotoFailed(true); };
+    if (!picture) { again(); return; }
+    finishPhoto(picture, new Date()).then((f) => { if (f) setPhoto(f); else again(); }).catch(again);
+  }, []);
+  useEffect(() => onGame((msg, from) => {
+    if (msg.t !== 'selfie') return;
+    const cur = selfie.now;
+    if (msg.k === 'start') {
+      const s = selfieFrom(msg, from, userId);
+      const p = samples.current.get(from);
+      // only from someone sitting in this canoe with you, and never over a photo you are looking at
+      if (!s || !p || !canoes.taken || (cur && cur.at) || studioRef.current) return;
+      const me = selfRef.current;
+      if (!inCanoe(p.pose.x, p.pose.z) || !sameCanoe(p.pose.x, p.pose.z, me.x, me.z)) return;
+      if (cur && cur.holder === userId) return;
+      showSelfie(s);
+      return;
+    }
+    if (!cur || cur.id !== msg.id || cur.holder !== from) return;
+    if (msg.k === 'go') { const s = { ...cur, at: performance.now() + COUNT_MS - 150 }; setSelfie(s); setShot(s); }
+    else if (msg.k === 'again') showSelfie({ ...cur, at: null });
+    // the photo you have stays yours until you close it
+    else if (msg.k === 'end' && !cur.at) showSelfie(null);
+  }), [onGame, userId, samples, showSelfie]);
+  // out of the canoe: no more selfie
+  const afloat = !!status.canoe;
+  useEffect(() => {
+    if (afloat || !selfie.now) return;
+    const t = window.setTimeout(() => showSelfie(null), 0);
+    return () => window.clearTimeout(t);
+  }, [afloat, showSelfie]);
+  useEffect(() => () => setSelfie(null), []);
+
   const stepOut = useCallback(() => requestSeat(actionsRef.current), []);
 
   // Quiet mode.
@@ -943,6 +1056,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           {wentOut && <Suspense fallback={null}><Forest quality={quality} built={built} selfRef={selfRef} /></Suspense>}
           <SceneReady onReady={markMounted} />
           <SceneWarm go={settled || waited} onWarm={markWarm} onShown={markReady} />
+          <SelfieCam onPhoto={keepPhoto} />
           <DevHook />
           <ClubColliders />
           <Effects quality={quality} />
@@ -966,9 +1080,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         </Canvas>
       </KeyboardControls>
 
-      <LookLayer lookRef={lookRef} disabled={!!session} />
+      <LookLayer lookRef={lookRef} disabled={!!session || !!shot} />
 
-      {!session && !studio && (
+      {!session && !studio && !shot && (
         <Joystick
           joystickMaxRadius={42}
           joystickWrapperStyle={JOYSTICK_WRAPPER}
@@ -1003,6 +1117,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         )}
         {link === 'connecting' && <span className="lb-chip">Connecting</span>}
         {booth && !studio && <span className="lb-chip so-booth">Private booth: only this booth hears you</span>}
+        {gateWait && !studio && <span className="lb-chip so-booth">The gate is opening</span>}
         {status.canoe === 'riding' && !studio && <span className="lb-chip so-booth">Private canoe</span>}
         {link === 'error' && (
           <span className="lb-chip">
@@ -1052,6 +1167,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
             <button type="button" role="menuitem" className="lb-move" onClick={() => gesture(1)}>Wave</button>
             <button type="button" role="menuitem" className="lb-move" onClick={() => gesture(2)}>Clap</button>
             <button type="button" role="menuitem" className="lb-move" onClick={() => gesture(3)}>Cheer</button>
+            <button type="button" role="menuitem" className="lb-move" onClick={() => gesture(5)}>Peace</button>
             {!status.seated && (
               <button type="button" role="menuitemcheckbox" className="lb-move" onClick={dance} aria-checked={status.dancing}>
                 {status.dancing ? 'Stop dancing' : 'Dance'}
@@ -1097,8 +1213,12 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         </button>
       </div>
 
-      {status.canoe && !studio && !session && (
-        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} onTurn={turnInSeat} />
+      {shot && !studio && (
+        <SelfieHud shot={shot} mine={shot.holder === userId} holderName={nameOf(shot.holder)} touch={touch} photo={photo} failed={photoFailed} onSnap={snapSelfie} onRetake={retakeSelfie} onClose={closeSelfie} />
+      )}
+
+      {status.canoe && !studio && !session && !shot && (
+        <CanoeHud stage={status.canoe} slot={aboard.slot} aboard={aboard.n} onStart={startRide} onAgain={rideAgain} onLeave={stepOut} onTurn={turnInSeat} onSelfie={openSelfie} />
       )}
 
       <Toasts items={toasts} onClose={closeToast} />

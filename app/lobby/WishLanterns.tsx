@@ -10,11 +10,13 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { canvas, toTexture } from './atriumTextures';
 import { terraceHeightAt } from './gardenLayout';
-import { LANTERN_LIFE, MAX_LANTERNS, lanternAt, wishLines, type Lantern } from './wishes';
+import { forest } from './forestState';
+import { HOUSE_LANTERNS, LANTERN_LIFE, MAX_LANTERNS, houseLantern, lanternAt, wishLines, type Lantern, type LanternPose } from './wishes';
 
 /** The lanterns in the air, and what you wrote on yours. */
 export interface Sky { lanterns: Lantern[]; wish: { id: string; text: string } | null }
 
+const MOST = MAX_LANTERNS + HOUSE_LANTERNS;
 const HEIGHT = 0.66;
 const HALF = 0.21;
 
@@ -211,8 +213,8 @@ function inkTexture(text: string): THREE.Texture {
 }
 
 function instanced(g: THREE.BufferGeometry, m: THREE.Material): THREE.InstancedMesh {
-  g.setAttribute('state', new THREE.InstancedBufferAttribute(new Float32Array(MAX_LANTERNS * 3), 3));
-  const mesh = new THREE.InstancedMesh(g, m, MAX_LANTERNS);
+  g.setAttribute('state', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3));
+  const mesh = new THREE.InstancedMesh(g, m, MOST);
   mesh.count = 0;
   mesh.frustumCulled = false;
   mesh.userData.noBake = true;
@@ -221,7 +223,7 @@ function instanced(g: THREE.BufferGeometry, m: THREE.Material): THREE.InstancedM
 
 function build() {
   const paper = instanced(paperGeometry(), paperMaterial(null));
-  const frame = new THREE.InstancedMesh(frameGeometry(), new THREE.MeshBasicMaterial({ color: '#5a3416' }), MAX_LANTERNS);
+  const frame = new THREE.InstancedMesh(frameGeometry(), new THREE.MeshBasicMaterial({ color: '#5a3416' }), MOST);
   frame.count = 0;
   frame.frustumCulled = false;
   frame.userData.noBake = true;
@@ -236,6 +238,8 @@ function build() {
   mine.userData.noBake = true;
   const group = new THREE.Group();
   group.add(paper, frame, flame, pool, mine);
+  // still drawn deep in the forest, when the rest of the terrace is not
+  group.userData.unveiled = true;
   return { group, paper, frame, flame, pool, mine, inkFor: { id: '' } };
 }
 type Rig = ReturnType<typeof build>;
@@ -267,14 +271,22 @@ function fly(rig: Rig, sky: Sky, now: number, time: number) {
   let count = 0;
   let pools = 0;
   let written = false;
+  const all: Array<{ id: string; seed: number; p: LanternPose }> = [];
   for (const l of sky.lanterns) {
     const age = (now - l.at) / 1000;
-    if (age < 0 || age > LANTERN_LIFE) continue;
-    const p = lanternAt(l, age);
+    if (age >= 0 && age <= LANTERN_LIFE) all.push({ id: l.id, seed: l.seed, p: lanternAt(l, age) });
+  }
+  // a few are always out over the river
+  if (forest.here > 0) {
+    const clock = Date.now();
+    for (let i = 0; i < HOUSE_LANTERNS; i++) { const p = houseLantern(i, clock); all.push({ id: '', seed: p.seed, p }); }
+  }
+  for (const l of all) {
+    const p = l.p;
     P.set(p.x, p.y, p.z);
     Q.setFromEuler(E.set(p.tiltX, p.turn, p.tiltZ, 'YXZ'));
     M.compose(P, Q, S.setScalar(p.scale));
-    if (rig.inkFor.id === l.id) {
+    if (l.id && rig.inkFor.id === l.id) {
       written = true;
       rig.mine.matrixAutoUpdate = false;
       rig.mine.matrix.copy(M);
@@ -288,7 +300,7 @@ function fly(rig: Rig, sky: Sky, now: number, time: number) {
     setState(rig.flame, count++, p.full, p.glow, l.seed);
     const floor = terraceHeightAt(p.x, p.z);
     const above = p.y - floor;
-    if (above < 5) {
+    if (above < 5 && p.z < 11) {
       const reach = 1.8 + above * 1.1;
       M.compose(P.set(p.x, floor + 0.015, p.z), FLAT, S.set(reach * 2, 1, reach * 2));
       rig.pool.setMatrixAt(pools, M);
@@ -323,9 +335,10 @@ export function WishLanterns({ sky }: { sky: MutableRefObject<Sky> }) {
   const idle = useRef(false);
   useFrame(({ clock }) => {
     // nothing in the air: nothing to do
-    if (sky.current.lanterns.length === 0 && idle.current) return;
+    const none = sky.current.lanterns.length === 0 && forest.here <= 0;
+    if (none && idle.current) return;
     fly(rig, sky.current, performance.now(), clock.elapsedTime);
-    idle.current = sky.current.lanterns.length === 0;
+    idle.current = none;
   });
   return <primitive object={rig.group} />;
 }

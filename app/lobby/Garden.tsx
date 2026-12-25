@@ -13,6 +13,7 @@ import type { Quality, SelfState } from './Club';
 import { buildTerrace, ORBS, type Terrace } from './gardenBuild';
 import { DECK, FIRE, GATE, terraceHeightAt } from './gardenLayout';
 import { forest } from './forestState';
+import { ORDINARY_EVERY, meteorAt, showerOn } from './nightSky';
 import { PLANT_LAYER } from './gardenPlants';
 import { NOISE, skyMaterial, starField, starMaterial } from './gardenSky';
 import { GardenSound, gardenSound, musicOutside } from './gardenAudio';
@@ -240,9 +241,13 @@ function follow(g: THREE.Object3D | null, camera: THREE.Camera) {
   if (g) g.position.set(camera.position.x, 0, camera.position.z);
 }
 
-/** Seconds between shooting stars, and how long one takes. */
-const STAR_EVERY = 47;
-const STAR_TIME = 0.9;
+/** Seconds between shooting stars: many more on the nights of a meteor shower. */
+const starsEvery = () => showerOn(new Date())?.every ?? ORDINARY_EVERY;
+function shootingStar(m: THREE.ShaderMaterial, t: number, every: number) {
+  const s = meteorAt(t, every);
+  m.uniforms.shoot.value = s.k;
+  if (s.k >= 0) { m.uniforms.shootA.value.set(...s.from); m.uniforms.shootB.value.set(...s.to); }
+}
 
 export default function Garden({ quality, selfRef, sky, onReady }: { quality: Quality; selfRef: MutableRefObject<SelfState>; sky: MutableRefObject<Sky>; onReady?: () => void }) {
   const low = quality === 'low';
@@ -256,6 +261,7 @@ export default function Garden({ quality, selfRef, sky, onReady }: { quality: Qu
     ORBS.forEach((o, i) => orbs.setMatrixAt(i, new THREE.Matrix4().makeScale(o.r, o.r, o.r).setPosition(o.x, o.y, o.z)));
     orbs.computeBoundingSphere();
     return {
+      every: starsEvery(),
       sky: skyMaterial(low), dome: new THREE.SphereGeometry(95, 32, 20),
       star: starMaterial(), stars: starField(low),
       flame: flameMaterial(), flames: flameGeometry(low),
@@ -306,8 +312,7 @@ export default function Garden({ quality, selfRef, sky, onReady }: { quality: Qu
     setTime(fx.star, t);
     setUniform(fx.star, 'dpr', gl.getPixelRatio());
     follow(heavens.current, camera);
-    const s = t % STAR_EVERY;
-    setUniform(fx.sky, 'shoot', s < STAR_TIME ? s / STAR_TIME : -1);
+    shootingStar(fx.sky, t, fx.every);
     setTime(fx.flame, t);
     setUniform(fx.flame, 'beat', beat.current);
     setTime(fx.orbs.material as THREE.ShaderMaterial, t);

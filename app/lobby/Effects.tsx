@@ -14,6 +14,7 @@ import { useEffect, useMemo } from 'react';
 import { BlendFunction, Effect, ToneMappingMode } from 'postprocessing';
 import { Vector2 } from 'three';
 import type { Quality } from './Club';
+import { keepComposer } from './SelfieCam';
 
 const FRINGE = new Vector2(0.0005, 0.0004);
 
@@ -45,7 +46,7 @@ export function Effects({ quality }: { quality: Quality }) {
 
   if (quality === 'high') {
     return (
-      <EffectComposer multisampling={4}>
+      <EffectComposer ref={keepComposer} multisampling={4}>
         <N8AO halfRes aoRadius={0.8} intensity={1.5} distanceFalloff={1.2} quality="medium" />
         {bloom}
         <ChromaticAberration offset={FRINGE} radialModulation modulationOffset={0.45} />
@@ -57,7 +58,7 @@ export function Effects({ quality }: { quality: Quality }) {
     );
   }
   return (
-    <EffectComposer multisampling={0}>
+    <EffectComposer ref={keepComposer} multisampling={0}>
       {bloom}
       {grade}
       {vignette}

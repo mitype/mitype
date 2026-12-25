@@ -1073,3 +1073,39 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
 /* the Club menu covers this corner: its buttons wait underneath */
 .lb-root:has(.so-menu) .lb-corner { visibility: hidden; }
 @media (max-width: 520px) { .lb-status:has(.so-booth) > :first-child { display: none; } }
+
+/* the canoe selfie: a story shaped viewfinder, then the photo */
+.so-selfie { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; overflow: hidden; animation: so-selfie-in 260ms ease-out; }
+.so-selfie-window {
+  position: relative; border-radius: 26px; outline: 2px solid rgba(255, 244, 223, 0.85); outline-offset: -2px;
+  box-shadow: 0 0 0 200vmax rgba(3, 6, 14, 0.82);
+}
+.so-selfie-words { position: absolute; left: 0; right: 0; bottom: 18px; display: grid; gap: 12px; justify-items: center; padding: 0 14px; }
+.so-selfie-foot { position: absolute; left: 0; right: 0; top: 100%; padding-top: 10px; }
+.so-selfie-say { padding: 8px 14px; border-radius: 999px; background: rgba(6, 14, 26, 0.72); color: #fff4df; font-size: 14px; line-height: 1.35; text-align: center; }
+.so-selfie-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; width: 100%; }
+.so-selfie-row > .lb-action { justify-self: start; min-height: 44px; }
+.so-selfie-row > .lb-action:only-child { grid-column: 1 / -1; justify-self: center; }
+.so-shutter {
+  width: clamp(48px, 8.4vh, 66px); height: clamp(48px, 8.4vh, 66px); box-sizing: border-box; border-radius: 999px; padding: 4px; border: 4px solid #fff8ec; background: transparent; cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.so-shutter i { display: block; width: 100%; height: 100%; border-radius: 999px; background: #fff8ec; }
+.so-shutter:active { transform: scale(0.94); }
+.so-shutter:focus-visible { outline: 3px solid #7fe6e0; outline-offset: 3px; }
+.so-selfie-count {
+  position: absolute; left: 0; right: 0; top: 14%; text-align: center; color: #fff8ec; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 104px; font-weight: 700; line-height: 1;
+  text-shadow: 0 4px 26px rgba(0, 0, 0, 0.55); animation: so-count 900ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.so-selfie-flash { position: absolute; inset: 0; border-radius: inherit; background: #fffaf0; opacity: 0; animation: so-flash 700ms ease-out; }
+.so-selfie-wait { animation: so-selfie-in 300ms ease-out 700ms backwards; }
+.so-photo { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 18px); box-sizing: border-box; background: rgba(3, 6, 14, 0.88); animation: so-selfie-in 260ms ease-out; }
+.so-photo-img { flex: 0 1 auto; min-height: 0; max-width: 100%; max-height: calc(100% - 66px); aspect-ratio: 9 / 16; border-radius: 22px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6); -webkit-touch-callout: default; user-select: auto; }
+.so-photo-row { flex: none; display: flex; gap: 10px; justify-content: center; }
+.so-photo-row .lb-action { min-height: 48px; }
+@keyframes so-selfie-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes so-flash { from { opacity: 0.95; } to { opacity: 0; } }
+@keyframes so-count { from { opacity: 0; transform: scale(1.25); } 25% { opacity: 1; } to { opacity: 0.85; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .so-selfie, .so-photo, .so-selfie-count { animation: none; } }
+/* only the picture while it is being taken */
+.lb-stage:has(.so-selfie) :is(.lb-status, .lb-corner, .lb-talk, .lb-actions, .so-canoe), .lb-stage:has(.so-photo) :is(.lb-status, .lb-corner, .lb-talk, .lb-actions, .so-canoe) { visibility: hidden; }

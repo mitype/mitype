@@ -26,7 +26,7 @@ export function musicOutside(x: number, z: number): Place {
   const d = Math.hypot(x - 12, Math.max(0, Math.abs(z) - 1.4));
   const lost = inForest(x, z) ? 1 - ease(12, 24, z) : 1;
   // never silent on the terrace: far across it, it is still there, like music from down the street
-  return { level: (0.17 + 0.5 * Math.exp(-d / 8.5)) * lost, cutoff: clamp(9000 * Math.exp(-d / 8), 1500, 9000) };
+  return { level: (0.2 + 0.48 * Math.exp(-d / 8.5)) * lost, cutoff: clamp(9000 * Math.exp(-d / 8), 1500, 9000) };
 }
 
 const CAVE = RIVER_LINE.slice(UNDERPASSES[1].from, UNDERPASSES[1].to + 1);
@@ -241,6 +241,13 @@ export class GardenSound {
       pan.connect(out);
     } else g.connect(out);
     src.start(0, Math.max(0, at - (step ? 0 : 0.03)), long + 0.05);
+  }
+
+  /** The gentle giant, answering from far off as it goes by under the canoe. */
+  giant() {
+    this.play('call', 0.30, 2200, -0.35);
+    window.setTimeout(() => this.play('call', 0.20, 1500, 0.45), 8200);
+    this.next = Math.max(this.next, 16);
   }
 
   /** The hush of a flame catching, then three small warm notes as the lantern lifts. */

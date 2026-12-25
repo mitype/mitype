@@ -13,6 +13,7 @@ import * as grow from './forestSpecies';
 import { bark, beard, bough, leafSkin, rock, soil, timber } from './forestTextures';
 import { buildWater } from './forestWater';
 import { seededRandom } from './lobbyMath';
+import { METEOR_GLSL, moonSun } from './nightSky';
 
 /** Only in your own view, never in the water's mirror. */
 export const HERE_LAYER = 4;
@@ -27,6 +28,8 @@ export interface Forest {
   reflect: (gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) => void;
   /** 0 to 1: how much of the forest's own sky covers the ordinary one. */
   sky: (k: number) => void;
+  /** A meteor crossing the forest's sky (see nightSky.ts). */
+  meteor: (k: number, from: [number, number, number], to: [number, number, number]) => void;
   /** Everything there is to draw, one of each: for getting the graphics card ready before anyone sees it. */
   sample: () => THREE.Object3D[];
   /** Materials for things that move through the forest. */
@@ -118,7 +121,7 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     parasol: kind(grow.parasol, M.ribs, 0.5, [7, 20, 90, 55]), reef: kind(grow.reefTree, M.coral, 1.2, [5, 14, 70, 40]), ribbon: kind(grow.ribbon, M.silk, 1, [4, 13, 60, 34]), pitcher: kind(grow.pitcher, M.spots, 0.4, [3, 9, 40, 22]), plume: kind(grow.plume, M.flesh, 0.7, [3.5, 11, 50, 26]),
     quartz: kind(grow.quartz, M.clear, 0.25, [5, 14, 50, 30]), frog: kind(grow.frog, M.plain, 0.08, [2.5, 6, 20, 0]),
     bough: { ...once(card(2), M.bough, 0, 200, 40), forms: [keep(card(4)().geometry()), keep(card(2)().geometry()), keep(card(1)().geometry())] as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry], near: 9, mid: 26 },
-    beard: once(() => new Shape().sheet(3, 5, (u, v, o) => o.set(u - 0.5, -v, 0.14 * Math.sin(u * 6)), () => WHITE, () => 0, (_u, v) => v, (u, v) => [u, 1 - v]), M.beard, -0.5, 60, 26),
+    beard: once(() => new Shape().sheet(4, 6, (u, v, o) => o.set((u - 0.5) * (1 - 0.25 * v), -v - 0.16 * Math.pow((u - 0.5) * 2, 2) * (1 - v), 0.16 * Math.sin(u * 6 + v * 2)), () => WHITE, () => 0, (_u, v) => v, (u, v) => [u, 1 - v]), M.beard, -0.5, 60, 26),
     freckle: once(() => new Shape().lathe([[0.001, 0.5], [0.5, 0.35], [0.9, 0.1], [1, -0.2]], 6, () => WHITE, () => 1.1), M.flesh, 0, 24),
   } satisfies Record<string, Kind>;
   for (const make of later) { make(); yield; }
@@ -410,14 +413,33 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     for (let i = 0; i < 16; i++) { const u = (i / 15 - 0.5) * f.w * 2.3 + (rand() - 0.5); const p = to(u, 0, between(-0.4, 1.3)); boulder(p.x, WATER_Y + between(-0.25, 0.1), p.z, between(0.3, 0.95)); }
     // the main fall in several sheets, one in front of the other, so it has body; thinner falls beside it
     const FALL: Array<[number, number, number, number, number]> = [[0, 1, 0, 0, 1], [0.1, 0.62, 0.26, 3.7, 1], [-0.12, 0.34, 0.44, 8.1, 1], [-0.86, 0.20, 0.1, 13.3, 0.72], [0.80, 0.26, 0.1, 17.9, 0.60], [1.12, 0.10, 0.1, 21.1, 0.84]];
+    /** How far out water has been pushed by the time it is down to `y`: it runs over each ledge and never back into the rock. Worked out once for every hand's breadth of wall. */
+    const columns = new Map<string, Float32Array>();
+    const DOWN = 0.2;
+    const column = (n: number, h: number): Float32Array => {
+      const key = `${n}:${h}`; const had = columns.get(key); if (had) return had;
+      const rows = Math.ceil(h / DOWN) + 7; const c0 = new Float32Array(rows); let m = -9;
+      for (let i = 0; i < rows; i++) { const y = Math.max(WATER_Y, WATER_Y + h - i * DOWN); for (const du of [-0.36, -0.12, 0.12, 0.36]) m = Math.max(m, face(n * 0.2 + du, y)); c0[i] = m; }
+      // it swings out over a ledge just before it, not in one step
+      const soft = new Float32Array(rows);
+      for (let i = 0; i < rows; i++) { let a = 0; for (let k = 1; k <= 6; k++) a += c0[Math.min(rows - 1, i + k)]; soft[i] = a / 6; }
+      columns.set(key, soft);
+      return soft;
+    };
+    const flows = (u: number, y: number, h: number) => {
+      const f0 = Math.max(0, (WATER_Y + h - y) / DOWN); const n = Math.floor(u / 0.2); const q = u / 0.2 - n;
+      const at = (c0: Float32Array) => { const i = Math.min(c0.length - 2, Math.floor(f0)); const k = Math.min(1, f0 - i); return c0[i] + (c0[i + 1] - c0[i]) * k; };
+      return at(column(n, h)) * (1 - q) + at(column(n + 1, h)) * q;
+    };
     for (const [cx, w, off, seed, tall] of FALL) {
+      yield;
       const g = keep(new THREE.PlaneGeometry(1, 1, 20, 40)); const p = g.attributes.position as THREE.BufferAttribute; const info: number[] = [];
       const h = f.h * tall;
       for (let i = 0; i < p.count; i++) {
-        const u0 = p.getX(i); const v = p.getY(i) + 0.5; const u = cx * f.w + u0 * f.w * w * (1 + 0.22 * (1 - v)); const y = WATER_Y - 0.05 + v * (h + 0.05);
+        const u0 = p.getX(i); const v = p.getY(i) + 0.5; const u = cx * f.w + u0 * f.w * w * (1 + 0.22 * (1 - v)); const y = WATER_Y - 0.6 + v * (h + 0.6);
         // it slides over the lip, then falls clear of the rock
         const over = Math.min(1, (1 - v) * 9);
-        const q = to(u, y - (1 - over) * 0.05, face(u, WATER_Y + h) + 0.28 + 0.75 * Math.sqrt(1 - v) * over + off + 0.07 * Math.sin(u0 * 9 + seed));
+        const q = to(u, y - (1 - over) * 0.05, Math.max(face(u, WATER_Y + h) + 0.28 + 0.75 * Math.sqrt(1 - v) * over, flows(u, Math.max(y, WATER_Y), h) + 0.10) + off + 0.07 * Math.sin(u0 * 9 + seed));
         p.setXYZ(i, q.x, q.y, q.z); info.push(seed, h, f.w * w);
       }
       g.setAttribute('info', new THREE.Float32BufferAttribute(info, 3));
@@ -428,9 +450,9 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     for (let y = 0.4; y < f.h; y += 1.6) for (const u of [-0.32, 0.32]) { const p = to(u * f.w, y, 0.9); shineLamp(p.x, y, p.z, col(hue), 0.62, 7); }
     const b = to(0, 0, 1.7); shineLamp(b.x, 0.25, b.z, col('#4fc8ff'), 1.5, 9);
     for (let i = 0; i < 26; i++) { const u = (rand() - 0.5) * W * 0.9; if (Math.abs(u) < f.w * 0.78) continue; const y = between(0.3, f.h); const p = to(u, y, face(u, y) + 0.05); put(rand() < 0.7 ? 'fern' : 'fern2', matrix(p.x, y, p.z, between(0.6, 1.2), Math.atan2(d, c) + (rand() - 0.5), 0.7), leafHue(), vary(TEAL, 0.5)); }
-    for (let i = 0; i < 12; i++) { const u = (rand() - 0.5) * W * 0.95; const p = to(u, f.h + 0.6, -1); put('beard', matrix(p.x, f.h + 1, p.z, between(1, 1.8), f.r, 0, 0, between(1.5, 3.4)), new THREE.Color(0.35, 0.6, 0.45), DARK); }
+    for (let i = 0; i < (low ? 26 : 44); i++) { const u = (rand() - 0.5) * W * 0.95; const y = f.h + between(-0.5, 0.9); const p = to(u, y, face(u, Math.min(y, f.h)) + between(-0.1, 0.35)); put('beard', matrix(p.x, y + 0.15, p.z, between(0.28, 0.85), f.r + (rand() - 0.5) * 1.9, (rand() - 0.5) * 0.2, (rand() - 0.5) * 0.2, 0.5 + 2.4 * rand() * rand()), new THREE.Color(0.26, 0.48, 0.34).multiplyScalar(between(0.55, 1.15)), DARK); }
     // where it lands: nothing grows in the way, and drops leap up and fall back
-    feet.push({ x: b.x, z: b.z, r: f.w * 0.62 + 0.55 });
+    feet.push({ x: b.x, z: b.z, r: f.w * 0.62 + 0.7 });
     for (let i = 0; i < (low ? 70 : 150); i++) {
       const u = (rand() - 0.5) * f.w * 0.95; const p = to(u, WATER_Y, 0.55 + rand() * 0.9); const a = rand() * 6.28; const out = 0.25 + rand() * 0.9;
       spray.push(p.x, p.y, p.z); throwAt.push(Math.sin(f.r) * out + Math.cos(a) * 0.45, 1.5 + rand() * 2.4, Math.cos(f.r) * out + Math.sin(a) * 0.45, rand());
@@ -488,8 +510,8 @@ export function* growForest(low: boolean): Generator<void, Forest> {
       const p = RIVER_LINE[Math.min(u.to, u.from + Math.round(v * (u.to - u.from)))]; const hue = cave ? (rand() < 0.62 ? CYAN : rand() < 0.6 ? VIOLET : TEAL) : (rand() < 0.6 ? AMBER : MAGENTA); const q = between(0.5, cave ? 1.5 : 1.05);
       const lean = new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), v3((left ? -1 : 1) * p.dz * 0.75, 1, (left ? 1 : -1) * p.dx * 0.75).normalize());
       // set into the rock, the way crystals grow: a large one with smaller ones crowding its root
-      const inX = (left ? 1 : -1) * p.dz * 0.16 * q; const inZ = (left ? -1 : 1) * p.dx * 0.16 * q;
-      put('quartz', new THREE.Matrix4().compose(v3(spot.x + inX, spot.y - 0.10 * q, spot.z + inZ), lean, v3(q, q, q)), WHITE, vary(hue, 0.95));
+      const inX = (left ? 1 : -1) * p.dz * 0.30 * q; const inZ = (left ? -1 : 1) * p.dx * 0.30 * q;
+      put('quartz', new THREE.Matrix4().compose(v3(spot.x + inX, spot.y - 0.20 * q, spot.z + inZ), lean, v3(q, q, q)), WHITE, vary(hue, 0.95));
       for (let n = 0; n < (low ? 2 : 4); n++) { innerAt(a + (rand() - 0.5) * 0.24, Math.min(0.99, Math.max(0.01, v + (rand() - 0.5) * 0.05)), probe); const w = q * between(0.22, 0.5); const turn = lean.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler((rand() - 0.5) * 1.1, rand() * 6, (rand() - 0.5) * 1.1))); put('quartz', new THREE.Matrix4().compose(v3(probe.x + inX * 0.5, probe.y - 0.06 * w, probe.z + inZ * 0.5), turn, v3(w, w, w)), WHITE, vary(hue, 0.8)); }
       shineLamp(spot.x + (left ? -1 : 1) * p.dz * 0.5, spot.y + 0.4 * q, spot.z + (left ? 1 : -1) * p.dx * 0.5, col(hue), (cave ? 0.34 : 0.4) * q, 4.6);
     }
@@ -511,9 +533,9 @@ export function* growForest(low: boolean): Generator<void, Forest> {
   }
 
   // --- undergrowth ------------------------------------------------------------------------------------------
-  const free = (x: number, z: number, d = 1.62) => !(x > DOCK.x0 - 0.7 && x < DOCK.x1 + 0.7 && z > DOCK.z0 - 0.7) && !taken(x - 0.4, z - 0.3) && x > FOREST.x0 + 1 && x < FOREST.x1 - 1 && z < FOREST.z1 - 1 && dry(x, z) && open(x, z, 0.9) && walkCache(x, z).d > d && trunks.every((t) => Math.hypot(t.x - x, t.z - z) > t.r * 0.75) && feet.every((f) => Math.hypot(f.x - x, f.z - z) > f.r);
+  const free = (x: number, z: number, d = 1.62) => !(x > DOCK.x0 - 0.7 && x < DOCK.x1 + 0.7 && z > DOCK.z0 - 0.7 && z < DOCK.z1 + 1.4) && !taken(x - 0.4, z - 0.3) && x > FOREST.x0 + 1 && x < FOREST.x1 - 1 && z < FOREST.z1 - 1 && dry(x, z) && open(x, z, 0.9) && walkCache(x, z).d > d && trunks.every((t) => Math.hypot(t.x - x, t.z - z) > t.r * 0.75) && feet.every((f) => Math.hypot(f.x - x, f.z - z) > f.r);
   /** How far each large plant spreads: none may hang over the boardwalk. */
-  const SPREAD: Partial<Record<Name, number>> = { ear: 1.25, reef: 0.95, sword: 0.85, reed: 0.85, plume: 0.7, star: 0.62, ribbon: 0.55, fern: 0.85, fern2: 0.85 };
+  const SPREAD: Partial<Record<Name, number>> = { ear: 1.62, reef: 1.0, sword: 0.85, reed: 0.85, plume: 0.7, star: 0.62, ribbon: 0.55, fern: 0.85, fern2: 0.85 };
   const clearWalk = (k: Name, x: number, z: number, s: number) => walkCache(x, z).d > 1.12 + (SPREAD[k] ?? 0.2) * s;
   // the first stretch is an ordinary garden at its best: soft lights tucked low among flowers
   for (let s = 0.8, side = 1; s < 27; s += 1.5, side = -side) {
@@ -523,7 +545,7 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     }
     const e = edge(s, side, 1.55); const y = ground(e.x, e.z);
     if (!dry(e.x, e.z)) continue;
-    metal.add(new Shape().tube([v3(e.x, y - 0.1, e.z), v3(e.x, y + 0.2, e.z), v3(e.x, y + 0.42, e.z)], () => 0.018, 6, 2, () => col('#c98a55', 0.8)).lathe([[0.02, y + 0.42], [0.05, y + 0.40], [0.13, y + 0.37], [0.15, y + 0.345]], 14, () => col('#c98a55', 0.9), () => 0, undefined, 0, () => [e.x, e.z], true), e.x, e.z);
+    metal.add(new Shape().tube([v3(e.x, y - 0.1, e.z), v3(e.x, y + 0.2, e.z), v3(e.x, y + 0.42, e.z)], () => 0.018, 6, 2, () => col('#5a4030', 0.7)).lathe([[0.02, y + 0.42], [0.05, y + 0.402], [0.10, y + 0.386], [0.15, y + 0.352], [0.152, y + 0.340]], 18, (q) => col('#7a5436', 0.55 + 0.35 * q), () => 0, undefined, 0, () => [e.x, e.z], true), e.x, e.z);
     strips.add(new Shape().lathe([[0.001, y + 0.352], [0.05, y + 0.351], [0.10, y + 0.349]], 10, () => col('#ffc884', 1.5 * k), () => 1, undefined, 0, () => [e.x, e.z]), e.x, e.z);
     shineLamp(e.x, y + 0.30, e.z, col('#ffbe78'), 0.20 * k, 2.4);
     // glass globes strung over the walk, the last of the terrace's light
@@ -575,7 +597,7 @@ export function* growForest(low: boolean): Generator<void, Forest> {
   for (let i = 0, n = 0; i < 900 && n < 46; i++) {
     const river = n > 14; const p = river ? RIVER_LINE[Math.floor(rand() * RIVER_LINE.length)] : walkAt(between(34, WALK_LENGTH - 4)); const side = rand() < 0.5 ? 1 : -1;
     const off = river ? (p as { w: number }).w + between(1.2, 7) : between(3.6, 9); const x = p.x - p.dz * side * off; const z = p.z + p.dx * side * off;
-    if (!free(x, z, 3.4) || !room(x, z, 0.7) || !open(x, z, 4.5)) continue;
+    if (!free(x, z, 3.4) || !room(x, z, 0.7) || !open(x, z, 4.5) || !clearOfFalls(x, z)) continue;
     const s = between(1.5, 4.1); const hue = rand() < 0.45 ? CYAN : rand() < 0.45 ? VIOLET : rand() < 0.5 ? TEAL : '#ff8ac0';
     plant('parasol', x, z, s, hue, 0.95, { power: 0.42 * s, up: 0.72, reach: 2.2 + s * 1.5, tilt: 0.12 });
     trunks.push({ x, z, r: 0.2 * s });
@@ -601,6 +623,20 @@ export function* growForest(low: boolean): Generator<void, Forest> {
     const p = RIVER_LINE[i];
     if (i % 6 === 0) yield;
     for (let k = 0; k < 3; k++) { const out = p.w + (k === 2 ? between(5, 10) : between(0.3, k ? 5.5 : 1.8)); const x = p.x - p.dz * side * out; const z = p.z + p.dx * side * out; if (free(x, z)) clump(x, z, k === 0); }
+  }
+  // and a low carpet between them, so no bank is bare
+  for (let i = 0; i < RIVER_LINE.length; i++) for (const side of [1, -1]) {
+    const p = RIVER_LINE[i];
+    if (i % 8 === 0) yield;
+    for (let k = 0; k < (low ? 4 : 6); k++) {
+      const out = p.w + 0.25 + 9 * Math.pow(rand(), 1.3); const along = (rand() - 0.5) * 2.2; const x = p.x - p.dz * side * out + p.dx * along; const z = p.z + p.dx * side * out + p.dz * along;
+      if (!free(x, z)) continue;
+      const r = rand();
+      if (r < 0.34) plant('clover', x, z, between(1.1, 2.1), TEAL, 0);
+      else if (r < 0.62) plant('tuft', x, z, between(0.8, 1.6), TEAL, 0);
+      else if (r < 0.86) plant(r < 0.74 ? 'fern' : 'fern2', x, z, between(0.6, 1.25), TEAL, 0.55);
+      else plant('cap2', x, z, between(0.8, 1.4), rand() < 0.6 ? CYAN : VIOLET, 0.9, { power: 0.13, up: 0.18, reach: 2 });
+    }
   }
   for (let a = 0; a < 6.28; a += 0.05) for (const [lo, hi] of [[0.2, 1.4], [1.5, 4], [4, 8]]) {
     const q = between(lo, hi); const x = LAGOON.x + Math.cos(a) * (LAGOON.rx + q); const z = LAGOON.z + Math.sin(a) * (LAGOON.rz + q);
@@ -712,7 +748,8 @@ export function* growForest(low: boolean): Generator<void, Forest> {
   };
   dome.onBeforeRender = (_g, _s, cam) => { dome.position.setFromMatrixPosition(cam.matrixWorld); dome.updateMatrixWorld(); };
   return {
-    group, field, tick, timber: maps.timber, reflect: water.reflect, sky: (k) => { skyM.uniforms.over.value = k; dome.visible = k > 0.003; },
+    group, field, tick, timber: maps.timber, reflect: water.reflect, meteor: (k, from, to) => { const u = skyM.uniforms; u.shoot.value = k; if (k >= 0) { (u.shootA.value as THREE.Vector3).set(...from); (u.shootB.value as THREE.Vector3).set(...to); } },
+    sky: (k) => { skyM.uniforms.over.value = k; dome.visible = k > 0.003; },
     sample: () => { const s = herd.sample(); dome.visible = true; skyM.uniforms.over.value = 1; return [...s, ...group.children.filter((c) => c !== herd.group)]; },
     dispose: () => { herd.dispose(); for (const j of junk) j.dispose(); },
   };
@@ -808,19 +845,22 @@ function fallMaterial(): THREE.ShaderMaterial {
         c += vec3(0.46, 0.68, 0.84) * white * lit * (0.62 + 0.38 * silk);
         c = throughAir(c, vP, cameraPosition);
         float torn = mix(1.0, smoothstep(0.26, 0.58, s + head * 0.3 + hit * 0.2), 0.35 + 0.6 * smoothstep(0.2, 1.0, k));
-        gl_FragColor = vec4(c, side * clamp(0.10 + body * 0.58 + white * 0.55, 0.0, 0.97) * torn);
+        // the thin falls fray into mist before they land
+        float gone = i.z < 1.7 ? smoothstep(1.0, 0.72, k + 0.12 * veil) : smoothstep(1.0, 0.95, k);
+        gl_FragColor = vec4(c, gone * side * clamp(0.10 + body * 0.58 + white * 0.55, 0.0, 0.97) * torn);
       }`,
   });
 }
 
 function forestSky(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, transparent: true, toneMapped: false, uniforms: { ...AIR, over: { value: 1 } },
+    side: THREE.BackSide, depthWrite: false, transparent: true, toneMapped: false, uniforms: { ...AIR, over: { value: 1 }, sun: { value: new THREE.Vector3(...moonSun(new Date())) }, shoot: { value: -1 }, shootA: { value: new THREE.Vector3(1, 0, 0) }, shootB: { value: new THREE.Vector3(0, 1, 0) } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: /* glsl */ `
       ${NOISE}
       ${AIR_GLSL}
-      varying vec3 d; uniform float over;
+      varying vec3 d; uniform float over; uniform vec3 sun; uniform float shoot; uniform vec3 shootA; uniform vec3 shootB;
+      ${METEOR_GLSL}
       void main() {
         vec3 r = normalize(d); float y = max(r.y, 0.0);
         float side = 0.5 + 0.5 * sin(atan(r.x, r.z) * 2.0 + 0.6);
@@ -834,7 +874,10 @@ function forestSky(): THREE.ShaderMaterial {
           vec3 x = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0))), u = cross(x, moonDir);
           vec2 q = vec2(dot(r, x), dot(r, u)) / sqrt(1.0 - R * R);
           float seas = 0.62 + 0.55 * smoothstep(0.35, 0.65, fbm(q * 1.7 + 4.0)) + 0.16 * (fbm(q * 7.0) - 0.5);
-          c = mix(c, vec3(1.05, 1.20, 1.45) * seas, smoothstep(R - 0.0003, R + 0.0001, m));
+          // lit the way the moon is lit tonight, with a trace of earthshine on the rest
+          vec3 n3 = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
+          float day = smoothstep(-0.03, 0.20, dot(n3, sun));
+          c = mix(c, vec3(1.05, 1.20, 1.45) * seas * (0.035 + 0.965 * day), smoothstep(R - 0.0003, R + 0.0001, m));
         }
         // the same kind of stars as over the terrace: many faint, few bright, none alike
         for (int j = 0; j < 3; j++) {
@@ -845,6 +888,7 @@ function forestSky(): THREE.ShaderMaterial {
           float px = fwidth(g.x) + fwidth(g.y);
           c += mix(vec3(0.62, 0.76, 1.0), vec3(1.0, 0.86, 0.68), h21(id + 5.0) * 0.7) * smoothstep(px * (0.55 + 0.75 * mag), 0.0, d2) * (0.10 + 1.3 * mag) * twk * smoothstep(0.10, 0.45, y);
         }
+        c += meteor(r) * smoothstep(0.08, 0.2, y);
         float ang = atan(r.x, r.z);
         c += vec3(0.10, 0.15, 0.27) * exp(-acos(clamp(m, -1.0, 1.0)) * 7.0);
         // the forest going on for ever: tier behind tier of trunks and crowns, each a little deeper into the blue
@@ -913,8 +957,8 @@ function creatures(low: boolean, rand: () => number, ground: (x: number, z: numb
         vec2 d = normalize(vec2(-sin(a), cos(a) * 0.7)) * kind.w; vec2 n = vec2(-d.y, d.x);
         q = position.xz; hue = kind.x; ph = home.w * 5.0;
         // seen low across the water a flat fish would be a sliver: fill it out toward you, as its real body would
-        vec3 to = normalize(cameraPosition - vec3(c.x, 0.0, c.y)); float fat = clamp(0.62 / max(to.y, 0.12), 1.0, 3.2); vec2 flat2 = normalize(to.xz + 1e-4);
-        vec2 p = c + d * q.x * kind.y * 1.25 + n * q.y * kind.y * 0.95; p += flat2 * dot(n * q.y * kind.y * 0.95 + d * q.x * kind.y * 1.25, flat2) * (fat - 1.0);
+        vec3 to = normalize(cameraPosition - vec3(c.x, 0.0, c.y)); float fat = clamp(0.62 / max(to.y, 0.12), 1.0, 3.2); float far1 = min(fat, 1.2); vec2 flat2 = normalize(to.xz + 1e-4);
+        vec2 p = c + d * q.x * kind.y * 1.25 + n * q.y * kind.y * 1.12; p += flat2 * (dot(n * q.y * kind.y * 1.12, flat2) * (fat - 1.0) + dot(d * q.x * kind.y * 1.25, flat2) * (far1 - 1.0));
         vP = vec3(p.x, ${(WATER_Y + 0.006).toFixed(3)}, p.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -936,7 +980,7 @@ function creatures(low: boolean, rand: () => number, ground: (x: number, z: numb
         // deep in the water: soft at the edges, brightest along the back, with a dark eye
         float eyeD = smoothstep(0.05, 0.02, length(vec2(p.x - 0.70, abs(p.y) - 0.10)));
         lit *= 1.0 - 0.8 * eyeD;
-        gl_FragColor = vec4(throughAir(lit * 0.62, vP, cameraPosition), a * a * 0.62);
+        gl_FragColor = vec4(throughAir(lit * 0.62, vP, cameraPosition), a * a * 0.62 * smoothstep(17.0, 8.0, distance(vP, cameraPosition)));
       }`,
   }));
   fish.renderOrder = 2;

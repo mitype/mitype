@@ -42,6 +42,9 @@ export class LightField {
   /** Lamps by where they reach, in 2 m squares, so each point only looks at the few near it. */
   private readonly cells = new Map<number, Lamp[]>();
 
+  private key = NaN;
+  private near: readonly Lamp[] = NONE;
+
   constructor(
     lamps: readonly Lamp[],
     private readonly sky: Rgb = { r: 0.07, g: 0.092, b: 0.185 },
@@ -64,14 +67,21 @@ export class LightField {
     let r = this.ground.r + (this.sky.r - this.ground.r) * up;
     let g = this.ground.g + (this.sky.g - this.ground.g) * up;
     let b = this.ground.b + (this.sky.b - this.ground.b) * up;
-    for (const l of this.cells.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)) ?? NONE) {
+    // neighbouring points nearly always share a square: look it up once
+    const key = Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
+    if (key !== this.key) { this.key = key; this.near = this.cells.get(key) ?? NONE; }
+    const list = this.near;
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i];
       const lx = l.x - x;
       const ly = l.y - y;
       const lz = l.z - z;
       const d2 = lx * lx + ly * ly + lz * lz;
       if (d2 > l.reach * l.reach) continue;
+      const toward = lx * nx + ly * ny + lz * nz;
+      if (toward <= 0 && wrap === 0) continue;
       const d = Math.sqrt(d2) || 1e-4;
-      const facing = ((lx * nx + ly * ny + lz * nz) / d + wrap) / (1 + wrap);
+      const facing = (toward / d + wrap) / (1 + wrap);
       if (facing <= 0) continue;
       let k = d / l.reach;
       k = 1 - k * k;

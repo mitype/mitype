@@ -45,7 +45,7 @@ export const STALE_MS = 6000;        // hide someone who has sent nothing for th
 export type AnimCode = 'i' | 'w' | 'r' | 's';    // idle, walk, run, sitting
 
 /** Short gestures anyone can do: none, wave, clap, cheer, and talk (played while chatting). */
-export const GESTURES = ['none', 'wave', 'clap', 'cheer', 'talk'] as const;
+export const GESTURES = ['none', 'wave', 'clap', 'cheer', 'talk', 'peace'] as const;
 /** Dance moves, in the order the Dance button cycles through them. */
 export const DANCES = ['dance-hiphop', 'dance-shimmy', 'dance-silly', 'dance-samba'] as const;
 /** The Mixamo characters in public/lobby/characters. */

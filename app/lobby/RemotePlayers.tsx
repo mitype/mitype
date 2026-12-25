@@ -9,7 +9,7 @@
 
 import type { Look } from './avatarLook';
 import { useRef, useState, type MutableRefObject } from 'react';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { TAG_HEIGHT, type FigureState } from './Avatar';
 import { Character } from './Character';
@@ -18,6 +18,7 @@ import type { RemoteSample } from './useLobbyChannel';
 import type { LobbyVoice } from './lobbyVoice';
 import { floorHeightAt } from './clubLayout';
 import { canoes } from './canoes';
+import { lensOf, placeOf, selfie } from './selfie';
 import { CANOE_SEAT, WATER_Y, inCanoe } from './forestPath';
 import { INTERP_DELAY_MS, STALE_MS, clamp, damp, interpolateXZ, lerp, lerpAngle, tagText } from './lobbyMath';
 
@@ -51,6 +52,8 @@ function placeTag(tag: THREE.Group | null, y: number, scale: number) {
   tag.scale.setScalar(scale);
 }
 
+function showTag(tag: THREE.Group | null, on: boolean) { if (tag) tag.visible = on; }
+
 /** Roughly how long a message takes to arrive (ms). */
 const WIRE_MS = 120;
 
@@ -66,7 +69,9 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
   const [speaking, setSpeaking] = useState(false);
   const state = useRef<FigureState>({ a: 'i', d: false, e: false, m: false, h: 0, g: 0, k: 0 });
 
-  useFrame(({ camera }, dt) => {
+  const lens = useRef(new THREE.Vector3());
+
+  useFrame(({ camera, clock }, dt) => {
     const g = group.current;
     if (!g) return;
     const s = samples.current.get(id);
@@ -99,6 +104,20 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
     const afloat = a === 's' && inCanoe(x, z);
     const aboard = afloat ? canoes.seatOf(id, x, z, s.at - WIRE_MS, now) : null;
     if (!afloat) canoes.release(id);
+    const spot = aboard && selfie.now ? placeOf(selfie.now, id, now, clock.elapsedTime) : null;
+    showTag(tag.current, !spot);
+    state.current.pose = null;
+    if (aboard && selfie.now && spot) {
+      // leaning in for the picture
+      const l = lensOf(selfie.now, now, clock.elapsedTime);
+      lens.current.set(l.x, l.y, l.z);
+      state.current.h = 0.45; state.current.d = false; state.current.g = 0;
+      state.current.pose = { peace: spot.peace, hold: spot.hold, lens: lens.current, lean: spot.lean, tilt: spot.tilt };
+      g.position.set(spot.x, spot.y - 0.45, spot.z);
+      g.rotation.y = spot.r;
+      placed.current = true;
+      return;
+    }
     if (aboard) {
       state.current.h = 0.45;
       g.position.set(aboard.x, WATER_Y + CANOE_SEAT - 0.45, aboard.z);

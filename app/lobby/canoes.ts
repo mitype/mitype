@@ -180,6 +180,14 @@ export class Canoes {
     return canoeSeat(r ? this.place(r, now) : this.mooredAt(slot, now), r ? r.slot : slot, i);
   }
 
+  /** The canoe this member is in (or the one waiting in `slot`). */
+  boatNow(slot: number, now: number): TrackPoint & { slot: number } {
+    const r = this.find(this.mine);
+    return r ? { ...this.place(r, now), slot: r.slot } : { ...this.mooredAt(slot, now), slot };
+  }
+  /** Which canoe seat someone is drawn in, if any. */
+  seatHeld(who: string): string | null { const h = this.held.get(who); return h ? `canoe-${h.slot}-${h.seat}` : null; }
+
   /** The seat this member is in, so nobody else is ever drawn sitting in it. */
   taken: string | null = null;
   private readonly held = new Map<string, { ride: string | null; slot: number; seat: number }>();

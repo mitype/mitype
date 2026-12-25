@@ -148,19 +148,30 @@ export function bough(S: number): THREE.CanvasTexture {
   return cutout(S, (ctx, rand) => {
     ctx.lineCap = 'round';
     const twigs: Array<[number, number, number]> = [];
-    for (let i = 0; i < 13; i++) {
-      const a = (i / 13) * 6.283 + rand() * 0.5;
-      const L = S * (0.26 + rand() * 0.15);
-      ctx.strokeStyle = '#2b241d';
-      ctx.lineWidth = S * 0.006;
+    // one branch crossing the card, with side shoots that leave it one after
+    // the other and all lean the way it grows (never spokes from a middle)
+    const stem = (t: number): [number, number] => [S * (0.10 + 0.78 * t), S * (0.60 - 0.20 * t + 0.10 * Math.sin(t * 3.6))];
+    ctx.strokeStyle = '#2b241d';
+    ctx.lineWidth = S * 0.010;
+    ctx.beginPath();
+    ctx.moveTo(...stem(0));
+    for (let k = 1; k <= 12; k++) ctx.lineTo(...stem(k / 12));
+    ctx.stroke();
+    for (let i = 0; i < 15; i++) {
+      const at = 0.06 + (i / 15) * 0.92;
+      const [x0, y0] = stem(at);
+      const side = i % 2 ? 1 : -1;
+      const a = -0.25 + side * (0.95 - 0.45 * at) + (rand() - 0.5) * 0.3;
+      const L = S * (0.36 - 0.20 * at + rand() * 0.07) * (at < 0.15 ? 0.75 : 1);
+      ctx.lineWidth = S * 0.005;
       ctx.beginPath();
-      ctx.moveTo(S / 2, S / 2);
-      const ex = S / 2 + Math.cos(a) * L;
-      const ey = S / 2 + Math.sin(a) * L;
-      ctx.quadraticCurveTo(S / 2 + Math.cos(a + 0.3) * L * 0.5, S / 2 + Math.sin(a + 0.3) * L * 0.5, ex, ey);
+      ctx.moveTo(x0, y0);
+      const bend = -side * 0.28;
+      ctx.quadraticCurveTo(x0 + Math.cos(a) * L * 0.5, y0 + Math.sin(a) * L * 0.5, x0 + Math.cos(a + bend) * L, y0 + Math.sin(a + bend) * L);
       ctx.stroke();
-      for (let k = 0; k < 14; k++) { const t = 0.14 + (k / 14) * 0.9; twigs.push([S / 2 + Math.cos(a + 0.18 * (1 - t)) * L * t, S / 2 + Math.sin(a + 0.18 * (1 - t)) * L * t, a]); }
+      for (let k = 0; k < 13; k++) { const t = 0.10 + (k / 13) * 0.92; const q = a + bend * t; twigs.push([x0 + Math.cos(q) * L * t, y0 + Math.sin(q) * L * t, q]); }
     }
+    for (let k = 0; k < 9; k++) { const [x, y] = stem(0.35 + k * 0.08); twigs.push([x, y, -0.2]); }
     twigs.forEach(([x, y, a], i) => { for (const s of [-1, 1, 0]) leaflet(ctx, x, y, a + s * (0.6 + rand() * 0.6), S * (0.042 + rand() * 0.03), 0.27, 110 + (i / twigs.length) * 70 + rand() * 70); });
   }, 561);
 }

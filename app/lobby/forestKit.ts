@@ -434,6 +434,8 @@ export const AIR = {
   thick: { value: 0.0185 },
   /** 0: not there yet, 1: all here. The forest arrives softly, dot by dot, as the gate opens. */
   here: { value: 1 },
+  /** People the plants can feel: x, z and how strongly (you, where you just were, and friends near you). */
+  folk: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) },
 };
 
 export const AIR_GLSL = /* glsl */ `
@@ -502,7 +504,7 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
     },
     uniforms: {
       ...AIR, map: { value: f.map ?? null }, bump: { value: f.bump ?? 0 }, wet: { value: f.wet ?? 0 }, tight: { value: f.tight ?? 40 },
-      thin: { value: f.thin ?? 0 }, ...(f.mover ? { mSoft: { value: new THREE.Vector3() }, mLit: { value: new THREE.Vector3() }, mFrom: { value: new THREE.Vector3(0, 1, 0) } } : {}), sway: { value: f.sway ?? 0 }, skyK: { value: f.sky ?? 0.6 },
+      thin: { value: f.thin ?? 0 }, ...(f.mover ? { mSoft: { value: new THREE.Vector3() }, mLit: { value: new THREE.Vector3() }, mFrom: { value: new THREE.Vector3(0, 1, 0) }, warmth: { value: 1 } } : {}), sway: { value: f.sway ?? 0 }, skyK: { value: f.sky ?? 0.6 },
       moss: { value: f.moss ?? 0 }, inside: { value: f.inner ?? 0 }, front: { value: f.front ?? 1 }, cut: { value: f.cut ?? 0 }, part: { value: 1 },
     },
     vertexShader: /* glsl */ `
@@ -515,7 +517,10 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
         vec4 fact(int k) { int i = int(who.x + 0.5) * 7 + k; return texelFetch(plants, ivec2(i % ACROSS, i / ACROSS), 0); }
       #endif
       #ifdef MOVER
-        uniform vec3 mSoft; uniform vec3 mLit; uniform vec3 mFrom;
+        uniform vec3 mSoft; uniform vec3 mLit; uniform vec3 mFrom; uniform float warmth;
+      #endif
+      #ifdef CROWD
+        uniform vec4 folk[5];
       #endif
       uniform float t; uniform float sway;
       varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec3 vTint; varying vec3 vSoft; varying vec3 vLit; varying vec3 vFrom; varying vec3 vBeam; varying float vShine; varying float vUp;
@@ -539,6 +544,11 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
         vP = p.xyz; vN = normalize(n); vUv = uv; vTint = tint; vShine = shine.x;
         #if defined(CROWD)
           vSoft = f3.xyz; vLit = f4.xyz; vFrom = vec3(f3.w, f4.w, f5.w); vTint *= f5.xyz; vBeam = fact(6).xyz;
+          // plants answer whoever goes by: their light rises, runs up them, and sinks again behind you
+          float felt = 0.0;
+          for (int i = 0; i < 5; i++) { vec2 q = vec2(r0.w, r2.w) - folk[i].xy; felt += folk[i].z * exp(-dot(q, q) * 0.075); }
+          felt = min(felt, 1.0);
+          vBeam *= 1.0 + felt * (0.75 + 0.45 * sin(t * 2.4 - vUp * 3.0 + r0.w * 1.3 + r2.w));
         #else
           #ifdef MOVER
             vSoft = mSoft; vLit = mLit; vFrom = mFrom;
@@ -548,6 +558,9 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
           vBeam = vec3(0.0);
           #ifdef SELF
             vBeam = tint;
+            #ifdef MOVER
+              vBeam *= warmth;
+            #endif
           #endif
         #endif
         gl_Position = projectionMatrix * viewMatrix * p;
@@ -613,7 +626,10 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
         #endif
         if (moss > 0.0) {
           float mn = fbm(vP.xz * 1.7 + vP.y * 1.1);
-          float fine = vn(vP.xz * 38.0 + vP.y * 21.0) * 0.6 + vn(vP.xz * 90.0) * 0.4;
+          // turned against each other, and let go before they are finer than the screen, so they never read as cloth
+          vec2 g1 = mat2(0.80, 0.60, -0.60, 0.80) * vP.xz + vP.y * 0.55, g2 = mat2(0.36, -0.93, 0.93, 0.36) * vP.xz - vP.y * 0.4;
+          float step1 = max(length(dFdx(vP)), length(dFdy(vP)));
+          float fine = 0.5 + (vn(g1 * 33.0) - 0.5) * 0.7 * smoothstep(0.030, 0.012, step1) + (vn(g2 * 71.0) - 0.5) * 0.5 * smoothstep(0.014, 0.005, step1) + (vn(g2 * 11.0 + 3.0) - 0.5) * 0.5;
           float mk = smoothstep(0.42, 0.72, N.y * 0.62 + mn * 0.75 - 0.12) * moss;
           alb = mix(alb, mix(vec3(0.035, 0.085, 0.035), vec3(0.12, 0.23, 0.07), fine) * (0.55 + 0.7 * mn), mk);
         }
@@ -656,7 +672,8 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
             float rib = 0.5 + 0.5 * cos(vUv.x * 6.2832 * 14.0);
             // fine branching veins between the ribs, and a skin that is dim outside and bright within
             float bv = pow(abs(sin(vUv.y * 40.0 + abs(fract(vUv.x * 14.0) - 0.5) * 9.0)), 6.0);
-            pat = 0.34 + 0.60 * rib * rib * rib + 0.16 * bv + 0.25 * (vn(vec2(vUv.x * 60.0, vUv.y * 9.0)) - 0.5);
+            float fineV = smoothstep(0.10, 0.03, fwidth(vUv.y) * 9.0) * front;
+            pat = 0.34 + 0.60 * rib * rib * rib + 0.16 * bv * fineV + 0.25 * (vn(vec2(vUv.x * 60.0, vUv.y * 9.0)) - 0.5);
             pat *= gl_FrontFacing ? front : 1.12;
           } else if (inside < 3.5) {
             vec2 q = vUv * vec2(7.0, 5.0); q += (vec2(vn(q * 1.3), vn(q * 1.3 + 9.0)) - 0.5) * 0.9;

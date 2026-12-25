@@ -17,7 +17,7 @@ const WALK: number[][] = [
 /** The river: a loop of bends and widths. x, z, half width. */
 const RIVER: number[][] = [
   [35, 92, 3.8], [45, 96.5, 3.2], [57, 94, 4.4], [67, 85.5, 3.1], [79, 78, 3.6], [93, 80, 4.8], [103, 90, 3.6], [102, 103, 3.2],
-  [91, 112, 4.4], [77, 114, 3.0], [66, 108.5, 3.4], [54, 112, 4.6], [42, 113, 3.2], [31.5, 106, 4.4], [28.5, 97, 4.0],
+  [91, 112, 4.4], [77, 114, 3.0], [66, 108.5, 3.4], [54, 112, 4.6], [42, 113, 3.2], [29.5, 106.5, 4.6], [24, 99, 4.4],
 ];
 /** The landing at the end of the walk. */
 export const DOCK = { x0: 26.6, x1: 38.4, z0: 86.4, z1: 89.6, y: 0.02 } as const;
@@ -193,12 +193,12 @@ export function canoeTrack(slot: number): Track {
   const out: P2[] = even.map((p, i) => ({ x: p.x, z: p.z + (p.z < 96 && i * TRACK_STEP < 20 ? wide(p.x) : 0) }));
   // the way home: round the last bend in one sweep, level with the dock, then eased in sideways,
   // clear of the canoe waiting there and of one that came home before it
-  const turnIn = out.findIndex((p, i) => i * TRACK_STEP > homeward - 40 && p.z < (slot ? 106 : 105));
+  const turnIn = out.findIndex((p, i) => i * TRACK_STEP > homeward - 40 && p.z < (slot ? 104 : 103));
   const way = out.slice(0, turnIn + 1);
   const SLIDE = slot ? 3.4 : 0.6;
   const p0 = out[turnIn]; const d0 = { x: p0.x - out[turnIn - 1].x, z: p0.z - out[turnIn - 1].z }; const dl = Math.hypot(d0.x, d0.z);
   const p3 = { x: c.x - SLIDE, z: c.z + ALONGSIDE + 1.9 };
-  const [h0, h1] = slot ? [7, 3] : [6, 3];
+  const [h0, h1] = slot ? [7, 5] : [7, 4];
   const home: P2[] = [];
   for (let i = 1; i <= 30; i++) {
     const u = i / 30; const v = 1 - u;

@@ -8,6 +8,7 @@
 // Name tags are drawn onto a small canvas and shown as a 3D sprite, which
 // keeps them inside the WebGL scene (no extra React roots or DOM nodes).
 
+import type { Posture } from './handPose';
 import { useEffect, useMemo, useRef, type MutableRefObject, type Ref } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -35,6 +36,8 @@ export interface FigureState {
   a: AnimCode; d: boolean; e: boolean; m: boolean; h: number;
   /** Gesture (index into GESTURES) and dance move (index into DANCES). */
   g: number; k: number;
+  /** Set while a selfie is being taken: exactly how this person sits in it. */
+  pose?: Posture | null;
 }
 
 type JointRef = MutableRefObject<THREE.Group | null>;

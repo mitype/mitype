@@ -11,6 +11,7 @@ const math = await import('../app/lobby/lobbyMath.ts');
 const garden = await import('../app/lobby/gardenLayout.ts');
 const club = await import('../app/lobby/clubLayout.ts');
 const wishes = await import('../app/lobby/wishes.ts');
+const path = await import('../app/lobby/forestPath.ts');
 const { ROOM, OUTSIDE, clampToRoom, decodePose, isOutside } = math;
 
 const BODY = 0.3;
@@ -99,12 +100,11 @@ test('a wish lantern fills, lifts off, clears the trees and drifts away', () => 
   assert.ok(start.glow === 0 && start.full === 0);
   assert.ok(Math.abs(wishes.lanternAt(l, 2).y - l.y) < 0.05);
   let last = 0;
-  for (let t = 3; t < wishes.LANTERN_LIFE; t += 0.5) {
+  for (let t = 3; t < wishes.RISE_TIME; t += 0.5) {
     const p = wishes.lanternAt(l, t);
     assert.ok(p.y > last - 0.03, `drops at ${t}`); last = p.y;
-    assert.ok(Math.hypot(p.x - 36, p.y, p.z) < 100, 'stays in view');
   }
-  assert.ok(last > 45);
+  assert.ok(last > 20);
   assert.ok(wishes.lanternAt(l, wishes.LANTERN_LIFE).glow < 0.01);
   // nothing hangs over the wish circle
   for (const st of garden.STRINGS) for (let t = 0; t <= 1; t += 0.05) {
@@ -113,6 +113,23 @@ test('a wish lantern fills, lifts off, clears the trees and drifts away', () => 
   }
 });
 
+test('a wish lantern crosses the treetops and follows the river, never jumping or touching the water', () => {
+  for (const seed of [0, 0.21, 0.4, 0.77, 1]) {
+    const l = { x: 36, y: 1.12, z: 1, seed };
+    let was = wishes.lanternAt(l, 0);
+    for (let t = 0.25; t <= wishes.LANTERN_LIFE; t += 0.25) {
+      const p = wishes.lanternAt(l, t);
+      assert.ok(Math.hypot(p.x - was.x, p.y - was.y, p.z - was.z) < 0.8, `jumps at ${t}`);
+      if (t > 8) assert.ok(p.y > 2, `too low at ${t}`);
+      // above the trees until it is over open water
+      const over = Math.min(...path.RIVER_LINE.map((q) => Math.hypot(q.x - p.x, q.z - p.z) - q.w));
+      if (p.z > 14 && over > 0.6) assert.ok(p.y > 6, `${p.y} among the trees at ${t}`);
+      was = p;
+    }
+    assert.ok(Math.hypot(was.x - 103, was.z - 94) < 8);
+  }
+  for (let i = 0; i < wishes.HOUSE_LANTERNS; i++) for (let k = 0; k < 400; k++) { const p = wishes.houseLantern(i, 1.79e12 + k * 1000); assert.ok(p.y > 1.8 && p.glow >= 0 && p.glow <= 1); }
+});
 test('lanterns from other people are checked', () => {
   const ok = { x: 36, y: 1.2, z: 1, s: 0.5 };
   const first = wishes.lanternFrom(ok, 'ann', 1000, []);
@@ -137,6 +154,19 @@ test('wishes are tidied and wrapped to fit the paper', () => {
   assert.deepEqual(wishes.wishLines(''), []);
 });
 
+test('at any volume setting the music outside is quieter than inside, but never lost on the terrace', async () => {
+  const { musicOutside } = await import('../app/lobby/gardenAudio.ts');
+  const { outdoorGain } = await import('../app/lobby/lobbyAudio.ts');
+  for (const v of [0.1, 0.22, 0.5, 0.8, 1]) {
+    const inside = outdoorGain(v, false, 1);
+    assert.ok(Math.abs(inside - v * v) < 1e-9);
+    let last = inside;
+    for (let x = 13; x < 42; x += 1) { const g = outdoorGain(v, false, musicOutside(x, 0).level); assert.ok(g <= last + 1e-9, `${v} at ${x}`); last = g; }
+    assert.ok(last > inside * 0.2 && last < inside * 0.75);
+  }
+  assert.equal(outdoorGain(0.5, true, 1), 0);
+  assert.equal(outdoorGain(0.5, false, 0), 0);
+});
 test('the music is full inside and fades across the terrace', async () => {
   const { musicOutside } = await import('../app/lobby/gardenAudio.ts');
   assert.deepEqual(musicOutside(0, 0), { level: 1, cutoff: 20000 });

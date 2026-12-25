@@ -11,6 +11,7 @@ import { DECK, FIRE, QUIET, WISH } from './gardenLayout';
 import { isOutside } from './lobbyMath';
 import { inCanoe, inForest } from './forestPath';
 import { forest } from './forestState';
+import { lensOf, selfie } from './selfie';
 import type { SelfState } from './Club';
 
 /** Places with their own warm light on people: x, y, z. One light serves them all, moving to the one nearest you. */
@@ -38,6 +39,9 @@ function forestLight(sky: THREE.HemisphereLight | null, key: THREE.DirectionalLi
   way.set(20, 14, 8).normalize().lerp(toward.set(f[0], Math.max(0.15, f[1]), f[2]).normalize(), k).multiplyScalar(20);
   key.position.lerp(way, ease);
 }
+/** The pool light's colour, and a phone screen's. */
+const WARM = new THREE.Color('#ffc489');
+const SCREEN = new THREE.Color('#ffe4cc');
 const scratch = new THREE.Color();
 const way = new THREE.Vector3();
 const toward = new THREE.Vector3();
@@ -46,7 +50,18 @@ function setLight(l: THREE.Light | null, v: number) { if (l) l.intensity = v; }
 
 function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, dt: number) {
   if (!l) return;
+  const snap = selfie.now;
+  if (inForest(x, z) && snap) {
+    // the screen's own glow on your faces, from just above the camera
+    const c = lensOf(snap, performance.now(), 0);
+    l.position.set(c.x + (c.x - c.tx) * 0.25, c.y + 0.42, c.z + (c.z - c.tz) * 0.25);
+    g.near += (3.9 - g.near) * Math.min(1, dt * 6);
+    l.color.copy(SCREEN);
+    l.intensity = g.near;
+    return;
+  }
   if (inForest(x, z)) {
+    l.color.copy(WARM);
     // out here it goes along with you, like the canoe's own lamps: friends beside you have faces, not outlines
     g.k = Math.max(0, g.k - dt * 2.5);
     g.near += ((inCanoe(x, z) ? 7.5 : 4.2) - g.near) * Math.min(1, dt * 2);
@@ -55,6 +70,7 @@ function glowNearby(l: THREE.PointLight | null, g: Glow, x: number, z: number, d
     return;
   }
   g.near = 0;
+  l.color.copy(WARM);
   let best = 0;
   let bestD = Infinity;
   POOLS.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[2] - z) - (i === g.at ? 1.5 : 0); if (d < bestD) { bestD = d; best = i; } });

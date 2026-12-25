@@ -29,6 +29,10 @@ export function tileNoise(size: number, cells: number, octaves: number, seed: nu
     const ny = Math.max(1, Math.round((cells << o) * stretch));
     const rand = seededRandom(seed + o * 101);
     const grid = Float32Array.from({ length: nx * ny }, () => rand());
+    // the columns are the same on every row: work them out once
+    const left = new Int32Array(size); const right = new Int32Array(size); const blend = new Float32Array(size);
+    for (let x = 0; x < size; x++) { const fx = (x / size) * nx; const x0 = Math.floor(fx); const tx = fx - x0; left[x] = x0 % nx; right[x] = (x0 + 1) % nx; blend[x] = tx * tx * (3 - 2 * tx); }
+    const row = new Float32Array(nx);
     for (let y = 0; y < size; y++) {
       const fy = (y / size) * ny;
       const y0 = Math.floor(fy);
@@ -36,17 +40,9 @@ export function tileNoise(size: number, cells: number, octaves: number, seed: nu
       const sy = ty * ty * (3 - 2 * ty);
       const r0 = (y0 % ny) * nx;
       const r1 = ((y0 + 1) % ny) * nx;
-      for (let x = 0; x < size; x++) {
-        const fx = (x / size) * nx;
-        const x0 = Math.floor(fx);
-        const tx = fx - x0;
-        const sx = tx * tx * (3 - 2 * tx);
-        const a = x0 % nx;
-        const b = (x0 + 1) % nx;
-        const top = grid[r0 + a] + (grid[r0 + b] - grid[r0 + a]) * sx;
-        const low = grid[r1 + a] + (grid[r1 + b] - grid[r1 + a]) * sx;
-        out[y * size + x] += (top + (low - top) * sy) * amp;
-      }
+      for (let i = 0; i < nx; i++) row[i] = (grid[r0 + i] + (grid[r1 + i] - grid[r0 + i]) * sy) * amp;
+      const at = y * size;
+      for (let x = 0; x < size; x++) { const a = row[left[x]]; out[at + x] += a + (row[right[x]] - a) * blend[x]; }
     }
     total += amp;
     amp *= 0.5;
@@ -291,6 +287,31 @@ export function lanternPaperTexture(): THREE.CanvasTexture {
     img.data[p * 4 + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
+  // a brushed sprig of leaves on each side, in faded red ink, and a painted band at the foot
+  const rand = seededRandom(143);
+  ctx.lineCap = 'round';
+  for (let side = 0; side < 4; side++) {
+    ctx.save();
+    // drawn in centimetres: the paper is wrapped round, so across and up have different scales
+    ctx.translate((side + 0.5) * (S / 4), S * 0.80);
+    ctx.scale(S * 0.0067, S * 0.0150);
+    const lean = 3 + rand() * 4;
+    const stem = (q: number): [number, number] => [-3 + lean * q * q * 1.6, -27 * q];
+    ctx.strokeStyle = 'rgba(150, 62, 40, 0.62)'; ctx.lineWidth = 0.42;
+    ctx.beginPath(); ctx.moveTo(...stem(0));
+    for (let k = 1; k <= 8; k++) ctx.lineTo(...stem(k / 8));
+    ctx.stroke();
+    for (let k = 0; k < 8; k++) {
+      const [x, y] = stem(0.16 + k * 0.115); const way = k % 2 ? 1 : -1; const L = 7.2 * (1 - 0.055 * k);
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(way * (0.95 - k * 0.05));
+      ctx.fillStyle = `rgba(${150 + rand() * 30}, ${62 + rand() * 22}, 40, ${0.42 + rand() * 0.22})`;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(L * 0.34, -L * 0.45, 0, -L); ctx.quadraticCurveTo(-L * 0.34, -L * 0.45, 0, 0); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(160, 70, 42, 0.5)'; ctx.fillRect(0, S * 0.905, S, 3); ctx.fillRect(0, S * 0.925, S, 7);
   return repeating(c);
 }
 
