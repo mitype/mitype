@@ -234,3 +234,12 @@ test('the knocks are never harsh', () => {
     assert.ok(Math.abs(d[0]) < 0.01 && Math.abs(d[d.length - 1]) < 0.01, kind);
   }
 });
+
+test('crickets are heard now and then outside, never all the time', async () => {
+  const { bugs } = await import('../app/lobby/gardenAudio.ts');
+  for (const roll of [0, 0.5, 1]) {
+    const b = bugs(roll);
+    assert.ok(b.wait >= 45 && b.sings < 4, 'long quiet, short song');
+    assert.ok(bugs(roll, true).wait >= 10);
+  }
+});

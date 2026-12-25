@@ -1,4 +1,4 @@
-// The sound of being outside. Real recordings: crickets on the terrace, the
+// The sound of being outside. Real recordings: a cricket now and then, the
 // crackle of the fire, a night forest beyond the gate with owls, frogs and
 // something far off that sings, water once you are in a canoe, and your own
 // footsteps. DJ Neo's music comes through the doorway and is heard, fainter
@@ -63,11 +63,20 @@ function nearestFall(x: number, z: number): { x: number; z: number } {
 }
 
 const RATE = 22050;
-type Bed = 'night' | 'forest' | 'stream' | 'falls' | 'fire';
+type Bed = 'forest' | 'stream' | 'falls' | 'fire';
 /** Each recording repeats from a quarter second in, for this many seconds. */
-const BEDS: Record<Bed, number> = { night: 18, forest: 26, stream: 14, falls: 13, fire: 18 };
+const BEDS: Record<Bed, number> = { forest: 26, stream: 14, falls: 13, fire: 18 };
+/**
+ * The forest was recorded among insects that never stop, all of them above
+ * this pitch. They are taken out, and the air, the leaves and the frogs stay.
+ */
+const HUSH = 2900;
+/** One cricket's chirp, lifted out of the hum round it (Hz, and how narrowly). */
+const CHIRP = { at: 3650, narrow: 7 };
+/** A cricket is heard here and there, never all the time: how long the quiet lasts (seconds), and how long it sings. */
+export const bugs = (roll: number, first = false) => ({ wait: first ? 12 + roll * 18 : 45 + roll * 60, sings: 2.2 + roll * 1.6 });
 /** Loudness of each at its fullest. */
-const MIX: Record<Bed, number> = { night: 0.42, forest: 0.5, stream: 0.42, falls: 0.6, fire: 0.9 };
+const MIX: Record<Bed, number> = { forest: 0.7, stream: 0.42, falls: 0.6, fire: 0.9 };
 
 /** Short sounds, side by side in one file: where each starts and how long it lasts (seconds). */
 const SHOTS = {
@@ -173,7 +182,11 @@ export class GardenSound {
         src.loopEnd = Math.min(b.duration, 0.25 + BEDS[name]);
         const gain = ctx.createGain();
         gain.gain.value = 0;
-        src.connect(gain);
+        if (name === 'forest') {
+          let from: AudioNode = src;
+          for (const q of [0.51, 0.6, 0.9, 2.56]) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = HUSH; f.Q.value = 20 * Math.log10(q); from.connect(f); from = f; }
+          from.connect(gain);
+        } else src.connect(gain);
         const pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
         if (pan) { gain.connect(pan); pan.connect(out); } else gain.connect(out);
         src.start(0, 0.25 + this.rand() * BEDS[name] * 0.9);
@@ -213,7 +226,6 @@ export class GardenSound {
     const riding = afloat && !!canoes.mine;
     const falls = fallsAt(x, z, riding);
     const cave = afloat && CAVE.some((p) => Math.hypot(p.x - x, p.z - z) < 4);
-    this.bed('night', x > 10 ? 1 - 0.8 * deep : 0, 0.8);
     this.bed('forest', deep * (cave ? 0.18 : 1 - 0.5 * falls), 0.9);
     this.bed('fire', outside && !beyond ? Math.exp(-Math.hypot(x - FIRE.x, z - FIRE.z) / 2.6) : 0, 0.3, earFor(x, z, lookX, lookZ, FIRE.x, FIRE.z));
     // water is heard only from a canoe: a quiet lapping, and the falls as they pass
@@ -221,6 +233,12 @@ export class GardenSound {
     const fall = falls > 0 ? nearestFall(x, z) : FALLS[0];
     this.bed('falls', falls, 0.7, earFor(x, z, lookX, lookZ, fall.x, fall.z));
 
+    if (outside && !cave && !riding) this.bugsIn -= dt;
+    if (this.bugsIn <= 0) {
+      const b = bugs(this.rand());
+      this.bugsIn = b.wait;
+      this.cricket(b.sings, beyond ? 0.16 : 0.2);
+    }
     this.next -= dt;
     if (this.next <= 0 && this.shots) {
       const where = cave ? 'cave' : afloat || (deep > 0.9 && shore(x, z) < 3) ? 'water' : deep > 0.4 ? 'forest' : 'terrace';
@@ -265,6 +283,29 @@ export class GardenSound {
       pan.connect(out);
     } else g.connect(out);
     src.start(0, Math.max(0, at - (step ? 0 : 0.03)), long + 0.05);
+  }
+
+  private bugsIn = bugs(0.5, true).wait;
+  private crickets: AudioBuffer | null = null;
+  /** One cricket, a few chirps from somewhere in the dark, and then quiet again. */
+  private cricket(long: number, volume: number) {
+    const { ctx, out, crickets } = this;
+    if (!ctx || !out) return;
+    if (!crickets) { this.want('night', (b) => { this.crickets = b; }); this.bugsIn = Math.min(this.bugsIn, 6); return; }
+    const src = ctx.createBufferSource();
+    src.buffer = crickets;
+    let from: AudioNode = src;
+    for (let i = 0; i < 2; i++) { const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = CHIRP.at; f.Q.value = CHIRP.narrow; from.connect(f); from = f; }
+    const g = ctx.createGain();
+    const t = ctx.currentTime;
+    const v = volume * (0.6 + 0.4 * this.rand());
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + 0.35);
+    g.gain.setValueAtTime(v, t + long - 0.7);
+    g.gain.linearRampToValueAtTime(0, t + long);
+    from.connect(g);
+    if (typeof ctx.createStereoPanner === 'function') { const p = ctx.createStereoPanner(); p.pan.value = this.rand() * 1.6 - 0.8; g.connect(p); p.connect(out); } else g.connect(out);
+    src.start(0, this.rand() * Math.max(0, crickets.duration - long - 0.2), long);
   }
 
   private readonly hits = new Map<string, AudioBuffer>();

@@ -149,7 +149,8 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
   const seats = store.seatsOf(table);
   const mySeat = table.players.indexOf(me);
   const playing = session.mode === 'play' && mySeat >= 0;
-  const over = gameOver(table);
+  // (on the terrace, not until the last throw has landed)
+  const over = gameOver(table) && !(rolling && isYard(table.kind));
   const board = table.kind === 'chess' || table.kind === 'checkers';
   const myTurn = playing && !!g && !over && turnSeat(table) === mySeat && !rolling && (!board || seats.every(Boolean));
   // whose go it is; while a throw is in the air, whoever threw it
