@@ -11,6 +11,7 @@ import { rollBall, totalScore } from './bowlingRules';
 import { throwDart, gaussian } from './dartsRules';
 import { aimSway } from './Darts3D';
 import type { Aims, GameSession } from './Games';
+import { setGamePanel } from '../viewFrame';
 import { nudgeDartAim, setBowlAim, setPoolDirection, setPoolPower } from './aims';
 
 interface Props {
@@ -39,6 +40,24 @@ function AimDrag({ onDrag }: { onDrag: (dx: number, dy: number) => void }) {
   };
   const up = () => { last.current = null; };
   return <div className="lg-drag" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />;
+}
+
+/** Tells the picture where this panel is, so the game is drawn beside it. */
+function useGamePanel(zoom: number) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    const tell = () => { const { left, top, right, bottom } = el.getBoundingClientRect(); setGamePanel({ left, top, right, bottom, zoom }); };
+    tell();
+    // (once more when it has finished popping up)
+    const t = window.setTimeout(tell, 220);
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(tell) : null;
+    watch?.observe(el);
+    window.addEventListener('resize', tell);
+    return () => { window.clearTimeout(t); watch?.disconnect(); window.removeEventListener('resize', tell); setGamePanel(null); };
+  }, [zoom]);
+  return panel;
 }
 
 /** A power bar that swings up and down; press to lock it in. */
@@ -103,6 +122,7 @@ function statusLine(t: TableState, me: string, nameOf: (id: string) => string, s
 }
 
 export function GameHud({ store, table, station, session, nameOf, rolling, aims, onLeave }: Props) {
+  const panel = useGamePanel(table.kind === 'darts' ? 1.5 : 1);
   const me = store.me;
   const g = table.game;
   const seats = store.seatsOf(table);
@@ -175,7 +195,7 @@ export function GameHud({ store, table, station, session, nameOf, rolling, aims,
     <>
       {myTurn && table.kind === 'pool' && <AimDrag onDrag={(dx) => turnPool(dx)} />}
       {myTurn && table.kind === 'darts' && <AimDrag onDrag={moveDartAim} />}
-      <div className="lg-hud" role="dialog" aria-label={GAME_NAMES[table.kind]}>
+      <div ref={panel} className="lg-hud" role="dialog" aria-label={GAME_NAMES[table.kind]}>
         <div className="lg-head">
           <span className="lg-title">{station.label}</span>
           <span className="lg-mode">{playing ? 'Player' : 'Watching'}</span>

@@ -17,6 +17,7 @@ import { supabase } from '../lib/supabaseClient';
 import { hasActiveAccess } from '../lib/access';
 import { LOBBY_LIVE } from '../lib/momentsFlags';
 import { cleanLook, type Look } from './avatarLook';
+import { Drawable } from './Drawable';
 
 const LobbyScene = dynamic(() => import('./LobbyScene'), {
   ssr: false,
@@ -96,7 +97,7 @@ export default function LobbyPage() {
 
       {failed && <div className="lb-center">Something went wrong. Please reload the page.</div>}
       {!failed && !me && <div className="lb-center">Checking your access</div>}
-      {me && <LobbyScene userId={me.id} username={me.username} blocked={me.blocked} savedLook={me.look} />}
+      {me && <Drawable><LobbyScene userId={me.id} username={me.username} blocked={me.blocked} savedLook={me.look} /></Drawable>}
     </div>
   );
 }

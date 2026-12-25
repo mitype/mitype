@@ -7,6 +7,7 @@
 // BVHEcctrl keeps one module level status object, so there must only ever
 // be one BVHEcctrl on the page: this one. Other people are plain groups.
 
+import { frameBeside, frameView, gamePanel } from './viewFrame';
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -138,6 +139,8 @@ function setFov(cam: THREE.Camera, extra: number, dt: number) {
   pc.fov = next;
   pc.updateProjectionMatrix();
 }
+/** On a phone held sideways the My look panel takes the right half: the picture slides over, so you still see yourself. */
+const besideLook = (w: number, h: number) => (h <= 520 && w > h ? { s: 1, x: -w * 0.25, y: 0 } : null);
 // --- your own body -------------------------------------------------------------
 // You see the same character everyone else sees. Its head is hidden while the
 // camera is inside it (first person), so looking down shows your chest, legs
@@ -292,6 +295,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
       cam.position.copy(eye.current);
       cam.lookAt(lt);
       setFov(cam, 0, dt);
+      frameView(cam, state.size.width, state.size.height, frameBeside(state.size.width, state.size.height, gamePanel()), damp(6, dt));
       cam.updateMatrixWorld();
       if (mug.current) mug.current.visible = false;
       if (ring.current) ring.current.visible = false;
@@ -503,6 +507,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
     if (sh.k < 0.001) sh.k = 0;
     const out = sh.k * sh.k * (3 - 2 * sh.k);
     selfView.head = out > 0.2;
+    frameView(cam, state.size.width, state.size.height, inStudio && !selfie.now ? besideLook(state.size.width, state.size.height) : null, damp(6, dt));
     if (out > 0) {
       const bx = sitting ? sitting.x : pos.x;
       const bz = sitting ? sitting.z : pos.z;

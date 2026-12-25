@@ -197,7 +197,8 @@ export class GardenSound {
     this.insideFor = outside || x > 10 ? 0 : this.insideFor + dt;
     // a few seconds back inside: let the sound engine rest
     if (this.insideFor > 4) { if (ctx.state === 'running') void ctx.suspend().catch(() => {}); return; }
-    if (ctx.state === 'suspended' && document.visibilityState !== 'hidden') void ctx.resume().catch(() => {});
+    // (after a phone call an iPhone says "interrupted", not "suspended")
+    if (ctx.state !== 'running' && ctx.state !== 'closed' && document.visibilityState !== 'hidden') void ctx.resume().catch(() => {});
     if (x > 10) this.want('shots', (b) => { this.shots = b; });
     // the night comes in at the doorway and is all around you a few steps out
     this.loud = volume * clamp((x - 10.6) / 4.5, 0, 1);

@@ -159,7 +159,7 @@ export class LobbyVoice {
       const track = stream.getAudioTracks()[0] ?? null;
       for (const p of this.peers.values()) this.attachMic(p, this.walledOff.has(p.id) ? null : track);
       if (this.ctx) {
-        if (this.ctx.state === 'suspended') await this.ctx.resume();
+        if (this.ctx.state !== 'running') await this.ctx.resume();
         this.micAnalyser = this.ctx.createAnalyser();
         this.micAnalyser.fftSize = 512;
         this.ctx.createMediaStreamSource(stream).connect(this.micAnalyser);

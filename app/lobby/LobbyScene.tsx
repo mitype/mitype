@@ -18,6 +18,8 @@ import { GardenLights } from './GardenLights';
 import { SceneWarm } from './SceneWarm';
 import { leanLights } from './leanLights';
 import { oneSurface } from './oneSurface';
+import { usePhoneManners } from './usePhoneManners';
+import { PictureLost, PictureWatch } from './PictureGuard';
 import { Steady, type World } from './Steady';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
@@ -394,6 +396,9 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   // gives up the mirror floor.
   const [sharps, setSharps] = useState(startingSharpness);
   const [world, setWorld] = useState<World>('club');
+  /** The device took the 3D picture away (see PictureGuard.tsx). */
+  const [lost, setLost] = useState(false);
+  const markLost = useCallback(() => setLost(true), []);
   const sharp = sharps[world];
   const setSharp = useCallback((v: number) => setSharps((s) => ({ ...s, [world]: v })), [world]);
   const easeOff = useCallback(() => {
@@ -1136,6 +1141,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   }, [voice]);
 
 
+  usePhoneManners(roomReady);
   const here = peers.length + 1;
 
   return (
@@ -1160,6 +1166,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <GardenLights selfRef={selfRef} />
           {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} /></Suspense>}
           {wentOut && <Suspense fallback={null}><Forest quality={quality} built={built} selfRef={selfRef} /></Suspense>}
+          <PictureWatch onLost={markLost} />
           <SceneReady onReady={markMounted} />
           <SceneWarm early={mounted} go={settled || waited} onWarm={markWarm} onShown={markReady} onStep={setFitted} />
           <SelfieCam onPhoto={keepPhoto} />
@@ -1210,7 +1217,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         />
       )}
 
-      <div className="lb-status" aria-live="polite">
+      <div className={session ? 'lb-status lb-status-game' : 'lb-status'} aria-live="polite">
         {link === 'live' && (
           <button
             type="button"
@@ -1394,6 +1401,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
 
       {greeting && <Greeting username={username} onTour={() => endWelcome(true)} onClose={() => endWelcome(false)} />}
 
+      {lost && <PictureLost />}
       {!roomReady && (
         <div className="lb-loading lb-loading-logo" aria-live="polite">
           <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={200} height={200} />
@@ -1404,7 +1412,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
         </div>
       )}
 
-      <div className="lb-corner">
+      <div className={session ? 'lb-corner lb-corner-game' : 'lb-corner'}>
         {!session && !studio && (
           <button type="button" className="lb-chip lb-chip-btn so-club-chip" onClick={() => { setShowMenu((v) => !v); setCardFor(null); }} aria-expanded={showMenu}>
             <img src="/seven-oaks/mark.svg" alt="" width={16} height={16} /> Club

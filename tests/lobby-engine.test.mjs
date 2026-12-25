@@ -134,3 +134,44 @@ test('standing in the gateway, a tap on the boardwalk goes straight there', asyn
   const past = walkRoute(27.9, 9.9, 30.3, 15);
   assert.ok(past.every((p) => p.z > 8), JSON.stringify(past));
 });
+
+test('a phone that keeps losing the picture gets a button, not a loop', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../app/lobby/PictureGuard.tsx', import.meta.url), 'utf8');
+  const code = src.match(/export function mayReopen[\s\S]*?\n}/)[0].replace('export ', '').replace(/: (number|boolean)/g, '').replaceAll('AGAIN_MS', '90000');
+  const mayReopen = new Function(`${code}; return mayReopen;`)();
+  assert.equal(mayReopen(0, 1e12), true);
+  assert.equal(mayReopen(1e12, 1e12 + 5_000), false);
+  assert.equal(mayReopen(1e12, 1e12 + 120_000), true);
+  // and the page itself never pulls the 3D code in to ask
+  const small = (await import('node:fs')).readFileSync(new URL('../app/lobby/Drawable.tsx', import.meta.url), 'utf8');
+  assert.ok(!/from '(three|@react-three)/.test(small));
+});
+
+test('a game is drawn in the part of the screen its panel leaves free', async () => {
+  const { frameBeside, frameView } = await import('../app/lobby/viewFrame.ts');
+  // [screen, panel]: small Android, iPhone in Safari, sideways, tablet, computer
+  for (const [w, h, p] of [[360, 640, { left: 11, top: 286, right: 349, bottom: 626 }], [375, 553, { left: 11, top: 214, right: 364, bottom: 539 }], [740, 340, { left: 390, top: 14, right: 730, bottom: 326 }], [820, 1180, { left: 200, top: 840, right: 620, bottom: 1166 }], [1792, 998, { left: 676, top: 650, right: 1116, bottom: 984 }]]) {
+    const f = frameBeside(w, h, p); const cx = w / 2 + f.x; const cy = h / 2 + f.y;
+    assert.ok(f.s >= 0.5 && f.s <= 1);
+    assert.ok(cx < p.left || cx > p.right || cy < p.top || cy > p.bottom, `the middle is clear of the panel at ${w} by ${h}`);
+    assert.ok(cx > 0 && cx < w && cy > 0 && cy < h);
+    // the camera agrees: what it looks at lands there
+    const cam = new THREE.PerspectiveCamera(60, w / h, 0.1, 10);
+    for (let i = 0; i < 200; i++) frameView(cam, w, h, f, 0.2);
+    const at = new THREE.Vector3(0, 0, -5).applyMatrix4(cam.projectionMatrix);
+    assert.ok(Math.abs((at.x + 1) / 2 * w - cx) < 1.5 && Math.abs((1 - at.y) / 2 * h - cy) < 1.5);
+    for (let i = 0; i < 200; i++) frameView(cam, w, h, null, 0.2);
+    assert.equal(cam.view.enabled, false, 'and back to the whole screen after');
+  }
+  assert.deepEqual(frameBeside(360, 640, null), { s: 1, x: 0, y: 0 });
+});
+
+test('the keyboard is told apart from the browser bar and from zooming', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../app/lobby/usePhoneManners.ts', import.meta.url), 'utf8');
+  const body = src.match(/export function keyboardHeight\([^{]*?\{ height[\s\S]*?\): number \{([\s\S]*?)\n\}/)[1];
+  const keys = new Function('inner', 'view', body);
+  assert.equal(keys(844, { height: 508, offsetTop: 0, scale: 1 }), 336);
+  assert.equal(keys(844, { height: 794, offsetTop: 0, scale: 1 }), 0);
+  assert.equal(keys(844, { height: 422, offsetTop: 0, scale: 2 }), 0);
+  assert.equal(keys(844, null), 0);
+});
