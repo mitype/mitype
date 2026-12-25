@@ -346,7 +346,8 @@ function Grown({ quality, selfRef, sky, onReady, terrace }: GardenProps & { terr
   return (
     <group userData={{ veil: 'garden' }}>
       <group ref={heavens} userData={{ unveiled: true }}>
-        <mesh material={fx.sky} geometry={fx.dome} renderOrder={-10} userData={{ noBake: true }} frustumCulled={false} />
+        {/* after everything solid: only the sky that really shows is worked out */}
+        <mesh material={fx.sky} geometry={fx.dome} renderOrder={1} userData={{ noBake: true }} frustumCulled={false} />
         <points material={fx.star} geometry={fx.stars} renderOrder={-9} userData={{ noBake: true }} frustumCulled={false} />
       </group>
       <primitive object={terrace.group} />

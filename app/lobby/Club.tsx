@@ -33,6 +33,7 @@ import { BoothSigns, PlanterLights, TopicTables } from './ClubExtras';
 import { HOST_SPOT, HOST_RADIUS, Staff } from './ClubStaff';
 import { DART_PANEL, DART_WALL_X } from './games/stations';
 import { GARDEN_DOOR } from './gardenLayout';
+import { inForest } from './forestPath';
 import { TerraceColliders } from './GardenColliders';
 import { GameColliders } from './games/Games';
 import type { RemoteSample } from './useLobbyChannel';
@@ -287,6 +288,7 @@ class ScreenFeed {
     this.scene.add(this.quad);
   }
 
+  private turn = 0;
   update(gl: THREE.WebGLRenderer, time: number, dt: number, crowd: Crowd) {
     // Gather the people closest to the stage, plus how lively the room is.
     const now = performance.now();
@@ -321,6 +323,9 @@ class ScreenFeed {
     u.uEnergy.value = this.energy;
     u.uBeat.value = pulseAt(time);
 
+    // from the terrace the wall is small behind the glass, and from the forest it cannot be seen at all
+    this.turn++;
+    if (isOutside(me.x) && (inForest(me.x, me.z) || this.turn % 3)) return;
     const prev = gl.getRenderTarget();
     gl.setRenderTarget(this.target);
     gl.render(this.scene, this.camera);
@@ -526,6 +531,9 @@ function Lights() {
  * instead of preparing the whole room a second time.
  */
 function matchMainPicture(mat: unknown) {
+  // it adds this to itself while it is being prepared, and would then be prepared all over again
+  const defines = (mat as { defines?: Record<string, string> } | null)?.defines;
+  if (defines) defines.USE_UV = '';
   const target = (mat as { tDiffuse?: { renderTarget?: THREE.WebGLRenderTarget } } | null)?.tDiffuse?.renderTarget;
   if (!target?.depthTexture || target.samples === 4) return;
   target.samples = 4;
@@ -605,12 +613,16 @@ function buildCoffers(): THREE.InstancedMesh {
   const depth = 0.34;
   const thick = 0.07;
   const along: THREE.Matrix4[] = [];
+  const down: THREE.Matrix4[] = [];
   for (let x = x0; x <= x1 + 1e-6; x += spacing) {
-    along.push(new THREE.Matrix4().compose(new THREE.Vector3(x, H - depth / 2, ZC), new THREE.Quaternion(), new THREE.Vector3(thick, depth, DEPTH)));
+    down.push(new THREE.Matrix4().compose(new THREE.Vector3(x, H - depth / 2, ZC), new THREE.Quaternion(), new THREE.Vector3(thick, depth, DEPTH)));
   }
   for (let z = Z0; z <= Z1 + 1e-6; z += spacing) {
     along.push(new THREE.Matrix4().compose(new THREE.Vector3(0, H - depth / 2, z), new THREE.Quaternion(), new THREE.Vector3(x1 - x0, depth, thick)));
   }
+  // nearest to the door first, so the beams behind them are not worked out for nothing
+  along.reverse();
+  along.push(...down);
   const mesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshStandardMaterial({ color: '#2a2436', metalness: 0.65, roughness: 0.32 }),

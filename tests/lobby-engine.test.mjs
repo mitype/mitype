@@ -109,3 +109,14 @@ test('a koi is whole: every corner used, no broken numbers, the glow drawn first
     assert.ok(s.index.length / 3 < (low ? 420 : 1100));
   }
 });
+
+test('standing in the gateway, a tap on the boardwalk goes straight there', async () => {
+  const { walkRoute, GATE } = await import('../app/lobby/gardenLayout.ts');
+  for (const x of [-0.6, 0, 0.6]) for (const z of [10.8, 11.4, 11.9]) {
+    const way = [{ x: GATE.x + x, z }, ...walkRoute(GATE.x + x, z, 30.3, 15), { x: 30.3, z: 15 }];
+    for (let i = 1; i < way.length; i++) assert.ok(way[i].z >= way[i - 1].z - 0.01, 'no step back first');
+  }
+  // and between the hedge's end and the fence there is room to pass
+  const past = walkRoute(27.9, 9.9, 30.3, 15);
+  assert.ok(past.every((p) => p.z > 8), JSON.stringify(past));
+});

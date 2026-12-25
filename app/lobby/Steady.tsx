@@ -9,24 +9,38 @@
 
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { inForest } from './forestPath';
 import { forest } from './forestState';
 import { selfie } from './selfie';
 
 const LOOK_MS = 3000;
 /** Slower than about 42 frames a second. */
 const SLOW_MS = 23.5;
+/** While there is sharpness to spare, smoothness comes first: slower than about 53. */
+const SLOW_CRISP_MS = 19;
 /** Every frame on time (60 a second), with a little slack. */
 const EASY_MS = 17.6;
 /** This many looks in a row before trying a finer picture. */
 const EASY_LOOKS = 5;
 
-interface Watch { list: number[]; sum: number; before: number; given: boolean; settle: number; easy: number; tried: boolean; enough: boolean }
+export type World = 'club' | 'forest';
 
-export function Steady({ onLighter, onSharper, onFiner }: { onLighter: () => boolean; onSharper: () => void; onFiner: () => boolean }) {
-  const watch = useRef<Watch>({ list: [], sum: 0, before: 0, given: false, settle: 2500, easy: 0, tried: false, enough: false });
-  useFrame((_, dt) => {
+interface Watch { place: World; list: number[]; sum: number; before: number; given: boolean; settle: number; easy: number; tried: boolean; enough: boolean }
+
+/** `crisp`: the picture could still be drawn less finely. `onPlace`: you went into the forest, or came out. */
+export function Steady({ crisp, onPlace, onLighter, onSharper, onFiner }: { crisp: boolean; onPlace: (p: World) => void; onLighter: () => boolean; onSharper: () => void; onFiner: () => boolean }) {
+  const watch = useRef<Watch>({ place: 'club', list: [], sum: 0, before: 0, given: false, settle: 2500, easy: 0, tried: false, enough: false });
+  useFrame(({ camera }, dt) => {
     const w = watch.current;
     const ms = dt * 1000;
+    // the two worlds are judged apart (a step past the gate, so standing in it changes nothing)
+    const { x, z } = camera.position;
+    const place = inForest(x, w.place === 'forest' ? z : z - 1.5) ? 'forest' : 'club';
+    if (place !== w.place) {
+      Object.assign(w, { place, list: [], sum: 0, before: 0, given: false, settle: 1500, easy: 0, tried: false, enough: false });
+      onPlace(place);
+      return;
+    }
     // while the forest is being made ready, or just after a change, frames are not typical
     if (forest.hitch || selfie.now || ms > 250) { w.list = []; w.sum = 0; w.settle = Math.max(w.settle, 600); return; }
     if (w.settle > 0) { w.settle -= ms; return; }
@@ -53,7 +67,7 @@ export function Steady({ onLighter, onSharper, onFiner }: { onLighter: () => boo
       w.before = 0;
       if (!helped) { w.given = true; onSharper(); w.settle = 1500; return; }
     }
-    if (mid < SLOW_MS || w.given) return;
+    if (mid < (crisp ? SLOW_CRISP_MS : SLOW_MS) || w.given) return;
     if (onLighter()) { w.before = mid; w.settle = 1200; }
   });
   return null;

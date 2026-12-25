@@ -445,16 +445,17 @@ export function* addPlants(kit: Kit): Generator<void, void> {
     const m = keep(new THREE.MeshBasicMaterial({ map: keep(map), alphaTest: 0.42, side: THREE.DoubleSide }));
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uSway = sway;
-      sh.vertexShader = `uniform float uSway;\n${sh.vertexShader}`.replace(
+      sh.uniforms.uFar = { value: amount };
+      sh.vertexShader = `uniform float uSway; uniform float uFar;\n${sh.vertexShader}`.replace(
         '#include <project_vertex>',
         `#ifdef USE_INSTANCING
            float ph = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2] * 1.3;
-           transformed.xy += vec2(sin(uSway * 1.1 + ph), cos(uSway * 0.9 + ph * 1.4)) * ${amount.toFixed(3)} * (0.4 + position.y);
+           transformed.xy += vec2(sin(uSway * 1.1 + ph), cos(uSway * 0.9 + ph * 1.4)) * uFar * (0.4 + position.y);
          #endif
          #include <project_vertex>`,
       );
     };
-    m.customProgramCacheKey = () => `garden-leaf-${amount}`;
+    m.customProgramCacheKey = () => 'garden-leaf';
     return m;
   };
   const card = keep(new THREE.PlaneGeometry(1, 1));

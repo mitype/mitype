@@ -104,7 +104,7 @@ export const HEDGES: Box[] = [
   { x: 19.75, z: 1.72, w: 2.2, d: 0.5, h: 0.62 },
   { x: 20.78, z: 5.4, w: 0.5, d: 6.9, h: 0.62 },
   { x: 26.95, z: 1.72, w: 2.6, d: 0.5, h: 0.62 },
-  { x: 28.62, z: 6.7, w: 0.5, d: 7.6, h: 0.62 },
+  { x: 28.62, z: 6.1, w: 0.5, d: 6.4, h: 0.62 },
 ];
 /** Planted beds (nobody walks here). */
 export const BEDS: Box[] = [
@@ -411,6 +411,8 @@ export function walkRoute(x: number, z: number, tx: number, tz: number): Step[] 
   const toFar = !toInside && inForest(tx, tz);
   if (far && toFar) return boardwalkRoute(x, z, tx, tz);
   if (far) return [...boardwalkRoute(x, z, GATE.x, GATE.z), GATE_OUT, GATE_IN, ...walkRoute(GATE_IN.x, GATE_IN.z, tx, tz)];
+  // already in the gateway: straight through, no step back first
+  if (toFar && z > 10.6 && Math.abs(x - GATE.x) < 0.75) return [GATE_OUT, ...boardwalkRoute(GATE.x, GATE.z, tx, tz)];
   if (toFar) return [...walkRoute(x, z, GATE_IN.x, GATE_IN.z), GATE_IN, GATE_OUT, ...boardwalkRoute(GATE.x, GATE.z, tx, tz)];
   if (!inside && !toInside) return outsideRoute(x, z, tx, tz);
   if (inside) {

@@ -17,7 +17,7 @@ import { TestBots, testBotsWanted } from './TestBots';
 import { GardenLights } from './GardenLights';
 import { SceneWarm } from './SceneWarm';
 import { leanLights } from './leanLights';
-import { Steady } from './Steady';
+import { Steady, type World } from './Steady';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
@@ -287,17 +287,21 @@ function isTouchFirst(): boolean {
 
 /** Phones start on the lighter look. Locally, /lobby?quality=low previews it on a computer. */
 // (a new name: what a device could manage before the club was made lighter says little now)
-const SHARP_KEY = 'seven_oaks_sharp_2';
-/** How finely this device drew the club last time (1 to 2 screen dots per point). */
-function startingSharpness(): number {
+const SHARP_KEY = 'seven_oaks_sharp_3';
+/** Screen dots per point (1 to 2), in the club with its terrace and in the forest: they ask very different things of a graphics card. */
+interface Sharps { club: number; forest: number }
+/** How finely this device drew each of them last time. */
+function startingSharpness(): Sharps {
+  const out = { club: 1.5, forest: 1.25 };
   try {
-    const v = Number(window.localStorage.getItem(SHARP_KEY));
-    if (v >= 1 && v <= 2) return v;
+    const [club, wood] = (window.localStorage.getItem(SHARP_KEY) ?? '').split(' ').map(Number);
+    if (club >= 1 && club <= 2) out.club = club;
+    if (wood >= 1 && wood <= 2) out.forest = wood;
   } catch { /* ignore */ }
-  return 1.5;
+  return out;
 }
-function saveSharpness(v: number) {
-  try { window.localStorage.setItem(SHARP_KEY, v.toFixed(2)); } catch { /* ignore */ }
+function saveSharpness(v: Sharps) {
+  try { window.localStorage.setItem(SHARP_KEY, `${v.club.toFixed(2)} ${v.forest.toFixed(2)}`); } catch { /* ignore */ }
 }
 
 function startingQuality(): Quality {
@@ -386,23 +390,26 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [built] = useState<Quality>(quality);
   // A computer that struggles first draws a little less finely, and only then
   // gives up the mirror floor.
-  const [sharp, setSharp] = useState(startingSharpness);
+  const [sharps, setSharps] = useState(startingSharpness);
+  const [world, setWorld] = useState<World>('club');
+  const sharp = sharps[world];
+  const setSharp = useCallback((v: number) => setSharps((s) => ({ ...s, [world]: v })), [world]);
   const easeOff = useCallback(() => {
     if (quality === 'low') { if (sharp <= 1.1) return false; setSharp(Math.max(1.1, Math.min(sharp, 1.5) - 0.2)); return true; }
-    if (sharp > 1.3) setSharp(sharp - 0.35);
+    if (sharp > 1.05) setSharp(Math.max(1, sharp - 0.25));
     else setQuality('low');
     return true;
-  }, [quality, sharp]);
-  const sharpen = useCallback(() => setSharp((v) => Math.min(2, v + (quality === 'low' ? 0.2 : 0.35))), [quality]);
+  }, [quality, sharp, setSharp]);
+  const sharpen = useCallback(() => setSharp(Math.min(2, sharp + (quality === 'low' ? 0.2 : 0.25))), [quality, sharp, setSharp]);
   // Plenty to spare: a little finer (Steady takes it back if that was too much).
   const finer = useCallback(() => {
     const most = quality === 'low' ? 1.5 : 2;
     if (sharp >= most || sharp >= window.devicePixelRatio) return false;
     setSharp(Math.min(most, sharp + 0.25));
     return true;
-  }, [quality, sharp]);
+  }, [quality, sharp, setSharp]);
   // Next time, start where this device was comfortable.
-  useEffect(() => { saveSharpness(sharp); }, [sharp]);
+  useEffect(() => { saveSharpness(sharps); }, [sharps]);
   const [showTips, setShowTips] = useState(() => !tipsSeen());
   const [showPeople, setShowPeople] = useState(false);
   const [showMoves, setShowMoves] = useState(false);
@@ -1143,7 +1150,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
-          {roomReady && <Steady onLighter={easeOff} onSharper={sharpen} onFiner={finer} />}
+          {roomReady && <Steady crisp={quality === 'high' && sharp > 1.05} onPlace={setWorld} onLighter={easeOff} onSharper={sharpen} onFiner={finer} />}
           <group userData={{ veil: 'club' }}>
           <Club quality={quality} built={built} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={0.92} />
@@ -1152,7 +1159,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           {mounted && <Suspense fallback={null}><Garden quality={built} selfRef={selfRef} sky={skyRef} onReady={markGarden} /></Suspense>}
           {wentOut && <Suspense fallback={null}><Forest quality={quality} built={built} selfRef={selfRef} /></Suspense>}
           <SceneReady onReady={markMounted} />
-          <SceneWarm go={settled || waited} onWarm={markWarm} onShown={markReady} onStep={setFitted} />
+          <SceneWarm early={mounted} go={settled || waited} onWarm={markWarm} onShown={markReady} onStep={setFitted} />
           <SelfieCam onPhoto={keepPhoto} />
           <DevHook />
           <ClubColliders />
