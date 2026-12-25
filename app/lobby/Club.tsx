@@ -33,6 +33,7 @@ import { BoothSigns, PlanterLights, TopicTables } from './ClubExtras';
 import { HOST_SPOT, HOST_RADIUS, Staff } from './ClubStaff';
 import { DART_PANEL, DART_WALL_X } from './games/stations';
 import { GARDEN_DOOR } from './gardenLayout';
+import { plainMap } from './oneSurface';
 import { inForest } from './forestPath';
 import { TerraceColliders } from './GardenColliders';
 import { GameColliders } from './games/Games';
@@ -590,10 +591,9 @@ function Floor({ quality }: { quality: Quality }) {
       {/* always here, just hidden, so switching to it needs no preparing */}
       <mesh visible={!mirror} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, ZC]}>
         <planeGeometry args={[W * 2, DEPTH]} />
+        {/* only seen through the glass: no relief, so it is the same kind as all the other lacquer */}
         <meshPhysicalMaterial
           map={tex.map}
-          normalMap={tex.relief}
-          normalScale={FLOOR_NORMAL_SCALE}
           color="#34303c"
           envMap={env ?? undefined}
           envMapIntensity={0.18}
@@ -804,7 +804,7 @@ function SideWalls() {
                 </mesh>
                 <mesh position={[side * (W + 1.5), 0, ZC]} rotation={[-Math.PI / 2, 0, 0]}>
                   <planeGeometry args={[3, DEPTH]} />
-                  <meshLambertMaterial color="#120c1a" />
+                  <meshLambertMaterial color="#120c1a" map={plainMap()} />
                 </mesh>
                 {[-1, 1].map((end) => (
                   <mesh key={end} position={[side * (W + 1.5), GLASS_TOP / 2, end > 0 ? Z1 : Z0]} rotation={[0, end > 0 ? Math.PI : 0, 0]}>

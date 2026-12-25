@@ -17,6 +17,7 @@ import { TestBots, testBotsWanted } from './TestBots';
 import { GardenLights } from './GardenLights';
 import { SceneWarm } from './SceneWarm';
 import { leanLights } from './leanLights';
+import { oneSurface } from './oneSurface';
 import { Steady, type World } from './Steady';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
@@ -77,6 +78,7 @@ type GardenModule = { default: (props: { quality: Quality; selfRef: React.Mutabl
 /** The forest beyond the garden gate: fetched only once someone steps outside. */
 // before any material is made
 leanLights();
+oneSurface();
 
 type ForestModule = { default: (props: { quality: Quality; built: Quality; selfRef: React.MutableRefObject<SelfState> }) => React.ReactNode };
 const Forest = lazy((): Promise<ForestModule> => import('./Forest').catch((): ForestModule => { forest.failed = true; return { default: () => null }; }));
@@ -1397,6 +1399,8 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           <img src="/seven-oaks/seal-neon.svg" alt="Seven Oaks Social Club" width={200} height={200} />
           <span className="lb-chip">{!mounted ? `Setting up the room ${Math.round(progress)}%` : settled || waited ? `Lighting the lanterns ${Math.round(fitted * 100)}%` : 'Planting the garden'}</span>
           <span className="lb-loading-bar" aria-hidden="true"><i /></span>
+          {/* fades in by itself, only on a visit that takes this long */}
+          <span className="lb-loading-note">Your first visit takes a little longer. After that it opens fast.</span>
         </div>
       )}
 

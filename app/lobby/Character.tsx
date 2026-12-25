@@ -22,6 +22,7 @@ import { BODY_MESH, CHARACTER_PARTS, LOOK_SLOTS, lookKey, NATURAL, WOMEN, type L
 import { makeDrink, makeMug } from './houseDrink';
 import { Hands, type Posture } from './handPose';
 import { hairEdge, litAsHair } from './hairEdges';
+import { flatRelief } from './oneSurface';
 import { teachSmile } from './smile';
 import { addLookGear, disposeGear } from './lookGear';
 
@@ -278,6 +279,35 @@ function partColour(mesh: THREE.Mesh, fallback: string): string {
   return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
+/**
+ * Every part of every character is drawn by one program, painted in a colour
+ * (`paint`) or as its artist made it (none), so the graphics card has one kind
+ * to prepare for bodies and one for hair, not one for each combination.
+ */
+function paintable(mat: THREE.MeshStandardMaterial, hair: boolean, paint?: { tint: THREE.Color; mean: number; floor: number; keep: number }) {
+  if (hair && !mat.normalMap) mat.normalMap = flatRelief();
+  mat.onBeforeCompile = (shader) => {
+    if (hair) litAsHair(shader);
+    shader.uniforms.uTint = { value: paint?.tint ?? new THREE.Color(1, 1, 1) };
+    shader.uniforms.uMean = { value: paint?.mean ?? 1 };
+    shader.uniforms.uFloor = { value: paint?.floor ?? 0 };
+    shader.uniforms.uKeep = { value: paint?.keep ?? 0 };
+    shader.uniforms.uPaint = { value: paint ? 1 : 0 };
+    shader.fragmentShader = 'uniform vec3 uTint;\nuniform float uMean;\nuniform float uFloor;\nuniform float uKeep;\nuniform float uPaint;\n' + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  float lum = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float shade = clamp( mix( 1.0, lum / uMean, uKeep ), uFloor, 1.7 );
+  diffuseColor *= vec4( mix( sampledDiffuseColor.rgb, uTint * shade, uPaint ), sampledDiffuseColor.a );
+#else
+  diffuseColor.rgb *= uTint;
+#endif`,
+    );
+  };
+  mat.customProgramCacheKey = () => (hair ? 'lobby-hair' : 'lobby-body');
+}
+
 const tintCache = new Map<string, THREE.Material>();
 
 /** A copy of a part's material that paints it in `hex`, keeping the texture's detail. */
@@ -292,26 +322,8 @@ function tintedMaterial(mesh: THREE.Mesh, hex: string, floor = 0.3): THREE.Mater
   if (base.alphaTest > 0) hairEdge(mat);
   const tint = new THREE.Color(hex);
   const hair = base.alphaTest > 0;
-  mat.onBeforeCompile = (shader) => {
-    if (hair) litAsHair(shader);
-    shader.uniforms.uTint = { value: tint };
-    shader.uniforms.uMean = { value: mean };
-    shader.uniforms.uFloor = { value: floor };
-    // how much of the texture's light and dark to keep: all of it when dark detail must stay dark
-    shader.uniforms.uKeep = { value: floor < 0.1 ? 1 : 0.75 };
-    shader.fragmentShader = 'uniform vec3 uTint;\nuniform float uMean;\nuniform float uFloor;\nuniform float uKeep;\n' + shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `#ifdef USE_MAP
-  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-  float lum = dot( sampledDiffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float shade = clamp( mix( 1.0, lum / uMean, uKeep ), uFloor, 1.7 );
-  diffuseColor *= vec4( uTint * shade, sampledDiffuseColor.a );
-#else
-  diffuseColor.rgb *= uTint;
-#endif`,
-    );
-  };
-  mat.customProgramCacheKey = () => (hair ? 'lobby-tint-hair' : 'lobby-tint');
+  // how much of the texture's light and dark to keep: all of it when dark detail must stay dark
+  paintable(mat, hair, { tint, mean, floor, keep: floor < 0.1 ? 1 : 0.75 });
   tintCache.set(key, mat);
   return mat;
 }
@@ -337,12 +349,13 @@ function wakeHair(source: THREE.Object3D) {
   source.userData.hairAwake = true;
   source.traverse((o) => {
     const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-    if (!mat?.isMeshStandardMaterial || !/hair|lash/i.test(mat.name)) return;
+    if (!mat?.isMeshStandardMaterial) return;
+    if (!/hair|lash/i.test(mat.name)) { if (mat.map && !mat.transparent && !(mat.alphaTest > 0)) { paintable(mat, false); mat.needsUpdate = true; } return; }
     // (his are a solid black band: better without)
     if (mat.name === 'Eyelashmat') { o.visible = false; return; }
     if (mat.opacity < 0.01) { mat.opacity = 1; mat.color.set('#ffffff'); }
     const lash = /lash/i.test(mat.name);
-    mat.transparent = false; mat.alphaTest = lash ? 0.4 : 0.34; hairEdge(mat); mat.onBeforeCompile = litAsHair; mat.customProgramCacheKey = () => 'lobby-own-hair'; mat.depthWrite = true;
+    mat.transparent = false; mat.alphaTest = lash ? 0.4 : 0.34; hairEdge(mat); paintable(mat, true); mat.depthWrite = true;
     mat.metalness = 0; mat.roughness = Math.max(0.55, mat.roughness); mat.side = THREE.DoubleSide;
     if (mat.map) mat.map.anisotropy = 8;
     mat.needsUpdate = true;

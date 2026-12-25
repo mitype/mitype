@@ -28,10 +28,11 @@ test('things that never move are joined where they stand, and keep their looks',
   assert.equal(j.taken.length, 6);
   assert.ok(pane.visible && spin.visible, 'glass and moving things are left alone');
   const near = j.meshes.find((m) => m.geometry.attributes.aSurf && m.geometry.attributes.position.count === 48);
-  const { position, color, aSurf } = near.geometry.attributes;
+  const { position, aTint, aSurf } = near.geometry.attributes;
   for (let i = 0; i < position.count; i++) { assert.ok(position.getY(i) >= 1.5 - 1e-6 && position.getY(i) <= 2.5 + 1e-6); assert.ok(position.getX(i) >= 0.5 - 1e-6 && position.getX(i) <= 3.5 + 1e-6); }
-  assert.ok(Math.abs(color.getX(0) - 1) < 1e-3 && color.getY(0) < 1e-3);
-  assert.ok(Math.abs(aSurf.getX(0) - 0.2) < 0.005 && Math.abs(aSurf.getY(0) - 0.8) < 0.005);
+  // what is taken away from white, and from full polish and metal
+  assert.ok(aTint.getX(0) < 1e-3 && Math.abs(aTint.getY(0) - 1) < 1e-3);
+  assert.ok(Math.abs(aSurf.getX(0) - 0.8) < 0.005 && Math.abs(aSurf.getY(0) - 0.2) < 0.005);
   const lights = j.meshes.find((m) => m.material.type === 'MeshBasicMaterial');
   assert.ok(Math.abs(lights.geometry.attributes.color.getX(0) - 3) < 1e-6, 'neon stays brighter than white');
   j.dispose();
@@ -78,16 +79,29 @@ test('what is asleep is passed over, what is live is still followed', () => {
   wake(); assert.equal(still.visible, true);
 });
 
-test('lamps are gone through one by one and skipped when they add nothing', () => {
+test('lamps are gone through in one loop and skipped when they add nothing', () => {
   const was = THREE.ShaderChunk.lights_fragment_begin;
-  const now = leanLoop(leanLoop(was, 'Point'), 'Spot');
+  const now = leanLoop(was);
   assert.notEqual(now, was, 'the library changed: leanLights.ts needs another look');
-  for (const k of ['point', 'spot']) assert.match(now, new RegExp(`Info\\( ${k}Lights\\[ lamp \\], geometryPosition, directLight \\);\\s*if \\( directLight.visible \\) \\{ RE_Direct\\(`));
-  // sunlight and the big screen are as they were
-  assert.ok(now.includes('directionalLight = directionalLights[ i ];') && now.includes('RE_Direct_RectArea'));
+  assert.equal((now.match(/RE_Direct\( directLight/g) ?? []).length, 2, 'the sum is there once (and once for the library\'s own sun)');
+  for (const k of ['PointLightInfo( pointLights[ lamp ]', 'SpotLightInfo( spotLights[ lamp - NUM_POINT_LIGHTS ]', 'DirectionalLightInfo( directionalLights[ lamp - NUM_POINT_LIGHTS - NUM_SPOT_LIGHTS ]']) assert.ok(now.includes(k), k);
+  assert.ok(now.includes('RE_Direct_RectArea') && now.includes('NUM_HEMI_LIGHTS'));
   assert.equal((now.match(/unroll_loop_start/g) ?? []).length, (now.match(/unroll_loop_end/g) ?? []).length);
+  assert.equal((now.match(/^\s*#if/gm) ?? []).length, (now.match(/^\s*#endif/gm) ?? []).length);
   leanLights(); leanLights();
   assert.equal(THREE.ShaderChunk.lights_fragment_begin, now);
+});
+
+test('everything lit shares one program, and shapes that carry nothing are unchanged', async () => {
+  const { oneSurface, kinOf, plainMap, flatRelief } = await import('../app/lobby/oneSurface.ts');
+  oneSurface(); oneSurface();
+  const f = THREE.ShaderLib.physical.fragmentShader;
+  assert.equal((f.match(/1\.0 - vTint/g) ?? []).length, 1);
+  assert.ok(THREE.ShaderLib.physical.vertexShader.includes('attribute vec4 aSurf'));
+  assert.ok(THREE.ShaderChunk.lights_physical_fragment.includes('clearcoatRoughness * vSurf.w'), 'a missing attribute reads (0, 0, 0, 1)');
+  const ball = new THREE.MeshPhysicalMaterial({ clearcoat: 1 }); kinOf(ball); assert.equal(ball.map, plainMap());
+  const sofa = new THREE.MeshPhysicalMaterial({ sheen: 1 }); kinOf(sofa); assert.equal(sofa.normalMap, flatRelief());
+  const wood = new THREE.MeshStandardMaterial(); kinOf(wood); assert.equal(wood.map, null);
 });
 
 test('sounds come from where they are', async () => {

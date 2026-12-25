@@ -17,6 +17,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { settleStill } from './Still';
+import { makeKin } from './oneSurface';
 import { currentComposer } from './SelfieCam';
 
 /** However slow a device is, the room opens after this long. */
@@ -34,16 +35,20 @@ const breath = () => new Promise<void>((done) => {
   window.setTimeout(go, 250);
 });
 
+/** The library keeps these at hand, but nothing here draws with them. */
+const UNUSED = new Set(['KawaseBlurMaterial', 'CopyMaterial', 'AdaptiveLuminanceMaterial']);
 type Pass = { fullscreenMaterial?: THREE.Material; screen?: THREE.Mesh | null };
 /** The materials of the camera effects, wherever the passes keep them. */
 export function effectMaterials(passes: readonly object[]): Array<{ mat: THREE.Material; last: boolean }> {
   const found = new Map<THREE.Material, boolean>();
   passes.forEach((pass, i) => {
     const seen = new Set<object>();
-    const add = (m: THREE.Material) => { if (!found.has(m)) found.set(m, i === passes.length - 1 && m === (pass as Pass).fullscreenMaterial); };
+    const add = (m: THREE.Material) => { if (!found.has(m) && !UNUSED.has(m.name)) found.set(m, i === passes.length - 1 && m === (pass as Pass).fullscreenMaterial); };
     const look = (o: unknown, deep: number) => {
       if (!o || typeof o !== 'object' || seen.has(o)) return;
       seen.add(o);
+      // (measures the picture's brightness, which our tone mapping never asks for)
+      if ((o as { name?: string }).name === 'ToneMappingEffect') return;
       if ((o as THREE.Material).isMaterial) { add(o as THREE.Material); return; }
       if ((o as THREE.Object3D).isObject3D || (o as THREE.Texture).isTexture || ArrayBuffer.isView(o) || o instanceof THREE.WebGLRenderer || deep <= 0) return;
       // passes keep their own material behind a getter
@@ -191,6 +196,7 @@ export function SceneWarm({ early, go, onWarm, onShown, onStep }: { early: boole
     let gone = false;
     const t = window.setTimeout(() => {
       settleStill();
+      makeKin(scene);
       const work = write(gl, scene, camera, true);
       begun.current = Promise.all([work, fit(gl, scene, camera, known.current, performance.now() + LONGEST_MS, () => !gone, (k) => onStep(k * 0.8))]).catch(() => { /* asked for again below */ });
     }, 60);
@@ -203,6 +209,7 @@ export function SceneWarm({ early, go, onWarm, onShown, onStep }: { early: boole
       await pause(60);
       if (gone) return;
       settleStill();
+      makeKin(scene);
       const until = performance.now() + LONGEST_MS;
       try {
         const all = write(gl, scene, camera, true);

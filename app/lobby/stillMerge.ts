@@ -8,6 +8,7 @@
 // so they look exactly as they did.
 
 import * as THREE from 'three';
+import { flatRelief, plainMap } from './oneSurface';
 
 type Lit = THREE.MeshStandardMaterial;
 type Coated = THREE.MeshPhysicalMaterial;
@@ -37,43 +38,16 @@ export function familyOf(mat: THREE.Material): Family {
   return p.clearcoat > 0 ? 'coated' : 'plain';
 }
 
-const swap = (code: string, from: string, to: string) => {
-  if (!code.includes(from)) throw new Error(`stillMerge: ${from}`);
-  return code.replace(from, to);
-};
-
-/** A material that reads its polish, metal, lacquer and glow (or velvet sheen) from the shape. */
+/** The material of joined shapes: their corners take away from its full polish, metal and lacquer (see oneSurface.ts). */
 export function sharedMaterial(family: Exclude<Family, null>): THREE.Material {
+  const full = { roughness: 1, metalness: 1 };
   if (family === 'light') return new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  const mat = family === 'plain' ? new THREE.MeshStandardMaterial({ vertexColors: true })
-    : new THREE.MeshPhysicalMaterial(family === 'coated' ? { vertexColors: true, clearcoat: 1 } : { vertexColors: true, sheen: 1 });
-  mat.onBeforeCompile = (s) => {
-    s.vertexShader = swap(s.vertexShader, '#include <common>', '#include <common>\nattribute vec4 aSurf; attribute vec3 aGlow; varying vec4 vSurf; varying vec3 vGlow;');
-    s.vertexShader = swap(s.vertexShader, '#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf; vGlow = aGlow;');
-    let f = swap(s.fragmentShader, '#include <common>', '#include <common>\nvarying vec4 vSurf; varying vec3 vGlow;');
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;');
-    f = swap(f, '#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;');
-    if (family === 'velvet') {
-      let phys = THREE.ShaderChunk.lights_physical_fragment;
-      phys = swap(phys, 'material.sheenColor = sheenColor;', 'material.sheenColor = vGlow;');
-      phys = swap(phys, 'material.sheenRoughness = clamp( sheenRoughness, 0.0001, 1.0 );', 'material.sheenRoughness = clamp( vSurf.z, 0.0001, 1.0 );');
-      f = swap(f, '#include <lights_physical_fragment>', phys);
-    } else {
-      f = swap(f, '#include <emissivemap_fragment>', 'totalEmissiveRadiance += vGlow;');
-      if (family === 'coated') {
-        let phys = THREE.ShaderChunk.lights_physical_fragment;
-        phys = swap(phys, 'material.clearcoat = clearcoat;', 'material.clearcoat = vSurf.z;');
-        phys = swap(phys, 'material.clearcoatRoughness = clearcoatRoughness;', 'material.clearcoatRoughness = vSurf.w;');
-        f = swap(f, '#include <lights_physical_fragment>', phys);
-      }
-    }
-    s.fragmentShader = f;
-  };
-  mat.customProgramCacheKey = () => `still-${family}`;
-  return mat;
+  if (family === 'plain') return new THREE.MeshStandardMaterial(full);
+  if (family === 'coated') return new THREE.MeshPhysicalMaterial({ ...full, clearcoat: 1, clearcoatRoughness: 1, map: plainMap() });
+  return new THREE.MeshPhysicalMaterial({ ...full, sheen: 1, sheenRoughness: 1, sheenColor: new THREE.Color(0, 0, 0), normalMap: flatRelief() });
 }
 
-/** Colour, polish and glow of one thing: rgb, then (polish, metal, lacquer, its polish) or (polish, metal, sheen polish), then glow or sheen colour. */
+/** Colour, polish and glow of one thing, the right way round: rgb, then (polish, metal, lacquer, its polish) or (polish, metal, sheen polish), then glow or sheen colour. */
 function looksOf(it: Item): { c: THREE.Color; s: [number, number, number, number]; g: THREE.Color } {
   const none = new THREE.Color(0, 0, 0);
   if (it.family === 'light') return { c: (it.mat as THREE.MeshBasicMaterial).color, s: [0, 0, 0, 0], g: none };
@@ -113,8 +87,8 @@ export function joinShapes(items: Item[], own: boolean, joints?: Map<THREE.Objec
       if (!look || !col) continue;
       if (lights) { look.c.toArray(col, (o + i) * 3); continue; }
       const k = (o + i) * 4;
-      col[k] = part(look.c.r, 65535); col[k + 1] = part(look.c.g, 65535); col[k + 2] = part(look.c.b, 65535); col[k + 3] = 65535;
-      if (surf) for (let j = 0; j < 4; j++) surf[k + j] = part(look.s[j], 255);
+      col[k] = part(1 - look.c.r, 65535); col[k + 1] = part(1 - look.c.g, 65535); col[k + 2] = part(1 - look.c.b, 65535);
+      if (surf) for (let j = 0; j < 4; j++) surf[k + j] = part(j < 3 ? 1 - look.s[j] : look.s[j], 255);
       if (glow) { glow[k] = part(look.g.r, 65535); glow[k + 1] = part(look.g.g, 65535); glow[k + 2] = part(look.g.b, 65535); }
     }
     const count = g.index ? g.index.count : p.count;
@@ -128,7 +102,7 @@ export function joinShapes(items: Item[], own: boolean, joints?: Map<THREE.Objec
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  if (col) out.setAttribute('color', lights ? new THREE.BufferAttribute(col, 3) : new THREE.BufferAttribute(col, 4, true));
+  if (col) out.setAttribute(lights ? 'color' : 'aTint', lights ? new THREE.BufferAttribute(col, 3) : new THREE.BufferAttribute(col, 4, true));
   if (surf) out.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4, true));
   if (glow) out.setAttribute('aGlow', new THREE.BufferAttribute(glow, 4, true));
   if (who && pull) { out.setAttribute('skinIndex', new THREE.BufferAttribute(who, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(pull, 4, true)); }
@@ -227,7 +201,8 @@ export function joinFigure(root: THREE.Object3D): THREE.SkinnedMesh[] {
     if (!m.isMesh || m.isSkinnedMesh || !m.visible || Array.isArray(m.material) || !m.parent || m.children.length) return;
     if (!joints.has(m.parent)) joints.set(m.parent, joints.size);
     const family = familyOf(m.material);
-    const key = family ?? m.material.uuid;
+    // (a figure is small: its plain parts are lacquer with no lacquer on it, one kind fewer)
+    const key = family === 'plain' ? 'coated' : family ?? m.material.uuid;
     const list = sets.get(key) ?? [];
     list.push({ mesh: m, mat: m.material, family });
     sets.set(key, list);
@@ -237,7 +212,10 @@ export function joinFigure(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
   for (const list of sets.values()) {
     const { family, mat } = list[0];
-    const m = new THREE.SkinnedMesh(joinShapes(list, !family, joints), family ? sharedMaterial(family) : mat);
+    const use = family ? sharedMaterial(family === 'plain' ? 'coated' : family) : mat;
+    // like the visor and the thin lights, so the figure needs no kinds of its own
+    if (family) use.side = THREE.DoubleSide;
+    const m = new THREE.SkinnedMesh(joinShapes(list, !family, joints), use);
     m.frustumCulled = false;
     m.bind(skeleton, new THREE.Matrix4());
     out.push(m);

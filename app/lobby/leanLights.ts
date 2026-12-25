@@ -13,21 +13,38 @@
 import * as THREE from 'three';
 
 const CALL = /RE_Direct\( directLight, [^;]*;/;
+const start = (K: string) => `#if ( NUM_${K}_LIGHTS > 0 ) && defined( RE_Direct )`;
 
-/** One kind of lamp's loop: the library's own first lines, then the sum only where the light lands. */
-export function leanLoop(chunk: string, kind: 'Point' | 'Spot'): string {
-  const K = kind.toUpperCase(); const k = kind.toLowerCase();
-  const from = chunk.indexOf(`#if ( NUM_${K}_LIGHTS > 0 ) && defined( RE_Direct )`);
-  const to = chunk.indexOf('#pragma unroll_loop_end', from);
-  if (from < 0 || to < 0) return chunk;
-  const call = CALL.exec(chunk.slice(from, to));
-  if (!call) return chunk;
-  return `${chunk.slice(0, from)}#if ( NUM_${K}_LIGHTS > 0 ) && defined( RE_Direct )
-	for ( int lamp = 0; lamp < NUM_${K}_LIGHTS; lamp ++ ) {
-		get${kind}LightInfo( ${k}Lights[ lamp ], geometryPosition, directLight );
+/** All the lamps in one loop: which kind is it, does it reach, and only then the sum (which is then in the program once, not three times). */
+export function leanLoop(chunk: string): string {
+  const from = chunk.indexOf(start('POINT'));
+  const spot = chunk.indexOf(start('SPOT'));
+  const dir = chunk.indexOf(start('DIR'));
+  const to = chunk.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )');
+  const call = CALL.exec(chunk);
+  if (!call || !(from > 0 && spot > from && dir > spot && to > dir)) return chunk;
+  // (the library's own sun light sits between the two, untouched)
+  const sun = chunk.indexOf(start('SUN'));
+  const between = sun > spot && sun < dir ? chunk.slice(sun, dir) : '';
+  return `${chunk.slice(0, from)}#if ( NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS + NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
+	for ( int lamp = 0; lamp < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS + NUM_DIR_LIGHTS; lamp ++ ) {
+		directLight.visible = false;
+		#if NUM_POINT_LIGHTS > 0
+			if ( lamp < NUM_POINT_LIGHTS ) getPointLightInfo( pointLights[ lamp ], geometryPosition, directLight );
+		#endif
+		#if NUM_SPOT_LIGHTS > 0
+			if ( lamp >= NUM_POINT_LIGHTS && lamp < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS ) getSpotLightInfo( spotLights[ lamp - NUM_POINT_LIGHTS ], geometryPosition, directLight );
+		#endif
+		#if NUM_DIR_LIGHTS > 0
+			if ( lamp >= NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS ) {
+				getDirectionalLightInfo( directionalLights[ lamp - NUM_POINT_LIGHTS - NUM_SPOT_LIGHTS ], directLight );
+				directLight.visible = dot( directLight.color, vec3( 1.0 ) ) > 0.0;
+			}
+		#endif
 		if ( directLight.visible ) { ${call[0]} }
 	}
-${chunk.slice(to + '#pragma unroll_loop_end'.length)}`;
+#endif
+${between}${chunk.slice(to)}`;
 }
 
 let done = false;
@@ -35,5 +52,5 @@ export function leanLights() {
   if (done) return;
   done = true;
   const chunks = THREE.ShaderChunk as Record<string, string>;
-  chunks.lights_fragment_begin = leanLoop(leanLoop(chunks.lights_fragment_begin, 'Point'), 'Spot');
+  chunks.lights_fragment_begin = leanLoop(chunks.lights_fragment_begin);
 }

@@ -795,6 +795,8 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
 /* moves with transform only, so it keeps going while the page is busy */
 .lb-loading-bar { width: 160px; height: 3px; border-radius: 999px; overflow: hidden; background: rgba(255, 226, 176, 0.14); }
 .lb-loading-bar i { display: block; width: 40%; height: 100%; border-radius: inherit; background: #ffc27c; animation: lb-load 1.5s cubic-bezier(0.77, 0, 0.175, 1) infinite; }
+.lb-loading-note { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.4; color: rgba(255, 236, 206, 0.72); text-align: center; padding: 0 24px; opacity: 0; animation: lb-note 0.6s ease-out 9s forwards; }
+@keyframes lb-note { to { opacity: 1; } }
 @keyframes lb-load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) { .lb-loading-bar i { width: 100%; animation: none; opacity: 0.6; } }
 
