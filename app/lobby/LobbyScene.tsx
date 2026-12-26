@@ -21,6 +21,7 @@ import { oneSurface } from './oneSurface';
 import { usePhoneManners } from './usePhoneManners';
 import { PictureLost, PictureWatch } from './PictureGuard';
 import { Steady, type World } from './Steady';
+import { COARSEST, graphicsHere, lighter } from './device';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
@@ -290,6 +291,9 @@ function tipsSeen(): boolean {
   try { return window.localStorage.getItem(TIPS_KEY) === '1'; } catch { return false; }
 }
 
+/** Dots per point of this screen. */
+const screenRatio = () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio);
+
 function isTouchFirst(): boolean {
   try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; }
 }
@@ -299,18 +303,31 @@ function isTouchFirst(): boolean {
 const SHARP_KEY = 'seven_oaks_sharp_3';
 /** Screen dots per point (1 to 2), in the club with its terrace and in the forest: they ask very different things of a graphics card. */
 interface Sharps { club: number; forest: number }
+/** A computer on the light look remembers its own, apart from the full one. */
+const sharpKey = (quality: Quality) => (quality === 'low' && !isTouchFirst() ? `${SHARP_KEY}_light` : SHARP_KEY);
 /** How finely this device drew each of them last time. */
-function startingSharpness(): Sharps {
+function startingSharpness(quality: Quality): Sharps {
   const out = { club: 1.5, forest: 1.25 };
+  if (quality === 'low' && !isTouchFirst()) Object.assign(out, graphicsHere() === 'none' ? { club: COARSEST, forest: COARSEST } : { club: 1, forest: 0.85 });
   try {
-    const [club, wood] = (window.localStorage.getItem(SHARP_KEY) ?? '').split(' ').map(Number);
-    if (club >= 1 && club <= 2) out.club = club;
-    if (wood >= 1 && wood <= 2) out.forest = wood;
+    const [club, wood] = (window.localStorage.getItem(sharpKey(quality)) ?? '').split(' ').map(Number);
+    if (club >= COARSEST && club <= 2) out.club = club;
+    if (wood >= COARSEST && wood <= 2) out.forest = wood;
   } catch { /* ignore */ }
   return out;
 }
-function saveSharpness(v: Sharps) {
-  try { window.localStorage.setItem(SHARP_KEY, `${v.club.toFixed(2)} ${v.forest.toFixed(2)}`); } catch { /* ignore */ }
+function saveSharpness(quality: Quality, v: Sharps) {
+  try { window.localStorage.setItem(sharpKey(quality), `${v.club.toFixed(2)} ${v.forest.toFixed(2)}`); } catch { /* ignore */ }
+}
+
+/** Set when this computer could not carry the full look; it opens on the light one for a month, then tries again. */
+const LIGHT_KEY = 'seven_oaks_light';
+const LIGHT_FOR = 30 * 24 * 3600 * 1000;
+function wantsLight(): boolean {
+  try { const at = Number(window.localStorage.getItem(LIGHT_KEY)); return at > 0 && Math.abs(Date.now() - at) < LIGHT_FOR; } catch { return false; }
+}
+function rememberLight() {
+  try { window.localStorage.setItem(LIGHT_KEY, String(Date.now())); } catch { /* ignore */ }
 }
 
 function startingQuality(): Quality {
@@ -318,7 +335,7 @@ function startingQuality(): Quality {
     const q = new URLSearchParams(window.location.search).get('quality');
     if (q === 'low' || q === 'high') return q;
   }
-  return isTouchFirst() ? 'low' : 'high';
+  return isTouchFirst() || wantsLight() || graphicsHere() !== 'big' ? 'low' : 'high';
 }
 
 // The joystick only accepts inline styles. These colors are written as
@@ -399,29 +416,49 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [built] = useState<Quality>(quality);
   // A computer that struggles first draws a little less finely, and only then
   // gives up the mirror floor.
-  const [sharps, setSharps] = useState(startingSharpness);
+  const [sharps, setSharps] = useState(() => startingSharpness(quality));
   const [world, setWorld] = useState<World>('club');
   /** The device took the 3D picture away (see PictureGuard.tsx). */
   const [lost, setLost] = useState(false);
   const markLost = useCallback(() => setLost(true), []);
   const sharp = sharps[world];
   const setSharp = useCallback((v: number) => setSharps((s) => ({ ...s, [world]: v })), [world]);
-  const easeOff = useCallback(() => {
-    if (quality === 'low') { if (sharp <= 1.1) return false; setSharp(Math.max(1.1, Math.min(sharp, 1.5) - 0.2)); return true; }
-    if (sharp > 1.05) setSharp(Math.max(1, sharp - 0.25));
-    else setQuality('low');
+  /** What it was before the last change, in case that did not help. */
+  const wasRef = useRef<{ quality: Quality; sharp: number } | null>(null);
+  const easeOff = useCallback((far: boolean) => {
+    const next = lighter({ quality, sharp }, window.devicePixelRatio, far, touch);
+    if (!next) return false;
+    wasRef.current = { quality, sharp };
+    setSharp(next.sharp);
+    setQuality(next.quality);
     return true;
-  }, [quality, sharp, setSharp]);
-  const sharpen = useCallback(() => setSharp(Math.min(2, sharp + (quality === 'low' ? 0.2 : 0.25))), [quality, sharp, setSharp]);
+  }, [quality, sharp, setSharp, touch]);
+  const undo = useCallback(() => {
+    const was = wasRef.current;
+    if (!was) return;
+    wasRef.current = null;
+    setSharp(was.sharp);
+    setQuality(was.quality);
+  }, [setSharp]);
   // Plenty to spare: a little finer (Steady takes it back if that was too much).
   const finer = useCallback(() => {
     const most = quality === 'low' ? 1.5 : 2;
     if (sharp >= most || sharp >= window.devicePixelRatio) return false;
+    wasRef.current = { quality, sharp };
     setSharp(Math.min(most, sharp + 0.25));
     return true;
   }, [quality, sharp, setSharp]);
   // Next time, start where this device was comfortable.
-  useEffect(() => { saveSharpness(sharps); }, [sharps]);
+  useEffect(() => { saveSharpness(quality, sharps); }, [quality, sharps]);
+  // The full look was too much for this computer: open on the light one from now on, and say so.
+  useEffect(() => {
+    if (built !== 'high' || quality !== 'low') return;
+    const t = window.setTimeout(() => {
+      rememberLight();
+      addToast({ text: 'Seven Oaks can run smoother on this computer.', action: { label: 'Reopen it lighter', run: () => window.location.reload() } }, 20000);
+    }, 4000);
+    return () => window.clearTimeout(t);
+  }, [built, quality, addToast]);
   const [showTips, setShowTips] = useState(() => !tipsSeen());
   const [showPeople, setShowPeople] = useState(false);
   const [showMoves, setShowMoves] = useState(false);
@@ -847,6 +884,13 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     return () => window.clearTimeout(t);
   }, [roomReady, built]);
 
+  // Drawn without any graphics chip (its setting is off, or the browser could not use it): say what would help.
+  useEffect(() => {
+    if (!roomReady || touch || graphicsHere() !== 'none') return;
+    const t = window.setTimeout(() => addToast({ text: 'This browser is not using your graphics chip, so the club will feel slow. Turn on graphics acceleration in your browser settings, then open it again.' }, 25000), 3000);
+    return () => window.clearTimeout(t);
+  }, [roomReady, touch, addToast]);
+
   // Canoe rides: starting one, hearing about other people's, and repeating yours for people who have just arrived.
   useEffect(() => onGame((msg) => {
     if (msg.t !== 'canoe') return;
@@ -1155,7 +1199,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       <KeyboardControls map={KEYS}>
         <Canvas
           frameloop={warm ? 'always' : 'never'}
-          dpr={[1, quality === 'high' ? sharp : Math.min(sharp, 1.5)]}
+          dpr={sharp < 1 ? sharp : [1, quality === 'high' ? sharp : Math.min(sharp, 1.5)]}
           shadows={false}
           gl={{ antialias: false, powerPreference: 'high-performance' }}
           onCreated={trustShaders}
@@ -1164,7 +1208,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
-          {roomReady && <Steady crisp={quality === 'high' && sharp > 1.05} onPlace={setWorld} onLighter={easeOff} onSharper={sharpen} onFiner={finer} />}
+          {roomReady && <Steady crisp={quality === 'high' && Math.min(sharp, screenRatio()) > 1.05} onPlace={setWorld} onLighter={easeOff} onUndo={undo} onFiner={finer} />}
           <group userData={{ veil: 'club' }}>
           <Club quality={quality} built={built} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={0.92} />

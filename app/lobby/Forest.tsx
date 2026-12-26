@@ -293,7 +293,7 @@ export default function Forest({ quality, built, selfRef }: { quality: Quality; 
     cam.layers.enable(HERE_LAYER);
     cam.updateMatrixWorld();
     const wet = s > 26;
-    g.tick(clock.elapsedTime, cam, (low ? 0.68 : 1) * (quality === built ? 1 : 0.85) * (beyond ? pace(st.pace, dt) : 0.8), wet, size.height * gl.getPixelRatio());
+    g.tick(clock.elapsedTime, cam, (low ? 0.68 : 1) * (quality === built ? 1 : 0.85) * (gl.getPixelRatio() < 0.95 ? 0.85 : 1) * (beyond ? pace(st.pace, dt) : 0.8), wet, size.height * gl.getPixelRatio());
     // after the player has moved the camera (0), before the effects draw the frame (1)
     if (wet) g.reflect(gl, scene, cam);
     allowAgain(!wet ? null : (c, px) => { g.tick(clock.elapsedTime, c, low ? 0.8 : 1, true, px); g.reflect(gl, scene, c); });

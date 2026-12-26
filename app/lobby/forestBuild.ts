@@ -886,6 +886,9 @@ function forestSky(): THREE.ShaderMaterial {
       ${METEOR_GLSL}
       void main() {
         vec3 r = normalize(d); float y = max(r.y, 0.0);
+        // how much sky one dot covers. Asked here, before any choice is made: asked inside the loop below, some
+        // laptops answer nonsense and every star fills its whole square
+        vec2 across = fwidth(r.xz / (1.0 + y)); float dotWide = min(across.x + across.y, 0.02);
         float side = 0.5 + 0.5 * sin(atan(r.x, r.z) * 2.0 + 0.6);
         vec3 low = mix(airFar, airWarm, side * 0.62) * 0.95;
         vec3 c = mix(low, vec3(0.010, 0.024, 0.085), smoothstep(0.0, 0.62, y));
@@ -905,11 +908,11 @@ function forestSky(): THREE.ShaderMaterial {
         // the same kind of stars as over the terrace: many faint, few bright, none alike
         for (int j = 0; j < 3; j++) {
           float n = 46.0 + float(j) * 38.0; vec2 g = r.xz / (1.0 + y) * n; vec2 id = floor(g);
-          float w = h21(id + float(j) * 17.0); if (w < 0.70) continue;
+          float w = h21(id + float(j) * 17.0);
           vec2 o = vec2(h21(id + 3.1), h21(id + 8.7)) * 0.7 + 0.15; float d2 = length(fract(g) - o);
           float mag = pow(h21(id + 21.0), 7.0); float twk = 0.82 + 0.18 * sin(t * (0.7 + w * 1.6) + w * 60.0);
-          float px = fwidth(g.x) + fwidth(g.y);
-          c += mix(vec3(0.62, 0.76, 1.0), vec3(1.0, 0.86, 0.68), h21(id + 5.0) * 0.7) * smoothstep(px * (0.55 + 0.75 * mag), 0.0, d2) * (0.10 + 1.3 * mag) * twk * smoothstep(0.10, 0.45, y);
+          float px = min(dotWide * n, 0.5);
+          c += mix(vec3(0.62, 0.76, 1.0), vec3(1.0, 0.86, 0.68), h21(id + 5.0) * 0.7) * step(0.70, w) * (1.0 - smoothstep(0.0, px * (0.55 + 0.75 * mag), d2)) * (0.10 + 1.3 * mag) * twk * smoothstep(0.10, 0.45, y);
         }
         c += meteor(r) * smoothstep(0.08, 0.2, y);
         float ang = atan(r.x, r.z);

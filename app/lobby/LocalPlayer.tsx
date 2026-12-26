@@ -28,6 +28,7 @@ import { stationNear } from './games/stations';
 import { Character, type FigureExtras } from './Character';
 import { makeDrink } from './houseDrink';
 import { throwerOf } from './throwers';
+import { strideFor } from './device';
 import type { FigureState } from './Avatar';
 import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
@@ -239,6 +240,9 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
     g.traverse((o) => { o.renderOrder = 20; });
     return g;
   }, [drinkKind]);
+  // a slow device takes longer strides, so everyone walks at the same speed (see device.ts)
+  const [stride, setStride] = useState(1);
+  const pace = useRef<{ list: number[]; now: number }>({ list: [], now: 1 });
   const motion = useRef({ x: 0, z: 0, has: false, speed: 0, phase: 0 });
   // your own body, and the camera that steps out to show your moves
   const selfBody = useRef<THREE.Group>(null);
@@ -249,6 +253,14 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
   useEffect(() => { studioRef.current = studio; }, [studio]);
 
   useFrame((state, dt) => {
+    // (judged by its quicker pictures, so one pause never sends anyone running)
+    const pc = pace.current;
+    pc.list.push(dt * 1000);
+    if (pc.list.length >= 12) {
+      const s = strideFor(pc.list.sort((a, b) => a - b)[2]);
+      pc.list = [];
+      if (s !== pc.now) { pc.now = s; setStride(s); }
+    }
     const ctl = api.current;
     const group = ctl?.group;
     if (!ctl || !group) return;
@@ -772,8 +784,10 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
         position={[spawn[0], PLAYER_CENTER_Y + 0.3, spawn[1]]}
         colliderCapsuleArgs={PLAYER_CAPSULE}
         delay={0.3}
-        maxWalkSpeed={1.7}
-        maxRunSpeed={4}
+        maxWalkSpeed={1.7 * stride}
+        maxRunSpeed={Math.min(4 * stride, 11)}
+        acceleration={30 * stride}
+        deceleration={20 * stride}
         jumpVel={0}
         paused={seated || inGame || studio || posing}
       />

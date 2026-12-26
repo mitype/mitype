@@ -578,6 +578,8 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
       #endif
       varying vec3 vP; varying vec3 vN; varying vec2 vUv; varying vec3 vTint; varying vec3 vSoft; varying vec3 vLit; varying vec3 vFrom; varying vec3 vBeam; varying float vShine; varying float vUp;
       void main() {
+        // (asked before any choice is made: asked later, some laptops answer nonsense)
+        float wideV = fwidth(vUv.y);
         arrive();
         #ifdef CROWD
           melt(vPart);
@@ -676,7 +678,7 @@ export function forestMaterial(f: Finish): THREE.ShaderMaterial {
             float rib = 0.5 + 0.5 * cos(vUv.x * 6.2832 * 14.0);
             // fine branching veins between the ribs, and a skin that is dim outside and bright within
             float bv = pow(abs(sin(vUv.y * 40.0 + abs(fract(vUv.x * 14.0) - 0.5) * 9.0)), 6.0);
-            float fineV = smoothstep(0.10, 0.03, fwidth(vUv.y) * 9.0) * front;
+            float fineV = smoothstep(0.10, 0.03, wideV * 9.0) * front;
             pat = 0.34 + 0.60 * rib * rib * rib + 0.16 * bv * fineV + 0.25 * (vn(vec2(vUv.x * 60.0, vUv.y * 9.0)) - 0.5);
             pat *= gl_FrontFacing ? front : 1.12;
           } else if (inside < 3.5) {
