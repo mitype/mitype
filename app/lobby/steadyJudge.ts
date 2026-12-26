@@ -33,12 +33,23 @@ export class Judge {
   private done = false;
   private pauses = 0;
   private inVain = 0;
+  private slowFor = 0;
 
   constructor(settle = 2500) { this.settle = settle; }
 
   private clear() { this.list = []; this.sum = 0; }
   /** Pictures right now are not typical (something is being made ready). */
   skip() { this.clear(); this.settle = Math.max(this.settle, 600); }
+
+  /**
+   * Something is being made ready out of sight, a piece at a time. Its pauses
+   * are not the device's fault, but when picture after picture is slow for two
+   * seconds, the device is: then true, and the picture counts.
+   */
+  countsAnyway(ms: number): boolean {
+    this.slowFor = ms > 60 ? this.slowFor + ms : Math.max(0, this.slowFor - ms * 4);
+    return this.slowFor > 2000;
+  }
 
   /** `crisp`: it could still be drawn less finely without losing anything else. */
   see(ms: number, crisp: boolean): Verdict {

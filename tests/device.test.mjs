@@ -59,6 +59,15 @@ test('good computers keep the full look, and battery saving phones keep theirs',
   assert.equal(held.sharp, 1.5);
 });
 
+test('getting the forest ready does not hide a drowning computer, nor blame a good one', () => {
+  const slow = new Judge(); let at = 0; let said = null;
+  for (let t = 0; t < 20000 && !said; t += 117) { if (slow.countsAnyway(117)) said = slow.see(117, true); else slow.skip(); at = t; }
+  assert.equal(said, 'far'); assert.ok(at < 7000, `${at}`);
+  // a good one: a pause for every piece, smooth between
+  const good = new Judge();
+  for (let i = 0; i < 2000; i++) assert.equal(good.countsAnyway(i % 5 ? 16.7 : 180), false);
+});
+
 test('it settles: no going back and forth', () => {
   for (const [a, b] of [[10, 9], [20, 30], [60, 5], [5, 60]]) {
     let changes = 0; let last = '';

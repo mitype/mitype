@@ -21,7 +21,8 @@ export function Steady({ crisp, onPlace, onLighter, onUndo, onFiner }: { crisp: 
     const { x, z } = camera.position;
     const place = inForest(x, w.place === 'forest' ? z : z - 1.5) ? 'forest' : 'club';
     if (place !== w.place) { watch.current = { place, judge: new Judge(1500) }; onPlace(place); return; }
-    if (forest.hitch || selfie.now) { w.judge.skip(); return; }
+    const anyway = w.judge.countsAnyway(dt * 1000);
+    if (selfie.now || (forest.hitch && !anyway)) { w.judge.skip(); return; }
     const v = w.judge.see(dt * 1000, crisp);
     if (v === 'undo') onUndo();
     else if (v === 'finer') { if (!onFiner()) w.judge.noMore(v); } else if (v && !onLighter(v === 'far')) w.judge.noMore(v);
