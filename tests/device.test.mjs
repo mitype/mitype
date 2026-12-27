@@ -96,3 +96,9 @@ test('no picture asks how wide a dot is inside a loop or a choice (some laptops 
     });
   }
 });
+
+test('consoles and TVs are told apart from computers and phones', async () => {
+  const { isConsole } = await import('../app/lobby/drew.ts');
+  assert.ok(isConsole('Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0'));
+  for (const n of ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0', 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140 Safari/537.36']) assert.ok(!isConsole(n), n);
+});

@@ -22,6 +22,7 @@ import { usePhoneManners } from './usePhoneManners';
 import { PictureLost, PictureWatch } from './PictureGuard';
 import { Steady, type World } from './Steady';
 import { COARSEST, graphicsHere, lighter } from './device';
+import { isConsole } from './drew';
 import { LookLayer, type LookState } from './LookLayer';
 import { useLobbyChannel } from './useLobbyChannel';
 import { MusicControls } from './MusicControls';
@@ -335,7 +336,7 @@ function startingQuality(): Quality {
     const q = new URLSearchParams(window.location.search).get('quality');
     if (q === 'low' || q === 'high') return q;
   }
-  return isTouchFirst() || wantsLight() || graphicsHere() !== 'big' ? 'low' : 'high';
+  return isTouchFirst() || isConsole(navigator.userAgent) || wantsLight() || graphicsHere() !== 'big' ? 'low' : 'high';
 }
 
 // The joystick only accepts inline styles. These colors are written as
@@ -420,7 +421,13 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const [world, setWorld] = useState<World>('club');
   /** The device took the 3D picture away (see PictureGuard.tsx). */
   const [lost, setLost] = useState(false);
-  const markLost = useCallback(() => setLost(true), []);
+  // Gone within the first minutes, on a computer or console: it was too much for it, so it reopens on the light look.
+  const openedAt = useRef(0);
+  useEffect(() => { openedAt.current = Date.now(); }, []);
+  const markLost = useCallback(() => {
+    if (!isTouchFirst() && document.visibilityState === 'visible' && Date.now() - openedAt.current < 180_000) rememberLight();
+    setLost(true);
+  }, []);
   const sharp = sharps[world];
   const setSharp = useCallback((v: number) => setSharps((s) => ({ ...s, [world]: v })), [world]);
   /** What it was before the last change, in case that did not help. */
@@ -1208,7 +1215,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
           style={{ touchAction: 'none' }}
         >
           <color attach="background" args={['#06040b']} />
-          {roomReady && <Steady crisp={quality === 'high' && Math.min(sharp, screenRatio()) > 1.05} onPlace={setWorld} onLighter={easeOff} onUndo={undo} onFiner={finer} />}
+          {roomReady && !lost && <Steady crisp={quality === 'high' && Math.min(sharp, screenRatio()) > 1.05} onPlace={setWorld} onLighter={easeOff} onUndo={undo} onFiner={finer} />}
           <group userData={{ veil: 'club' }}>
           <Club quality={quality} built={built} crowd={crowd} />
           <BakedShadows x0={-ROOM.halfWidth} x1={ROOM.halfWidth} z0={ROOM.back} z1={ROOM.front} opacity={0.92} />

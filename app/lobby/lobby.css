@@ -836,6 +836,7 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
   font-size: 17px;
   line-height: 1.5;
 }
+.lb-cannot small { font-size: 12px; opacity: 0.6; }
 .lb-cannot p { max-width: 34em; margin: 0; }
 .lb-root .lb-cannot a {
   min-height: 44px;
