@@ -226,7 +226,7 @@ test('movement: other people glide between poses and wait if the next one is lat
   const [late] = interpolateXZ(prev, cur, 5000);
   assert.ok(Math.abs(late - 1.4) < 1e-9);
   assert.deepEqual(interpolateXZ(null, cur, 1100), [1, 0]);
-  assert.deepEqual(interpolateXZ({ x: 0, z: 0, at: 0 }, cur, 1100), [1, 0]);
+  assert.deepEqual(interpolateXZ({ x: 0, z: 0, at: -1000 }, cur, 1100), [1, 0]);
 });
 
 test('floor: people stand on the stage and its steps', async () => {

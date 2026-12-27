@@ -8,7 +8,7 @@
 // and a speech bubble when they send a chat message.
 
 import type { Look } from './avatarLook';
-import { useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { TAG_HEIGHT, type FigureState } from './Avatar';
@@ -18,10 +18,11 @@ import type { RemoteSample } from './useLobbyChannel';
 import type { LobbyVoice } from './lobbyVoice';
 import { throwerOf } from './throwers';
 import { floorHeightAt } from './clubLayout';
-import { canoes, isCanoeSeat } from './canoes';
+import { canoes, isCanoeSeat, rideAlong } from './canoes';
 import { lensOf, placeOf, selfie } from './selfie';
 import { CANOE_SEAT, WATER_Y, inCanoe } from './forestPath';
-import { INTERP_DELAY_MS, STALE_MS, clamp, damp, interpolateXZ, lerp, lerpAngle, tagText } from './lobbyMath';
+import { clamp, damp, interpolateXZ, lerp, lerpAngle, tagText } from './lobbyMath';
+import { drawBehind, staleMs } from './crowd';
 
 interface Props {
   peers: string[];
@@ -56,7 +57,6 @@ function placeTag(tag: THREE.Group | null, y: number, scale: number) {
 function showTag(tag: THREE.Group | null, on: boolean) { if (tag) tag.visible = on; }
 
 /** Roughly how long a message takes to arrive (ms). */
-const WIRE_MS = 120;
 
 function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
   id: string; label: string; samples: Props['samples']; voice: LobbyVoice | null; bubble?: string; look?: Look; tagStyle?: TagStyle;
@@ -72,12 +72,15 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
 
   const lens = useRef(new THREE.Vector3());
 
+  // gone: their canoe seat is empty again
+  useEffect(() => () => canoes.release(id), [id]);
+
   useFrame(({ camera, clock }, dt) => {
     const g = group.current;
     if (!g) return;
     const s = samples.current.get(id);
     const now = performance.now();
-    const fresh = !!s && now - s.at < STALE_MS;
+    const fresh = !!s && now - s.at < staleMs();
     g.visible = fresh;
     if (!s || !fresh) {
       placed.current = false;
@@ -103,11 +106,11 @@ function RemoteFigure({ id, label, samples, voice, bubble, look, tagStyle }: {
     state.current.thrower = thrower;
     if (thrower) { state.current.d = false; if (!gesture) state.current.g = thrower.gesture; }
 
-    const [ix, iz] = interpolateXZ(s.prev, { x, z, at: s.at }, now - INTERP_DELAY_MS);
+    const [ix, iz] = interpolateXZ(s.prev, { x, z, at: s.at }, now - drawBehind(s.prev ? s.at - s.prev.at : 0));
     // Sitting heights are absolute (seat height); standing follows the floor (the stage is raised).
     // in a canoe: always in the seat you see, however late their messages are
-    const afloat = a === 's' && inCanoe(x, z);
-    const aboard = afloat ? canoes.seatOf(id, x, z, s.at - WIRE_MS, now) : null;
+    const afloat = a === 's' && (!!s.pose.c || inCanoe(x, z));
+    const aboard = afloat ? rideAlong(id, s, now) : null;
     if (!afloat) canoes.release(id);
     const spot = selfie.now && (aboard || !isCanoeSeat(selfie.now.seat)) ? placeOf(selfie.now, id, now, clock.elapsedTime) : null;
     showTag(tag.current, !spot);

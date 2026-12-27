@@ -19,7 +19,8 @@ import { Still, StillHome } from './Still';
 import { Environment, Lightformer, MeshReflectorMaterial, RoundedBox, Sparkles } from '@react-three/drei';
 import { StaticCollider } from 'bvhecctrl';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
-import { ROOM, STALE_MS, isOutside, seededRandom } from './lobbyMath';
+import { ROOM, isOutside, seededRandom } from './lobbyMath';
+import { staleMs } from './crowd';
 import {
   BAR, BAR_STOOLS, BENCHES, BENCH_SIZE, DJ_BOOTH, DJ_GEAR, DJ_SPOT, LOUNGES, PILLARS, PIT_POUFS,
   PIT_TABLE, PLANTERS, POUF_SIZE, SCREEN, SOFA_SIZE, STAGE, STEP_DEPTH, floorHeightAt, type Box,
@@ -299,7 +300,7 @@ class ScreenFeed {
     if (!isOutside(me.x)) list.push({ x: me.x, z: me.z, boost: me.dancing ? 1 : me.gesture > 1 ? 0.8 : 0 });
     if (me.dancing) dancers++;
     for (const s of crowd.samples.current.values()) {
-      if (now - s.at > STALE_MS || isOutside(s.pose.x)) continue;
+      if (now - s.at > staleMs() || isOutside(s.pose.x)) continue;
       const p = s.pose;
       const lively = p.m ? 1 : p.g > 1 ? 0.8 : 0;
       if (p.m) dancers++;

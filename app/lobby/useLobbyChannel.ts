@@ -15,9 +15,10 @@ import { supabase } from '../lib/supabaseClient';
 import { cleanLook, sameLook, type Look } from './avatarLook';
 import { cleanCups, wireCup, type Cup } from './clubCups';
 import { decodePose, instanceName, instanceRank, poseToWire, INSTANCE_CAP, MAX_INSTANCES, type Pose } from './lobbyMath';
+import { heartbeatMs, setPeople } from './crowd';
 
 /** Someone's latest pose and when it arrived, plus the one before (for smooth movement). */
-export interface RemoteSample { pose: Pose; at: number; prev: { x: number; z: number; at: number } | null }
+export interface RemoteSample { pose: Pose; at: number; prev: { x: number; z: number; at: number } | null; /** See rideAlong in canoes.ts. */ sent?: { x: number; z: number } }
 /** Receives a game message and the id of whoever sent it. */
 export type GameListener = (message: Record<string, unknown>, from: string) => void;
 export type LobbyStatus = 'connecting' | 'live' | 'error';
@@ -61,6 +62,8 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
   const arriveRef = useRef(onArrive);
   useEffect(() => { arriveRef.current = onArrive; }, [onArrive]);
   const announceFrom = useRef(Infinity);
+  const lastPose = useRef<{ pose: Pose; at: number } | null>(null);
+  const sendRef = useRef<(pose: Pose) => void>(() => {});
   const waitingForName = useRef(new Set<string>());
   const knownNames = useRef<Record<string, string>>({});
 
@@ -94,6 +97,7 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
         .filter((k) => k !== userId && !blocked.has(k))
         .sort();
       for (const id of [...map.keys()]) if (!ids.includes(id)) map.delete(id);
+      setPeople(ids.length + 1);
       setPeers((prev) => (sameList(prev, ids) ? prev : ids));
       setCupsOf((prev) => {
         const next: Record<string, Cup[]> = {};
@@ -121,6 +125,8 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
       if (closed || !key || key === userId || blocked.has(key)) return;
       // Already here (they changed their look, or a second tab): not an arrival.
       if (Array.isArray(currentPresences) && currentPresences.length > 0) return;
+      // they see nobody until they hear from us: say where we are, not all at the same moment
+      window.setTimeout(() => { const l = lastPose.current; if (!closed && l) sendRef.current(l.pose); }, 200 + Math.random() * 1500);
       if (performance.now() < announceFrom.current) return;
       const name = knownNames.current[key];
       if (name) arriveRef.current?.(key, name);
@@ -217,13 +223,13 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
     return () => { cancelled = true; };
   }, [peers]);
 
-  const lastPose = useRef<{ pose: Pose; at: number } | null>(null);
   const sendPose = useCallback((pose: Pose) => {
     const ch = channelRef.current;
     if (!ch || !liveRef.current) return;
     lastPose.current = { pose, at: Date.now() };
     void ch.send({ type: 'broadcast', event: 'pose', payload: { id: userId, ...poseToWire(pose) } });
   }, [userId]);
+  useEffect(() => { sendRef.current = sendPose; }, [sendPose]);
 
   // Heartbeat: a hidden tab stops drawing frames, so it stops sending poses.
   // Resend the last one every few seconds so others keep this person in the
@@ -231,7 +237,7 @@ export function useLobbyChannel(userId: string, blocked: ReadonlySet<string>, lo
   useEffect(() => {
     const timer = window.setInterval(() => {
       const last = lastPose.current;
-      if (last && Date.now() - last.at > 2000) sendPose(last.pose);
+      if (last && Date.now() - last.at >= heartbeatMs()) sendPose(last.pose);
     }, 2000);
     return () => window.clearInterval(timer);
   }, [sendPose]);

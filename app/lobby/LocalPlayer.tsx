@@ -33,10 +33,11 @@ import type { FigureState } from './Avatar';
 import type { Look } from './avatarLook';
 import type { GameView } from './games/Games';
 import {
-  POSE_HEARTBEAT_MS, POSE_SEND_MS, STALE_MS, yawToward, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
-  DANCES, fovFor, joystickToward, showCamera, type ShowKind, lerp, nearestFreeSeat, occupiedSeats, poseChanged, wrapAngle, type Pose, type Seat,
+  POSE_SEND_MS, yawToward, bodyYawFromCamera, clampWalkTarget, damp, encodePose,
+  DANCES, fovFor, joystickToward, showCamera, type ShowKind, lerp, nearestFreeSeat, occupiedSeats, doingChanged, poseChanged, wrapAngle, type Pose, type Seat,
   isOutside,
 } from './lobbyMath';
+import { heartbeatMs, sendMs, staleMs } from './crowd';
 
 /** Where a tap sent us. With a seat, we sit down on arrival. */
 interface WalkTarget { x: number; z: number; until: number; seat?: Seat; face?: { x: number; z: number }; pitch?: number; via: Step[]; /** Turns the view along the way: the yaw it last set, and until when it leaves the view to you. */ lead: { yaw: number; hold: number; level?: boolean } }
@@ -89,6 +90,26 @@ function walkTime(x: number, z: number, via: Step[], tx: number, tz: number): nu
   return 7000 + (d / 1.3) * 1000;
 }
 
+/** Is this news? `carried`: the canoe takes you along, and everyone knows where it is. */
+function worthSending(last: { pose: Pose | null; at: number; again?: number; told?: number }, pose: Pose, now: number, carried: boolean): boolean {
+  const since = now - last.at;
+  // (sitting down and getting up are said again after one and three seconds, in case a message was lost: the next sign of life can be a while)
+  if (doingChanged(last.pose, pose)) { last.again = last.pose?.a === pose.a && last.pose.c === pose.c ? 0 : now; last.told = 0; return true; }
+  if (last.again && now > last.again + (last.told ? 3000 : 1000)) { if (last.told) last.again = 0; last.told = 1; return true; }
+  if (since > heartbeatMs()) return true;
+  return !carried && since >= sendMs() && poseChanged(last.pose, pose);
+}
+
+/** Someone else sat down here at the same moment, and it is up to you to move (the same one of you on every device). */
+function seatClash(seat: Seat, me: string, people: Map<string, RemoteSample>, now: number): boolean {
+  for (const [id, s] of people) {
+    if (id >= me || now - s.at > staleMs() || s.pose.a !== 's') continue;
+    const at = s.sent ?? s.pose;
+    if (Math.hypot(at.x - seat.x, at.z - seat.z) < 0.25) return true;
+  }
+  return false;
+}
+
 // --- tapping a person ---------------------------------------------------------
 const pick = { foot: new THREE.Vector3(), head: new THREE.Vector3() };
 
@@ -96,7 +117,7 @@ const pick = { foot: new THREE.Vector3(), head: new THREE.Vector3() };
 function personUnder(x: number, y: number, w: number, h: number, cam: THREE.Camera, people: Map<string, RemoteSample>, now: number): string | null {
   const onScreen: OnScreen[] = [];
   for (const [id, s] of people) {
-    if (now - s.at > STALE_MS) continue;
+    if (now - s.at > staleMs()) continue;
     const { x: px, z: pz, a, h: seatH } = s.pose;
     const floor = a === 's' ? 0 : floorHeightAt(px, pz);
     const top = a === 's' ? seatH + 0.85 : floor + 1.85;
@@ -216,7 +237,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
   const target = useRef<WalkTarget | null>(null);
   const steering = useRef(false);
   const eye = useRef<THREE.Vector3 | null>(null);
-  const sent = useRef<{ pose: Pose | null; at: number }>({ pose: null, at: 0 });
+  const sent = useRef<{ pose: Pose | null; at: number; again?: number; told?: number }>({ pose: null, at: 0 });
   const seat = useRef<Seat | null>(null);
   const drink = useRef(false);
   const dancing = useRef(false);
@@ -243,6 +264,9 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
   // a slow device takes longer strides, so everyone walks at the same speed (see device.ts)
   const [stride, setStride] = useState(1);
   const pace = useRef<{ list: number[]; now: number }>({ list: [], now: 1 });
+  /** Someone else was first in this seat, and the canoe is full. */
+  const noRoom = useRef(false);
+  const turnedAt = useRef({ round: false, until: 0 });
   const motion = useRef({ x: 0, z: 0, has: false, speed: 0, phase: 0 });
   // your own body, and the camera that steps out to show your moves
   const selfBody = useRef<THREE.Group>(null);
@@ -346,9 +370,9 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
             ? encodePose(body.x, body.z, body.r, 's', { seatHeight: body.seat })
             : encodePose(body.x, body.z, body.r, 'i'))
           : encodePose(pos.x, pos.z, bodyYawFromCamera(look.yaw), 'i');
-        if (poseChanged(sent.current.pose, pose) || now - sent.current.at > POSE_HEARTBEAT_MS) {
+        if (worthSending(sent.current, pose, now, false)) {
           onPose(pose);
-          sent.current = { pose, at: now };
+          sent.current.pose = pose; sent.current.at = now;
         }
       }
       return;
@@ -376,6 +400,13 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
         ids: withAway(occupiedSeats(SEATS, [...samples.current.values()].map((s) => s.pose)), now),
         at: now,
       };
+      const mine = seat.current;
+      const afloat = !!mine && isCanoeSeat(mine.id);
+      const boat = afloat ? canoes.clash(userId) : null;
+      if (mine && (boat ? boat.move : seatClash(mine, userId, samples.current, now))) {
+        const free = boat?.to ? SEATS.find((x) => x.id === boat.to) : null;
+        if (free) seat.current = free; else { acts.sitRequest = true; noRoom.current = true; }
+      }
     }
 
     const stopSteering = () => {
@@ -414,7 +445,8 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
       const m = bob(1.7, state.clock.elapsedTime);
       seat.current = { ...was, x: at.x, z: at.z, r: at.r, height: WATER_Y + CANOE_SEAT + m.y };
       look.yaw = wrapAngle(look.yaw + wrapAngle(at.r - was.r));
-      if (canoe === 'riding' || selfie.now) acts.sitRequest = false;
+      if ((canoe === 'riding' && !noRoom.current) || selfie.now) acts.sitRequest = false;
+      noRoom.current = false;
     }
 
     if (selfie.now) acts.sitRequest = false;
@@ -435,6 +467,7 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
       }
     }
     const sitting = seat.current;
+    canoes.taken = sitting && isCanoeSeat(sitting.id) ? sitting.id : null;
 
     // Grab a drink at the bar, or put it down anywhere.
     const atBar = !sitting && isAtBar(pos.x, pos.z);
@@ -767,13 +800,15 @@ export function LocalPlayer({ userId, look, studio, posing, spawn, lookRef, acti
     // Send the pose a few times a second while moving, and a heartbeat when still.
     if (now - sent.current.at < POSE_SEND_MS) return;
     const pose = sitting
-      ? encodePose(sitting.x, sitting.z, sitting.r, 's', { drink: drink.current, gesture: spot ? 5 : gesture, seatHeight: sitting.height })
+      ? encodePose(sitting.x, sitting.z, sitting.r, 's', { drink: drink.current, gesture: spot ? 5 : gesture, seatHeight: sitting.height, canoe: canoes.aboardAs() })
       : encodePose(pos.x, pos.z, bodyYawFromCamera(look.yaw), running ? 'r' : walking ? 'w' : 'i', {
         drink: drink.current, gesture, dance: dancing.current, danceStyle: danceStyle.current,
       });
-    if (poseChanged(sent.current.pose, pose) || now - sent.current.at > POSE_HEARTBEAT_MS) {
+    // turning round in the canoe is told a few times on the way
+    if (canoes.turned !== turnedAt.current.round) turnedAt.current = { round: canoes.turned, until: now + 1500 };
+    if (worthSending(sent.current, pose, now, canoe === 'riding' && now > turnedAt.current.until)) {
       onPose(pose);
-      sent.current = { pose, at: now };
+      sent.current.pose = pose; sent.current.at = now;
     }
   });
 

@@ -176,7 +176,7 @@ export function MitypeHost({ accountId, myName, samples, selfRef, drinking, onSa
 
     // So taps, the person card and the crowd treat Mitype as a person.
     samples.current.set(id, {
-      pose: { x: place.x, z: place.z, r: g.rotation.y, a: s.a, d: s.d, e: false, m: dancing, h: 0, g: gesture, k: 0 },
+      pose: { x: place.x, z: place.z, r: g.rotation.y, a: s.a, d: s.d, e: false, m: dancing, h: 0, g: gesture, k: 0, c: '' },
       at: now,
       prev: null,
     });

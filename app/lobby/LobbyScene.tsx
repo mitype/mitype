@@ -42,7 +42,8 @@ import type { PoolAim } from './games/Pool3D';
 import type { DartAim } from './games/Darts3D';
 import type { BowlAim } from './games/Bowling3D';
 import { BakedShadows } from './BakedShadows';
-import { CHAT_GAP_MS, DANCES, ROOM, STALE_MS, cleanChat, isOutside, spawnFor, tagText, withinChat, wrapAngle, yawToward } from './lobbyMath';
+import { CHAT_GAP_MS, DANCES, ROOM, cleanChat, isOutside, spawnFor, tagText, withinChat, wrapAngle, yawToward } from './lobbyMath';
+import { setMoving, staleMs } from './crowd';
 import { useRouter } from 'next/navigation';
 import { flickerNeonOn } from './Club';
 import { DjTagSwitch, staffSay, staffServe, staffWave } from './ClubStaff';
@@ -55,14 +56,14 @@ import { WISH_GAP_MS, cleanWish, lanternFrom, withLantern, type Lantern } from '
 import { WISH_STAND, inWishCircle } from './gardenLayout';
 import { gardenSound } from './gardenAudio';
 import { PERKS } from './clubPerks';
-import { canoes, CANOE_SEATS } from './canoes';
+import { canoes, CANOE_SEATS, rideAlong } from './canoes';
 import { CanoeHud } from './CanoeHud';
 import { SelfieCam } from './SelfieCam';
 import { SelfieHud, finishPhoto } from './SelfieHud';
 import { COUNT_MS, SPOTS, isPose, plan, planStanding, selfie, selfieFrom, spotNear, type Selfie, type SelfiePose } from './selfie';
 import { forest } from './forestState';
 import { showerOn } from './nightSky';
-import { DOCK, inCanoe, inForest, sameCanoe } from './forestPath';
+import { DOCK, inCanoe, inForest } from './forestPath';
 import { FirstVisitGuide, Leaderboard, TriviaBoard } from './ClubExtras';
 import { ClubMenu, DRINK_MENU, DrinkMenu, Greeting, PersonCard, Toasts, WishPanel, type DrinkChoice, type Toast } from './ClubSocial';
 import { TriviaPanel, useTrivia } from './TriviaGame';
@@ -203,6 +204,11 @@ const GESTURE_MS = [0, 2600, 3200, 3000, 2600, 3600];
 /** How long a speech bubble stays up. */
 const BUBBLE_MS = 7000;
 
+/** Who hears whom: a canoe is private, and so are the booths. */
+function hears(id: string, them: { x: number; z: number }, me: { x: number; z: number }): boolean {
+  return canoes.taken || canoes.seatHeld(id) ? canoes.together(id) : canHear(them.x, them.z, me.x, me.z);
+}
+
 /** Tells the voice engine a few times a second who is near. */
 function VoiceDriver({ voice, samples, selfRef }: {
   voice: LobbyVoice;
@@ -216,10 +222,14 @@ function VoiceDriver({ voice, samples, selfRef }: {
       const now = performance.now();
       const me = selfRef.current;
       const people: Array<{ id: string; distance: number; hear: boolean }> = [];
+      let moving = 1;
       for (const [id, s] of samples.current) {
-        if (now - s.at > STALE_MS || isMitypeId(id)) continue;
-        people.push({ id, distance: Math.hypot(s.pose.x - me.x, s.pose.z - me.z), hear: canHear(s.pose.x, s.pose.z, me.x, me.z) });
+        if (now - s.at > staleMs() || isMitypeId(id)) continue;
+        rideAlong(id, s, now);
+        if (s.pose.a === 'w' || s.pose.a === 'r') moving++;
+        people.push({ id, distance: Math.hypot(s.pose.x - me.x, s.pose.z - me.z), hear: hears(id, s.pose, me) });
       }
+      setMoving(moving);
       voice.update(people);
       // the forest feels who is near, and your canoe's lamps warm while someone aboard talks
       const wood = inForest(me.x, me.z);
@@ -540,7 +550,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     const z = Number(msg.z);
     if (!text || !Number.isFinite(x) || !Number.isFinite(z)) return;
     const me = selfRef.current;
-    if (!withinChat(x, z, me.x, me.z) || !canHear(x, z, me.x, me.z)) return;
+    if (!withinChat(x, z, me.x, me.z) || !hears(from, { x, z }, me)) return;
     addLine({ key: `${from}-${Date.now()}`, from, name: tagText(namesRef.current[from]), text, mine: false, at: Date.now() });
     if (!quietRef.current) showBubble(from, text);
   }), [onGame, addLine, showBubble]);
@@ -871,7 +881,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       }
       if (inForest(me.x, me.z) && inCanoe(me.x, me.z)) {
         let n = 1;
-        for (const s of samples.current.values()) if (performance.now() - s.at < STALE_MS && s.pose.a === 's' && inCanoe(s.pose.x, s.pose.z) && sameCanoe(s.pose.x, s.pose.z, me.x, me.z)) n++;
+        for (const [id, s] of samples.current) if (performance.now() - s.at < staleMs() && canoes.together(id)) n++;
         const slot = canoes.find(canoes.mine)?.slot ?? (me.x < 32.4 ? 0 : 1);
         setAboard((a) => (a.slot === slot && a.n === n ? a : { slot, n }));
       }
@@ -911,11 +921,17 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       canoes.tidy(now);
       const m = canoes.beat(now);
       if (m) sendGame(m);
-    }, 4000);
+    }, 5000);
     return () => { window.clearInterval(timer); canoes.reset(); };
   }, [sendGame]);
-  const startRide = () => { const m = canoes.leave(aboard.slot, userId, performance.now()); if (m) sendGame(m); };
-  const rideAgain = () => { const m = canoes.again(userId, performance.now()); if (m) sendGame(m); };
+  // said twice, so nobody aboard is left at the dock by one lost message
+  const depart = (m: Record<string, unknown> | null) => {
+    if (!m) return;
+    sendGame(m);
+    window.setTimeout(() => { const t = canoes.tell(performance.now()); if (t) sendGame(t); }, 900);
+  };
+  const startRide = () => depart(canoes.leave(aboard.slot, userId, performance.now()));
+  const rideAgain = () => depart(canoes.again(userId, performance.now()));
   // The selfie: whoever presses the button holds the camera. In a canoe everyone aboard is in it; on the terrace
   // people close by are asked first.
   const [shot, setShot] = useState<Selfie | null>(null);
@@ -938,7 +954,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     }
     const slot = canoes.find(canoes.mine)?.slot ?? aboard.slot;
     const others = [...samples.current.entries()]
-      .filter(([id, s]) => !isMitypeId(id) && now - s.at < STALE_MS && s.pose.a === 's' && inCanoe(s.pose.x, s.pose.z) && sameCanoe(s.pose.x, s.pose.z, selfRef.current.x, selfRef.current.z))
+      .filter(([id, s]) => !isMitypeId(id) && now - s.at < staleMs() && canoes.together(id))
       .map(([who]) => ({ who, seat: canoes.seatHeld(who) }))
       .filter((p): p is { who: string; seat: string } => !!p.seat?.startsWith(`canoe-${slot}-`))
       .sort((a, b) => (a.who < b.who ? -1 : 1)).slice(0, 3);
@@ -1010,8 +1026,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       const p = samples.current.get(from);
       // only from someone sitting in this canoe with you, and never over a photo you are looking at
       if (!s || !p || !canoes.taken || (cur && cur.at) || studioRef.current) return;
-      const me = selfRef.current;
-      if (!inCanoe(p.pose.x, p.pose.z) || !sameCanoe(p.pose.x, p.pose.z, me.x, me.z)) return;
+      if (!canoes.together(from)) return;
       if (cur && cur.holder === userId) return;
       showSelfie(s);
       return;
@@ -1054,10 +1069,10 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
       if (landed) { if (forest.here > 0.95 || now - landed > 5000) done(); return; }
       if (forest.failed || now - since > 60000) { done('The canoe could not be reached. Try the gate at the end of the garden.'); return; }
       const host = samples.current.get(travel.host);
-      const there = !!host && now - host.at < STALE_MS && inCanoe(host.pose.x, host.pose.z) && canoes.moored(travel.slot, now) === 1;
+      const there = !!host && now - host.at < staleMs() && inCanoe(host.pose.x, host.pose.z) && canoes.moored(travel.slot, now) === 1;
       if (!there) { done('That canoe has already left.'); return; }
       if (!forest.ready) return;
-      const sitting = [...samples.current.values()].filter((s) => now - s.at < STALE_MS && s.pose.a === 's');
+      const sitting = [...samples.current.values()].filter((s) => now - s.at < staleMs() && s.pose.a === 's');
       const seat = CANOE_SEATS.find((s) => s.id.startsWith(`canoe-${travel.slot}-`) && !sitting.some((p) => Math.hypot(p.pose.x - s.x, p.pose.z - s.z) < 0.35));
       if (!seat) { done('That canoe is full now.'); return; }
       landed = now;

@@ -44,6 +44,7 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
   const seats = CANOES[slot]?.seats ?? 2;
   const ride = canoes.find(canoes.mine);
   const busy = canoes.blocked(slot, now);
+  const out = canoes.allOut(slot);
   const turn = <button type="button" className="lb-action" onClick={() => { setTurned(!turned); onTurn(!turned); }}>{turned ? 'Face forward' : 'Turn around'}</button>;
 
   const camera = <button type="button" className="lb-action" onClick={onSelfie}>Selfie</button>;
@@ -92,7 +93,7 @@ export function CanoeHud({ stage, slot, aboard, onStart, onAgain, onLeave, onTur
       <div className="so-canoe-title">{aboard === 1 ? `Just you so far, room for ${seats}` : `${aboard} of ${seats} aboard`}</div>
       <div className="so-canoe-note">Only the people in this canoe can hear you. Whoever is in front can turn around, so you ride face to face.</div>
       <div className="so-canoe-row">
-        <button type="button" className="lb-action lb-action-game" onClick={onStart} disabled={wait > 0 || busy}>{busy ? 'Another canoe is landing' : wait > 0 ? `Leaving in ${wait}` : 'Start the ride'}</button>
+        <button type="button" className="lb-action lb-action-game" onClick={onStart} disabled={wait > 0 || busy || out}>{out ? 'Waiting for a canoe to come home' : busy ? 'Another canoe is landing' : wait > 0 ? `Leaving in ${wait}` : 'Start the ride'}</button>
         <button type="button" className="lb-action" onClick={onLeave}>Step out</button>
       </div>
       <div className="so-canoe-row">{turn}{camera}</div>

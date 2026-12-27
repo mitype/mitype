@@ -5,7 +5,7 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { bob, canoes } from './canoes';
+import { MOST_OUT, bob, canoes } from './canoes';
 import { canoeShape, HERE_LAYER, type Forest } from './forestBuild';
 import { AIR, AIR_GLSL, Shape, forestMaterial, type Gathered } from './forestKit';
 import { buildGiant, giantAge, GIANT_TIME, type Giant } from './forestGiant';
@@ -14,7 +14,8 @@ import { gardenSound } from './gardenAudio';
 import { forest } from './forestState';
 import { NOISE } from './gardenSky';
 
-const FLEET = 5;
+/** One waiting, and as many out as may be. */
+const FLEET = MOST_OUT + 1;
 interface Boat { group: THREE.Group; wake: THREE.Mesh; wood: THREE.ShaderMaterial; lamp: THREE.ShaderMaterial; foam: THREE.ShaderMaterial; seed: number }
 
 /** Ripples that spread behind a moving canoe, and a soft ring round a still one. */
@@ -126,7 +127,7 @@ function float(f: Fleet, g: Forest | null, low: boolean, t: number, dt: number) 
     const k = canoes.moored(c.id, now);
     const at = canoes.mooredAt(c.id, now);
     put(boats[0], g.field, at.x, at.z, at.a, k > 0 && k < 1 ? 0.5 : 0, t, k > 0, !canoes.mine && canoes.taken?.startsWith(`canoe-${c.id}-`) ? f.warm : 0);
-    const out = canoes.rides.filter((r) => r.slot === c.id);
+    const out = canoes.shown(c.id);
     for (let i = 1; i < boats.length; i++) {
       const r = out[i - 1];
       if (!r) { put(boats[i], g.field, 0, 0, 0, 0, t, false); continue; }

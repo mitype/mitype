@@ -38,9 +38,8 @@ export function isOutside(x: number): boolean {
 
 export const INSTANCE_CAP = 24;      // people per lobby instance
 export const MAX_INSTANCES = 20;
-export const POSE_SEND_MS = 200;     // 5 updates a second while moving
-export const POSE_HEARTBEAT_MS = 2000;
-export const STALE_MS = 6000;        // hide someone who has sent nothing for this long
+/** At most five updates a second; how often really is in crowd.ts. */
+export const POSE_SEND_MS = 200;
 
 export type AnimCode = 'i' | 'w' | 'r' | 's';    // idle, walk, run, sitting
 
@@ -62,9 +61,11 @@ const DEFAULT_CHARACTERS = CHARACTERS.slice(0, 10);
  * g is the current gesture (index into GESTURES; e is kept as "g is wave" for older clients),
  * k is the dance move (index into DANCES).
  */
-export interface Pose { x: number; z: number; r: number; a: AnimCode; d: boolean; e: boolean; m: boolean; h: number; g: number; k: number }
+export interface Pose { x: number; z: number; r: number; a: AnimCode; d: boolean; e: boolean; m: boolean; h: number; g: number; k: number; /** Which canoe and seat, '' on dry land: see Canoes.aboardAs. */ c: string }
 
-export interface PoseExtras { drink?: boolean; wave?: boolean; gesture?: number; dance?: boolean; danceStyle?: number; seatHeight?: number }
+export interface PoseExtras { drink?: boolean; wave?: boolean; gesture?: number; dance?: boolean; danceStyle?: number; seatHeight?: number; canoe?: string }
+
+const canoeWord = (c: unknown, a: AnimCode) => (a === 's' && typeof c === 'string' && c.length < 70 && /^[01]-[0-3](~[\w-]+)?$/.test(c) ? c : '');
 
 function smallIndex(n: unknown, size: number): number {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < size ? n : 0;
@@ -157,12 +158,13 @@ export function encodePose(x: number, z: number, r: number, a: AnimCode, extras:
     h: a === 's' ? quantize(clamp(extras.seatHeight ?? 0.5, 0, 1.2)) : 0,
     g,
     k: smallIndex(extras.danceStyle, DANCES.length),
+    c: canoeWord(extras.canoe, a),
   };
 }
 
 /** The compact form sent over the network: booleans as 1 or 0. */
 export function poseToWire(p: Pose): Record<string, number | string> {
-  return { x: p.x, z: p.z, r: p.r, a: p.a, d: p.d ? 1 : 0, e: p.e ? 1 : 0, m: p.m ? 1 : 0, h: p.h, g: p.g, k: p.k };
+  return { x: p.x, z: p.z, r: p.r, a: p.a, d: p.d ? 1 : 0, e: p.e ? 1 : 0, m: p.m ? 1 : 0, h: p.h, g: p.g, k: p.k, ...(p.c ? { c: p.c } : {}) };
 }
 
 /** Validates a pose from the network. Anything malformed is dropped. */
@@ -186,9 +188,14 @@ export function decodePose(raw: unknown): Pose | null {
     h: a === 's' ? h : 0,
     g,
     k: smallIndex(o.k, DANCES.length),
+    c: canoeWord(o.c, a),
   };
 }
 
+/** Something other than the place or the way they face: worth telling at once. */
+export function doingChanged(prev: Pose | null, next: Pose): boolean {
+  return !prev || prev.a !== next.a || prev.d !== next.d || prev.e !== next.e || prev.m !== next.m || prev.g !== next.g || prev.k !== next.k || prev.c !== next.c;
+}
 export function poseChanged(prev: Pose | null, next: Pose): boolean {
   if (!prev) return true;
   if (prev.a !== next.a || prev.d !== next.d || prev.e !== next.e || prev.m !== next.m) return true;
@@ -346,7 +353,6 @@ export function withinChat(x: number, z: number, mx: number, mz: number): boolea
 // --- smooth movement of other people ------------------------------------------
 
 /** Other people are drawn this far behind real time, so there is always a next pose to glide toward. */
-export const INTERP_DELAY_MS = 220;
 
 /**
  * Where someone is at `renderAt`, given their previous and latest poses (with
@@ -360,7 +366,7 @@ export function interpolateXZ(
 ): [number, number] {
   if (!prev || cur.at - prev.at < 1) return [cur.x, cur.z];
   // After a pause (a heartbeat while standing still) do not stretch across the gap.
-  if (cur.at - prev.at > 1000) return [cur.x, cur.z];
+  if (cur.at - prev.at > 1900) return [cur.x, cur.z];
   const t = clamp((renderAt - prev.at) / (cur.at - prev.at), 0, 1.4);
   return [lerp(prev.x, cur.x, t), lerp(prev.z, cur.z, t)];
 }
