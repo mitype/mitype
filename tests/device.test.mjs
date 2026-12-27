@@ -102,3 +102,23 @@ test('consoles and TVs are told apart from computers and phones', async () => {
   assert.ok(isConsole('Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0'));
   for (const n of ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0', 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140 Safari/537.36']) assert.ok(!isConsole(n), n);
 });
+
+test('everything in the club comes back after the forest, trip after trip', async () => {
+  const THREE = await import('three');
+  const { Veil } = await import('../app/lobby/veil.ts');
+  const scene = new THREE.Scene();
+  const club = new THREE.Group(); club.userData.veil = 'club';
+  // the joined furniture lives in a marked group of its own, inside the club's
+  const home = new THREE.Group(); home.userData.veil = 'club';
+  const [wall, sofa, sign] = [new THREE.Mesh(), new THREE.Mesh(), new THREE.Mesh()];
+  sign.layers.set(3);
+  scene.add(club); club.add(wall, home); home.add(sofa, sign);
+  const was = [wall, sofa, sign].map((o) => o.layers.mask);
+  const veil = new Veil('club');
+  for (let trip = 0; trip < 3; trip++) {
+    veil.set(scene, true); veil.set(scene, true);
+    assert.deepEqual([wall, sofa, sign].map((o) => o.layers.mask), [0, 0, 0]);
+    veil.set(scene, false);
+    assert.deepEqual([wall, sofa, sign].map((o) => o.layers.mask), was);
+  }
+});

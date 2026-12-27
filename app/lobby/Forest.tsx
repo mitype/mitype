@@ -17,6 +17,7 @@ import { AIR, type Gathered } from './forestKit';
 import { inCanoe, inForest, walkDistance } from './forestPath';
 import { ORDINARY_EVERY, meteorAt, showerOn } from './nightSky';
 import { selfie } from './selfie';
+import { Veil } from './veil';
 import { forest } from './forestState';
 import { isOutside } from './lobbyMath';
 
@@ -24,30 +25,6 @@ import { isOutside } from './lobbyMath';
 const SLICE_MS = 5;
 const SLICE_INSIDE_MS = 3;
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/** Leaves things out of the picture without unmounting them (or touching any light, which would make every material be prepared again). */
-class Veil {
-  private hidden: Array<{ o: THREE.Object3D; mask: number }> | null = null;
-  private readonly name: string;
-  constructor(name: string) { this.name = name; }
-  set(scene: THREE.Scene, on: boolean) {
-    if (on === !!this.hidden) return;
-    if (!on) {
-      for (const { o, mask } of this.hidden ?? []) o.layers.mask = mask;
-      this.hidden = null;
-      return;
-    }
-    const list: Array<{ o: THREE.Object3D; mask: number }> = [];
-    const walk = (o: THREE.Object3D) => {
-      if (o.userData.unveiled) return;
-      const d = o as THREE.Object3D & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
-      if (d.isMesh || d.isPoints || d.isLine || d.isSprite) { list.push({ o, mask: o.layers.mask }); o.layers.mask = 0; }
-      for (const c of o.children) walk(c);
-    };
-    scene.traverse((o) => { if (o.userData.veil === this.name) walk(o); });
-    this.hidden = list;
-  }
-}
 
 /** Gets the forest's materials ready on the graphics card before anyone sees them. */
 async function ready(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, group: THREE.Group) {
