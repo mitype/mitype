@@ -28,6 +28,7 @@ import { UnreadBadge } from '../components/UnreadBadge';
 import { useUnreadCounts } from '../lib/useUnreadCounts';
 import { toast } from '../lib/toast';
 import { sanitizeText } from '../lib/sanitize';
+import { pickDm } from '../lib/dmPick';
 
 import { getRandomIcebreakers } from './icebreakers';
 import { normalizeImage, timeAgo } from './helpers';
@@ -65,6 +66,13 @@ export default function MessagesPage() {
   // Game lobby + active game session state.
   const [showGameLobby, setShowGameLobby] = useState(false);
   const [activeGame, setActiveGame] = useState<GameSession | null>(null);
+  // Which chat is open right now. Answers that arrive late for a chat the
+  // member already left are ignored, so messages never show in the wrong chat.
+  const openConvoRef = useRef<string | null>(null);
+  // The chat whose messages have finished loading.
+  const [loadedConvoId, setLoadedConvoId] = useState<string | null>(null);
+  // What was typed but not sent, kept per chat.
+  const draftsRef = useRef<Record<string, string>>({});
   // When set, the GamePicker opens straight into this mini-game composer
   // (used by the lobby's "Quick mini-games" section).
   const [gamePickerInitialStep, setGamePickerInitialStep] = useState<'ttl' | 'wyr' | 'emoji' | undefined>(undefined);
@@ -121,14 +129,20 @@ export default function MessagesPage() {
     getData();
   }, []);
 
+  // Opening a chat jumps straight to the newest message. After that, new ones
+  // glide in.
+  const jumpedToRef = useRef<string | null>(null);
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, typingUserIds]);
+    const opened = loadedConvoId !== null && jumpedToRef.current !== loadedConvoId;
+    jumpedToRef.current = loadedConvoId;
+    bottomRef.current?.scrollIntoView({ behavior: opened ? 'auto' : 'smooth' });
+  }, [messages, typingUserIds, loadedConvoId]);
 
   // Show icebreakers when opening a new pending conversation
   useEffect(() => {
     if (
       selectedConvo &&
+      loadedConvoId === selectedConvo.id &&
       selectedConvo.status === 'pending' &&
       selectedConvo.initiated_by === user?.id &&
       messages.length === 0
@@ -138,7 +152,7 @@ export default function MessagesPage() {
     } else {
       setShowIcebreakers(false);
     }
-  }, [selectedConvo, messages, user]);
+  }, [selectedConvo, loadedConvoId, messages, user]);
 
   // Deep-link from /profile/[username] — `?user=<id>` auto-selects that
   // person's conversation, `?convo=<id>` auto-selects a specific
@@ -161,9 +175,8 @@ export default function MessagesPage() {
         void selectConvo(target);
       }
     } else if (targetUser) {
-      const target = conversations.find((c: any) =>
-        Array.isArray(c.participant_ids) && c.participant_ids.includes(targetUser)
-      );
+      // Their one to one chat, never a group or room you happen to share.
+      const target = pickDm(conversations, user.id, targetUser);
       if (target) {
         void selectConvo(target);
       }
@@ -263,29 +276,42 @@ export default function MessagesPage() {
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
         .range(from, from + PAGE - 1);
-      if (error || !chunk) break;
+      if (openConvoRef.current !== convoId) return; // moved on to another chat
+      if (error || !chunk) {
+        toast.error("Couldn't load every message. Check your connection and open the chat again.");
+        break;
+      }
       data.push(...chunk);
       if (chunk.length < PAGE) break;
     }
-    setMessages(data);
+    // Keep anything that arrived live while the history was loading.
+    const loadedIds = new Set(data.map((m) => m.id));
+    setMessages((prev) => [
+      ...data,
+      ...prev.filter((m) => m.conversation_id === convoId && !loadedIds.has(m.id)),
+    ]);
+    setLoadedConvoId(convoId);
     // Mark any of the partner's messages we haven't read yet as read.
     // RLS only lets a non-sender flip these, so this is safe to fire-and-forget.
-    if (data && data.length > 0) {
+    if (data.length > 0) {
       const me = (await supabase.auth.getUser()).data.user;
-      if (me) {
-        const unreadIds = data
-          .filter((m: any) => m.sender_id !== me.id && !m.read_at)
-          .map((m: any) => m.id);
-        if (unreadIds.length > 0) {
-          await supabase
-            .from('messages')
-            .update({ read_at: new Date().toISOString(), read: true })
-            .in('id', unreadIds);
-          // Refresh nav/list badges now that we've cleared this convo's unreads.
-          void refreshUnread();
-        }
+      if (me && data.some((m: any) => m.sender_id !== me.id && !m.read_at)) {
+        await markConvoRead(convoId, me.id);
       }
     }
+  }
+
+  // Marks the whole chat as read in one request. Sending a list of ids fails
+  // once hundreds of messages are waiting, and the badge then never clears.
+  async function markConvoRead(convoId: string, myId: string) {
+    await supabase
+      .from('messages')
+      .update({ read_at: new Date().toISOString(), read: true })
+      .eq('conversation_id', convoId)
+      .neq('sender_id', myId)
+      .is('read_at', null);
+    // Refresh nav/list badges now that we've cleared this convo's unreads.
+    void refreshUnread();
   }
 
   // Realtime: typing indicators (broadcast) + live message INSERT/UPDATE
@@ -398,13 +424,14 @@ export default function MessagesPage() {
         .eq('conversation_id', convoId)
         .order('created_at', { ascending: false })
         .limit(100);
-      if (!data || data.length === 0) return;
+      if (!data || data.length === 0 || openConvoRef.current !== convoId) return;
       setMessages((prev) => {
         const known = new Set(prev.map((m) => m.id));
         const missing = data.filter((m) => !known.has(m.id)).reverse();
         if (missing.length === 0) return prev;
         return [...prev, ...missing];
       });
+      if (data.some((m) => m.sender_id !== myId && !m.read_at)) void markConvoRead(convoId, myId);
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') void catchUp();
@@ -438,8 +465,17 @@ export default function MessagesPage() {
   }
 
   async function selectConvo(convo: any) {
+    const before = openConvoRef.current;
+    if (before !== convo.id) {
+      if (before) draftsRef.current[before] = newMessage;
+      setNewMessage(draftsRef.current[convo.id] ?? '');
+      setMessages([]);
+      setLoadedConvoId(null);
+    }
+    openConvoRef.current = convo.id;
     setSelectedConvo(convo);
     await loadMessages(convo.id);
+    if (openConvoRef.current !== convo.id) return;
     // Auto-resume any active or pending game in this conversation so
     // it pops back up if the user reloads or switches conversations.
     //
@@ -502,7 +538,7 @@ export default function MessagesPage() {
               ended_at: new Date().toISOString(),
             })
             .eq('id', liveGame.id);
-        } else {
+        } else if (openConvoRef.current === convo.id) {
           setActiveGame(liveGame as GameSession);
         }
       }
@@ -581,6 +617,19 @@ export default function MessagesPage() {
     setIcebreakers(getRandomIcebreakers(3));
   }
 
+  // The database refuses messages between members when one blocked the other.
+  function sendProblem(error: { message?: string } | null): string {
+    return error?.message?.includes('message_blocked')
+      ? 'This member can no longer be messaged.'
+      : "Couldn't send. Check your connection and try again.";
+  }
+
+  // Shows a message I just sent, unless I already moved to another chat.
+  function appendMine(row: any) {
+    if (openConvoRef.current !== row.conversation_id) return;
+    setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
+  }
+
   async function sendMessage() {
     if (sending || !newMessage.trim() || !selectedConvo || !user) return;
 
@@ -593,10 +642,11 @@ export default function MessagesPage() {
     }
 
     setSending(true);
+    const convoId: string = selectedConvo.id;
     const { data, error } = await supabase
       .from('messages')
       .insert({
-        conversation_id: selectedConvo.id,
+        conversation_id: convoId,
         sender_id: user.id,
         content: newMessage.trim(),
       })
@@ -604,9 +654,17 @@ export default function MessagesPage() {
       .single();
 
     if (!error && data) {
-      setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
-      setNewMessage('');
-      setShowIcebreakers(false);
+      if (openConvoRef.current === convoId) {
+        appendMine(data);
+        setNewMessage('');
+        setShowIcebreakers(false);
+      } else {
+        delete draftsRef.current[convoId];
+      }
+    } else {
+      // The text stays in the box so nothing typed is lost.
+      console.error('[messages] send error:', error);
+      toast.error(sendProblem(error));
     }
     setSending(false);
   }
@@ -637,9 +695,9 @@ export default function MessagesPage() {
       .single();
 
     if (!error && data) {
-      setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
+      appendMine(data);
     } else if (error) {
-      toast.error("Couldn't send. Try again.");
+      toast.error(sendProblem(error));
     }
   }
 
@@ -721,10 +779,10 @@ export default function MessagesPage() {
         .single();
 
       if (!error && data) {
-        setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
+        appendMine(data);
       } else if (error) {
         console.error('[messages] insert error:', error);
-        toast.error("Couldn't send. Try again.");
+        toast.error(sendProblem(error));
       }
     } finally {
       setSending(false);
@@ -739,8 +797,15 @@ export default function MessagesPage() {
       toast.error('Pick an image file.');
       return;
     }
-    const { blob, ext } = await normalizeImage(f);
-    await uploadAndSendAttachment(blob, 'image', ext);
+    let photo: { blob: Blob; ext: string };
+    try {
+      photo = await normalizeImage(f);
+    } catch (err) {
+      console.error('[messages] photo could not be read:', err);
+      toast.error("Couldn't read that photo. Try a JPG or PNG.");
+      return;
+    }
+    await uploadAndSendAttachment(photo.blob, 'image', photo.ext);
   }
 
   async function handleVoiceSend(blob: Blob, durationSeconds: number) {
@@ -830,6 +895,7 @@ export default function MessagesPage() {
     if (error) {
       console.error('[messages] unsend error:', error);
       toast.error('Could not unsend.');
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)));
     }
   }
 
@@ -840,19 +906,33 @@ export default function MessagesPage() {
     // 1. Hide every existing message in this convo for me — belt so
     //    if the convo somehow reappears the old messages don't come
     //    back with it.
-    const { data: ids } = await supabase
-      .from('messages')
-      .select('id, hidden_for_user_ids')
-      .eq('conversation_id', convoId);
-    if (ids && ids.length > 0) {
-      await Promise.all(ids.map((row: any) => {
-        const arr = (row.hidden_for_user_ids ?? []) as string[];
-        if (arr.includes(user.id)) return Promise.resolve();
-        return supabase
+    //    Read in pages (at most 1,000 rows come back at once) and update in
+    //    batches instead of one request per message.
+    const batches = new Map<string, { next: string[]; ids: string[] }>();
+    for (let from = 0; ; from += 1000) {
+      const { data: rows } = await supabase
+        .from('messages')
+        .select('id, hidden_for_user_ids')
+        .eq('conversation_id', convoId)
+        .order('id', { ascending: true })
+        .range(from, from + 999);
+      for (const row of (rows ?? []) as Array<{ id: string; hidden_for_user_ids: string[] | null }>) {
+        const arr = row.hidden_for_user_ids ?? [];
+        if (arr.includes(user.id)) continue;
+        const key = arr.join();
+        const batch: { next: string[]; ids: string[] } = batches.get(key) ?? { next: [...arr, user.id], ids: [] };
+        batch.ids.push(row.id);
+        batches.set(key, batch);
+      }
+      if (!rows || rows.length < 1000) break;
+    }
+    for (const { next, ids } of batches.values()) {
+      for (let i = 0; i < ids.length; i += 100) {
+        await supabase
           .from('messages')
-          .update({ hidden_for_user_ids: [...arr, user.id] })
-          .eq('id', row.id);
-      }));
+          .update({ hidden_for_user_ids: next })
+          .in('id', ids.slice(i, i + 100));
+      }
     }
 
     // 2. Hide the CONVERSATION itself for me — this is what removes
@@ -867,17 +947,25 @@ export default function MessagesPage() {
       .maybeSingle();
     const currentHidden = (convoRow?.hidden_for_user_ids ?? []) as string[];
     if (!currentHidden.includes(user.id)) {
-      await supabase
+      const { error } = await supabase
         .from('conversations')
         .update({ hidden_for_user_ids: [...currentHidden, user.id] })
         .eq('id', convoId);
+      if (error) {
+        console.error('[messages] delete conversation error:', error);
+        toast.error("Couldn't delete that conversation. Try again.");
+        return;
+      }
     }
 
     // 3. Update local state — remove the row from the sidebar list
     //    immediately, clear the open chat if this is the one selected.
     setConversations((prev) => prev.filter((c: any) => c.id !== convoId));
-    setMessages([]);
-    if (selectedConvo?.id === convoId) setSelectedConvo(null);
+    if (selectedConvo?.id === convoId) {
+      setMessages([]);
+      setSelectedConvo(null);
+      openConvoRef.current = null;
+    }
     toast.success('Conversation removed from your inbox.');
   }
 
@@ -915,12 +1003,15 @@ export default function MessagesPage() {
       .update({ status })
       .eq('id', selectedConvo.id);
 
-    if (!error) {
-      setSelectedConvo({ ...selectedConvo, status });
-      setConversations((prev) =>
-        prev.map((c) => c.id === selectedConvo.id ? { ...c, status } : c)
-      );
+    if (error) {
+      console.error('[messages] respond error:', error);
+      toast.error("Couldn't save your answer. Try again.");
+      return;
     }
+    setSelectedConvo({ ...selectedConvo, status });
+    setConversations((prev) =>
+      prev.map((c) => c.id === selectedConvo.id ? { ...c, status } : c)
+    );
   }
 
   function getOtherUser(convo: any) {
@@ -996,7 +1087,7 @@ export default function MessagesPage() {
 
   return (
     <main style={{
-      height: '100vh',
+      height: '100dvh',
       background: 'var(--brand-personal-bg-cream)',
       fontFamily: "'Helvetica Neue', Arial, sans-serif",
       display: 'flex',
@@ -2003,7 +2094,7 @@ export default function MessagesPage() {
                   </div>
                 )}
 
-                {messages.length === 0 && !showIcebreakers && (
+                {messages.length === 0 && !showIcebreakers && loadedConvoId === selectedConvo.id && (
                   <div style={{ textAlign: 'center', padding: '40px', color: 'var(--brand-personal-text-light)' }}>
                     <p style={{ fontSize: 14 }}>
                       {selectedConvo.status === 'pending' && selectedConvo.initiated_by === user?.id
@@ -2231,7 +2322,7 @@ export default function MessagesPage() {
                   flexShrink: 0,
                 }}>
                   {/* Show icebreaker toggle if hidden */}
-                  {!showIcebreakers && messages.length === 0 &&
+                  {!showIcebreakers && messages.length === 0 && loadedConvoId === selectedConvo.id &&
                     selectedConvo.status === 'pending' &&
                     selectedConvo.initiated_by === user?.id && (
                     <button
@@ -2331,6 +2422,8 @@ export default function MessagesPage() {
                       onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
                       style={{
                         flex: 1,
+                        // Lets the box shrink on phones, so Send stays on screen.
+                        minWidth: 0,
                         padding: '12px 16px',
                         borderRadius: 100,
                         border: '1px solid rgba(200,149,108,0.25)',

@@ -472,7 +472,9 @@ export function CurrentCard({
         marginTop: 12,
         display: 'flex',
         alignItems: 'center',
-        gap: 14,
+        flexWrap: 'wrap',
+        whiteSpace: 'nowrap',
+        gap: '8px 12px',
         fontSize: 12,
         color: 'rgba(255,255,255,0.7)',
       }}>
@@ -677,10 +679,24 @@ function BodyView({
   linkable, href, children,
 }: { linkable: boolean; href: string; children: React.ReactNode }) {
   if (!linkable) return <>{children}</>;
+  // Not a link: the text holds links of its own, and a link inside a link is
+  // not allowed. The reply button next to it is the keyboard way in.
+  return <OpenOnTap href={href}>{children}</OpenOnTap>;
+}
+
+function OpenOnTap({ href, children }: { href: string; children: React.ReactNode }) {
+  const router = useRouter();
   return (
-    <Link href={href} style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
+    <div
+      style={{ cursor: 'pointer' }}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('a, button')) return;
+        if (window.getSelection()?.toString()) return; // selecting text to copy
+        router.push(href);
+      }}
+    >
       {children}
-    </Link>
+    </div>
   );
 }
 

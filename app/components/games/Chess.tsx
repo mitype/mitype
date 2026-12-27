@@ -165,34 +165,42 @@ export function Chess({ session, currentUserId, updateState }: Props) {
       return;
     }
     try {
-      const move = engine.move({ from: selected, to: square, promotion: 'q' });
+      // Play on a copy, so a move that could not be saved never stays on the
+      // board. The copy replays the game: a repeated position (a draw) can
+      // only be seen with the moves that led to it.
+      const next = new ChessEngine();
+      try {
+        for (const san of state.history) next.move(san);
+      } catch { /* handled below */ }
+      if (next.fen() !== state.fen) next.load(state.fen);
+      const move = next.move({ from: selected, to: square, promotion: 'q' });
       if (!move) {
         setSelected(null);
         return;
       }
       // Build the updated state and push.
       const updated: ChessState = {
-        fen: engine.fen(),
+        fen: next.fen(),
         history: [...state.history, move.san],
         winnerId: state.winnerId,
         drawReason: state.drawReason,
       };
       let endStatus: 'ended' | undefined;
-      if (engine.isCheckmate()) {
+      if (next.isCheckmate()) {
         // The PLAYER WHO JUST MOVED won — the opposite of engine.turn()
         // (which is whoever is now stuck).
         updated.winnerId = currentUserId;
         endStatus = 'ended';
-      } else if (engine.isStalemate()) {
+      } else if (next.isStalemate()) {
         updated.drawReason = 'Stalemate. No legal moves.';
         endStatus = 'ended';
-      } else if (engine.isInsufficientMaterial()) {
+      } else if (next.isInsufficientMaterial()) {
         updated.drawReason = 'Draw. Insufficient material.';
         endStatus = 'ended';
-      } else if (engine.isThreefoldRepetition()) {
+      } else if (next.isThreefoldRepetition()) {
         updated.drawReason = 'Draw. Threefold repetition.';
         endStatus = 'ended';
-      } else if (engine.isDraw()) {
+      } else if (next.isDraw()) {
         updated.drawReason = 'Draw. 50-move rule.';
         endStatus = 'ended';
       }

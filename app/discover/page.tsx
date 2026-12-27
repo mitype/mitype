@@ -20,6 +20,8 @@ import { WaveStoryRing } from '../components/WaveStoryRing';
 import { BUSINESS_CATEGORIES } from '../lib/businessCategories';
 import { ROOM_CATEGORIES, roomCategoryEmoji, roomCategoryLabel } from '../lib/roomCategories';
 import { toast } from '../lib/toast';
+import { ensureDm, saveSwipe } from '../lib/dm';
+import { changeMembers } from '../lib/members';
 import { DiscoverSearch } from '../components/DiscoverSearch';
 import { FeatureTutorial } from '../components/FeatureTutorial';
 import { SiteNav } from '../components/SiteNav';
@@ -149,7 +151,16 @@ export default function DiscoverPage() {
         .select('target_user_id')
         .eq('user_id', user.id);
 
-      const swiped = new Set<string>(matches?.map((m: any) => m.target_user_id) ?? []);
+      // Members I blocked never show up here again.
+      const { data: blockedRows } = await supabase
+        .from('blocked_users')
+        .select('blocked_user_id')
+        .eq('user_id', user.id);
+
+      const swiped = new Set<string>([
+        ...(matches ?? []).map((m: any) => m.target_user_id),
+        ...(blockedRows ?? []).map((b: any) => b.blocked_user_id),
+      ]);
 
       // Fetch all profiles except own
       // Supabase returns at most 1,000 rows per request, so read in pages
@@ -318,6 +329,7 @@ export default function DiscoverPage() {
   function clearFilters() {
     setCategoryFilter('');
     setZipFilter('');
+    setLocationScope('anywhere');
     setFilteredProfiles(profiles);
     setAppliedCategory('');
     setWaveCategoryPreview(null);
@@ -396,12 +408,9 @@ export default function DiscoverPage() {
     }
     setJoiningRoomId(room.id);
     try {
-      const newIds = [...room.participant_ids, user.id];
-      const { error } = await supabase
-        .from('conversations')
-        .update({ participant_ids: newIds, updated_at: new Date().toISOString() })
-        .eq('id', room.id);
-      if (error) throw error;
+      const { participant_ids: newIds } = await changeMembers(room.id, (now) => ({
+        participant_ids: now.participant_ids.includes(user.id) ? now.participant_ids : [...now.participant_ids, user.id],
+      }));
       toast.success(`Joined ${room.title}`);
       // Optimistically reflect in local state
       setPublicRooms((prev) =>
@@ -421,25 +430,17 @@ export default function DiscoverPage() {
   async function handleSwipe(targetUserId: string, direction: 'right' | 'left') {
     if (!user) return;
 
-    await supabase.from('matches').upsert({
-      user_id: user.id,
-      target_user_id: targetUserId,
-      direction,
-    });
+    const saved = await saveSwipe(user.id, targetUserId, direction);
+    if (!saved && direction === 'left') {
+      toast.error("Couldn't save that. Check your connection and try again.");
+      return;
+    }
 
     if (direction === 'right') {
-      const { data: existing } = await supabase
-        .from('conversations')
-        .select('id')
-        .contains('participant_ids', [user.id, targetUserId])
-        .single();
-
-      if (!existing) {
-        await supabase.from('conversations').insert({
-          participant_ids: [user.id, targetUserId],
-          initiated_by: user.id,
-          status: 'pending',
-        });
+      const { id } = await ensureDm(user.id, targetUserId);
+      if (!id) {
+        toast.error("Couldn't send the request. Try again.");
+        return;
       }
     }
 
@@ -661,6 +662,7 @@ export default function DiscoverPage() {
                             color: 'var(--brand-text-primary)',
                             textDecoration: 'none',
                             display: 'block',
+                            overflowWrap: 'anywhere',
                             marginBottom: 4,
                           }}
                         >

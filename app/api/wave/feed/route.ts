@@ -15,12 +15,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
 import { getAuthedUser } from '../../../lib/waveAuth';
+import { readWaveWindow } from '../../../lib/waveWindow';
 import { calculateCompatibility, getSharedCategories } from '../../../lib/utils';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const PAGE_SIZE = 10;
 const BUCKET = 'wave-videos';
 
 export async function GET(req: NextRequest) {
@@ -50,7 +50,9 @@ export async function GET(req: NextRequest) {
     const myCategories: string[] = myProfile?.categories ?? [];
 
     // Load the viewer's dismissals and blocks once.
-    const [{ data: dismissals }, { data: blocks }, { data: likes }] = await Promise.all([
+    // Blocks come from two places: the Wave menu and the Block button on a
+    // profile. A profile block hides both members from each other.
+    const [{ data: dismissals }, { data: blocks }, { data: likes }, { data: iBlocked }, { data: blockedMe }] = await Promise.all([
       supabaseAdmin
         .from('wave_dismissals')
         .select('video_id')
@@ -63,43 +65,53 @@ export async function GET(req: NextRequest) {
         .from('wave_likes')
         .select('video_id')
         .eq('user_id', user.id),
+      supabaseAdmin
+        .from('blocked_users')
+        .select('blocked_user_id')
+        .eq('user_id', user.id),
+      supabaseAdmin
+        .from('blocked_users')
+        .select('user_id')
+        .eq('blocked_user_id', user.id),
     ]);
 
     const dismissedIds = new Set((dismissals ?? []).map((d: any) => d.video_id));
-    const blockedUserIds = new Set((blocks ?? []).map((b: any) => b.blocked_user_id));
+    const blockedUserIds = new Set<string>([
+      ...(blocks ?? []).map((b: any) => b.blocked_user_id),
+      ...(iBlocked ?? []).map((b: any) => b.blocked_user_id),
+      ...(blockedMe ?? []).map((b: any) => b.user_id),
+    ]);
     const likedIds = new Set((likes ?? []).map((l: any) => l.video_id));
 
-    // Pull a candidate pool larger than the page so we can filter and sort.
-    // We DO include the viewer's own videos — it's good feedback to see your
-    // post sitting in the same feed, and helps when the feed is still small.
-    let query = supabaseAdmin
-      .from('wave_videos')
-      .select('id, user_id, storage_path, caption, category, duration_seconds, width, height, created_at, expires_at, like_count, view_count, linked_listing_id, linked_business_id, watermark_baked')
-      .eq('is_removed', false)
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false })
-      .limit(PAGE_SIZE * 4);
-
-    if (cursor) {
-      query = query.lt('created_at', cursor);
-    }
-    if (category) {
-      query = query.eq('category', category);
-    }
-    if (creatorUserId) {
-      query = query.eq('user_id', creatorUserId);
-    }
-
-    const { data: candidates, error: feedErr } = await query;
+    // Read the next batch, newest first, and leave out dismissed videos and
+    // blocked members. We DO include the viewer's own videos: it's good
+    // feedback to see your post sitting in the same feed, and helps when the
+    // feed is still small.
+    const nowIso = new Date().toISOString();
+    let feedErr: unknown = null;
+    const { rows: filtered, nextCursor } = await readWaveWindow<any>(
+      async (before, limit) => {
+        let query = supabaseAdmin
+          .from('wave_videos')
+          .select('id, user_id, storage_path, caption, category, duration_seconds, width, height, created_at, expires_at, like_count, view_count, linked_listing_id, linked_business_id, watermark_baked')
+          .eq('is_removed', false)
+          .gt('expires_at', nowIso)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (before) query = query.lt('created_at', before);
+        if (category) query = query.eq('category', category);
+        if (creatorUserId) query = query.eq('user_id', creatorUserId);
+        const { data, error } = await query;
+        if (error) feedErr = error;
+        return data ?? [];
+      },
+      (v) => !dismissedIds.has(v.id) && !blockedUserIds.has(v.user_id),
+      cursor,
+    );
     if (feedErr) {
       console.error('[wave/feed] candidate fetch error:', feedErr);
       return NextResponse.json({ error: 'Could not load feed' }, { status: 500 });
     }
-
-    // Filter out dismissed videos and blocked users.
-    const filtered = (candidates ?? []).filter(
-      (v: any) => !dismissedIds.has(v.id) && !blockedUserIds.has(v.user_id)
-    );
 
     // Load creator profiles for the filtered candidates.
     const creatorIds = Array.from(new Set(filtered.map((v: any) => v.user_id)));
@@ -141,7 +153,7 @@ export async function GET(req: NextRequest) {
 
     scored.sort((a: any, b: any) => b.rankScore - a.rankScore);
 
-    const page = scored.slice(0, PAGE_SIZE);
+    const page = scored;
 
     // Hydrate linked Mi Home Goods listings + business profiles for the
     // page (bulk lookup, one query each). We render a small chip on the
@@ -224,18 +236,6 @@ export async function GET(req: NextRequest) {
             : null,
       };
     });
-
-    // Cursor for next page = the oldest created_at in this batch.
-    // The page is sorted by rank, not by date, so the last item is not
-    // the oldest. Using the true oldest date stops the next request from
-    // returning videos that were already shown.
-    const nextCursor =
-      page.length === PAGE_SIZE
-        ? page.reduce(
-            (oldest: string, v: { created_at: string }) => (v.created_at < oldest ? v.created_at : oldest),
-            page[0].created_at
-          )
-        : null;
 
     return NextResponse.json({ items, nextCursor });
   } catch (err: any) {

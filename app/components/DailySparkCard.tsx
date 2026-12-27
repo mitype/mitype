@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../lib/supabaseClient';
+import { ensureDm, saveSwipe } from '../lib/dm';
 import {
   getOrPickTodaysSpark,
   dismissSpark,
@@ -103,39 +104,15 @@ export function DailySparkCard({ userId }: DailySparkCardProps) {
     try {
       // 1. Record a right-swipe so this person is no longer in the discover
       //    pool either. Idempotent thanks to upsert on (user_id, target_user_id).
-      await supabase.from('matches').upsert({
-        user_id: userId,
-        target_user_id: targetId,
-        direction: 'right',
-      });
+      await saveSwipe(userId, targetId, 'right');
 
       // 2. Find or create the conversation. Status starts as 'pending' since
       //    the recipient hasn't approved yet.
-      const { data: existing } = await supabase
-        .from('conversations')
-        .select('id, status')
-        .contains('participant_ids', [userId, targetId])
-        .maybeSingle();
-
-      let conversationId = existing?.id ?? null;
-
+      const { id: conversationId } = await ensureDm(userId, targetId);
       if (!conversationId) {
-        const { data: created, error: convoErr } = await supabase
-          .from('conversations')
-          .insert({
-            participant_ids: [userId, targetId],
-            initiated_by: userId,
-            status: 'pending',
-          })
-          .select('id')
-          .single();
-
-        if (convoErr || !created) {
-          toast.error("Couldn't start the conversation. Try again.");
-          setSending(false);
-          return;
-        }
-        conversationId = created.id;
+        toast.error("Couldn't start the conversation. Try again.");
+        setSending(false);
+        return;
       }
 
       // 3. Send the opener. If the convo is pending and we already have a
@@ -154,7 +131,7 @@ export function DailySparkCard({ userId }: DailySparkCardProps) {
       }
 
       toast.success('Opener sent ✨');
-      router.push('/messages');
+      router.push(`/messages?convo=${conversationId}`);
     } catch {
       toast.error('Something went wrong. Try again.');
       setSending(false);

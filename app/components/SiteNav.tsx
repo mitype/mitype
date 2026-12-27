@@ -138,7 +138,9 @@ export function SiteNav({
   const pillBorder = accent === 'purple' ? 'var(--sig-pill-border-purple)' : 'var(--sig-pill-border)';
   const pillText = accent === 'purple' ? 'var(--brand-business-deep)' : 'var(--sig-pill-text)';
 
-  function NavLink({
+  // A plain function, not a component: a component created here is thrown away
+  // and rebuilt on every update, which can swallow a tap.
+  function navLink({
     href, label, badge, accent,
   }: {
     href: string;
@@ -344,64 +346,64 @@ export function SiteNav({
           width: '100%',
         }}>
           {/* Always visible: the things people use every visit. */}
-          <NavLink href="/dashboard"    label="Dashboard" />
-          <NavLink href="/discover"     label="Discover" />
-          <NavLink href="/messages"     label="Messages" badge={unread.total} />
-          <NavLink href="/spotlight"    label="Spotlight" />
+          {navLink({ href: '/dashboard', label: 'Dashboard' })}
+          {navLink({ href: '/discover', label: 'Discover' })}
+          {navLink({ href: '/messages', label: 'Messages', badge: unread.total })}
+          {navLink({ href: '/spotlight', label: 'Spotlight' })}
 
           {/* Everything else lives in tappable groups so the menu stays short.
               The group holding the page you are on opens by itself. */}
           {renderGroup('create', 'Create & Share', ['/moments', '/book-club', '/wave', '/currents', '/weekly'], (
             <>
               {(MOMENTS_LIVE || isAdmin) && (
-                <NavLink href="/moments" label="MI Moments" accent="var(--brand-personal)" />
+                navLink({ href: '/moments', label: 'MI Moments', accent: 'var(--brand-personal)' })
               )}
               {(BOOK_CLUB_LIVE || isAdmin) && (
-                <NavLink href="/book-club" label="The Book Club" accent="var(--brand-personal)" />
+                navLink({ href: '/book-club', label: 'The Book Club', accent: 'var(--brand-personal)' })
               )}
-              <NavLink href="/wave"     label="The Wave Feed" accent="#38bdf8" />
-              <NavLink href="/currents" label="The Current"   accent="#1e3a8a" />
-              <NavLink href="/weekly"   label="Weekly" />
+              {navLink({ href: '/wave', label: 'The Wave Feed', accent: '#38bdf8' })}
+              {navLink({ href: '/currents', label: 'The Current', accent: '#1e3a8a' })}
+              {navLink({ href: '/weekly', label: 'Weekly' })}
             </>
           ))}
           {renderGroup('opps', 'Opportunities', ['/brand-deals', '/collab', '/businesses', '/business'], (
             <>
-              <NavLink href="/brand-deals" label="Brand Deals"      accent="var(--brand-business)" />
-              <NavLink href="/collab"      label="Collab Board"     accent="var(--brand-personal)" />
-              <NavLink href="/businesses"  label="Small Businesses" accent="var(--brand-business)" />
+              {navLink({ href: '/brand-deals', label: 'Brand Deals', accent: 'var(--brand-business)' })}
+              {navLink({ href: '/collab', label: 'Collab Board', accent: 'var(--brand-personal)' })}
+              {navLink({ href: '/businesses', label: 'Small Businesses', accent: 'var(--brand-business)' })}
             </>
           ))}
           {renderGroup('community', 'Community', ['/meetups', '/projects', '/lobby'], (
             <>
               {/* Seven Oaks (the 3D social club): admins only until LOBBY_LIVE is turned on. */}
               {(LOBBY_LIVE || isAdmin || isOaksGuest) && (
-                <NavLink href="/lobby" label="Seven Oaks" accent="#d8b26a" />
+                navLink({ href: '/lobby', label: 'Seven Oaks', accent: '#d8b26a' })
               )}
-              <NavLink href="/meetups"  label="Local Meetups" accent="var(--brand-market)" />
-              <NavLink href="/projects" label="Project Rooms" accent="var(--brand-personal)" />
+              {navLink({ href: '/meetups', label: 'Local Meetups', accent: 'var(--brand-market)' })}
+              {navLink({ href: '/projects', label: 'Project Rooms', accent: 'var(--brand-personal)' })}
             </>
           ))}
           {renderGroup('learn', 'Learn & Shop', ['/black-sheep-university', '/home-goods'], (
             <>
-              <NavLink href="/black-sheep-university" label="Black Sheep University" accent="var(--brand-personal-deep)" />
-              <NavLink href="/home-goods" label="Mi Home Goods" accent="var(--brand-market)" />
+              {navLink({ href: '/black-sheep-university', label: 'Black Sheep University', accent: 'var(--brand-personal-deep)' })}
+              {navLink({ href: '/home-goods', label: 'Mi Home Goods', accent: 'var(--brand-market)' })}
             </>
           ))}
           {renderGroup('me', 'My Profile', ['/edit-profile', '/top-friends', '/info', '/mi-referrals'], (
             <>
-              <NavLink href="/edit-profile" label="Edit Profile" />
-              <NavLink href="/top-friends"  label="Top Friends" />
-              <NavLink href="/info"         label="Information Center" />
+              {navLink({ href: '/edit-profile', label: 'Edit Profile' })}
+              {navLink({ href: '/top-friends', label: 'Top Friends' })}
+              {navLink({ href: '/info', label: 'Information Center' })}
               {/* Mi Referrals shows only for referral roles. */}
               {canSeeReferrals && (
-                <NavLink href="/mi-referrals" label="Mi Referrals" accent="var(--brand-personal)" />
+                navLink({ href: '/mi-referrals', label: 'Mi Referrals', accent: 'var(--brand-personal)' })
               )}
             </>
           ))}
           {/* Admin tools: only rendered for staff (is_admin on their profile). */}
           {isAdmin && renderGroup('admin', 'Admin', ['/admin'], (
             <>
-              <NavLink href="/admin" label="Admin" accent="var(--brand-personal)" />
+              {navLink({ href: '/admin', label: 'Admin', accent: 'var(--brand-personal)' })}
           {isAdmin && (
             <button
               type="button"

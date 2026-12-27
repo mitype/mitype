@@ -13,7 +13,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { supabase } from '../lib/supabaseClient';
+import { containsAny } from '../lib/searchFilter';
+import { changeMembers } from '../lib/members';
+import { toast } from '../lib/toast';
 import { Avatar } from './Avatar';
 import { roomCategoryEmoji, roomCategoryLabel } from '../lib/roomCategories';
 
@@ -33,6 +37,7 @@ interface RoomHit {
   description: string | null;
   category: string | null;
   participant_count: number;
+  participant_ids: string[];
 }
 
 interface BusinessHit {
@@ -82,25 +87,24 @@ export function DiscoverSearch({ onActiveChange }: Props) {
     const seq = ++lastQuerySeq.current;
     setLoading(true);
     (async () => {
-      const escaped = debouncedQ.replace(/[%_]/g, (m) => `\\${m}`);
-      const pattern = `%${escaped}%`;
       const [profilesRes, roomsRes, businessRes] = await Promise.all([
         supabase
           .from('profiles')
           .select('user_id, username, bio, avatar_url, categories')
-          .or(`username.ilike.${pattern},bio.ilike.${pattern}`)
+          .or(containsAny(['username', 'bio'], debouncedQ))
           .limit(24),
         supabase
           .from('conversations')
           .select('id, title, description, category, participant_ids')
           .eq('kind', 'room')
           .eq('is_public', true)
-          .or(`title.ilike.${pattern},description.ilike.${pattern}`)
+          .or(containsAny(['title', 'description'], debouncedQ))
           .limit(24),
         supabase
           .from('business_profiles')
           .select('id, business_name, category, logo_url, user_id')
-          .or(`business_name.ilike.${pattern},category.ilike.${pattern}`)
+          .eq('is_published', true)
+          .or(containsAny(['business_name', 'category'], debouncedQ))
           .limit(24),
       ]);
       // Drop late responses to avoid race-condition flicker.
@@ -112,6 +116,7 @@ export function DiscoverSearch({ onActiveChange }: Props) {
         title: row.title,
         description: row.description,
         category: row.category,
+        participant_ids: Array.isArray(row.participant_ids) ? row.participant_ids : [],
         participant_count: Array.isArray(row.participant_ids) ? row.participant_ids.length : 0,
       }));
       setRooms(r);
@@ -325,10 +330,37 @@ function PersonCard({ hit }: { hit: ProfileHit }) {
 }
 
 function RoomCard({ hit }: { hit: RoomHit }) {
+  const router = useRouter();
+  const [joining, setJoining] = useState(false);
+
+  // A room only opens in Messages for its members, so join it first (public
+  // rooms are open to everyone). Members simply go straight in.
+  async function open() {
+    if (joining) return;
+    setJoining(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { router.push('/login'); return; }
+      if (!hit.participant_ids.includes(user.id)) {
+        await changeMembers(hit.id, (now) => ({
+          participant_ids: now.participant_ids.includes(user.id) ? now.participant_ids : [...now.participant_ids, user.id],
+        }));
+        toast.success(`Joined ${hit.title}`);
+      }
+      router.push(`/messages?convo=${hit.id}`);
+    } catch (e) {
+      console.error('[discover-search] join room failed:', e);
+      toast.error("Couldn't open that room. Try again.");
+      setJoining(false);
+    }
+  }
+
   return (
-    <Link
-      href={`/messages?convo=${hit.id}`}
-      style={{ ...cardStyle, textDecoration: 'none', color: 'inherit' }}
+    <button
+      type="button"
+      onClick={() => void open()}
+      disabled={joining}
+      style={{ ...cardStyle, width: '100%', textAlign: 'left', fontFamily: 'inherit', color: 'inherit', cursor: joining ? 'wait' : 'pointer' }}
     >
       <div style={{
         width: 42, height: 42, borderRadius: 12,
@@ -350,7 +382,7 @@ function RoomCard({ hit }: { hit: RoomHit }) {
         </div>
       </div>
       <span aria-hidden="true" style={{ color: 'var(--brand-personal)', fontWeight: 800, fontSize: 16 }}>→</span>
-    </Link>
+    </button>
   );
 }
 

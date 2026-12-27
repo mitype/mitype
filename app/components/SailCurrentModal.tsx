@@ -51,7 +51,7 @@ export function SailCurrentModal({
           .from('conversations')
           .select('id, participant_ids, status')
           .contains('participant_ids', [viewerId])
-          .neq('status', 'rejected')
+          .neq('status', 'denied')
           .limit(80);
         const valid = (convos ?? []).filter((c: ConversationRow) =>
           c.participant_ids && c.participant_ids.length === 2,

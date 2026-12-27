@@ -78,8 +78,11 @@ export async function POST(req: NextRequest) {
 
     // BILLING.SUBSCRIPTION.* events use resource.id as the subscription id.
     // PAYMENT.SALE.COMPLETED uses billing_agreement_id (= subscription id).
-    const subscriptionId =
-      resource.id ?? resource.billing_agreement_id ?? null;
+    // The id of a sale is the payment, not the subscription, so it must never
+    // be used here: renewals would match no member and be lost.
+    const subscriptionId = eventType.startsWith('PAYMENT.')
+      ? resource.billing_agreement_id ?? null
+      : resource.id ?? null;
 
     if (!subscriptionId) {
       // Event we don't have a sub-id for — ack and move on.
@@ -114,7 +117,8 @@ export async function POST(req: NextRequest) {
 
         const { error } = await updateBySubscriptionId(subscriptionId, {
           status,
-          current_period_end: nextBilling,
+          // Keep the date we have when PayPal could not be asked for a new one.
+          ...(nextBilling ? { current_period_end: nextBilling } : {}),
         });
         if (error) {
           console.error('[paypal-webhook] activated/updated update failed:', error);
@@ -126,12 +130,14 @@ export async function POST(req: NextRequest) {
       case 'PAYMENT.SALE.COMPLETED': {
         // A renewal payment just succeeded. Refresh next-billing-time.
         let nextBilling: string | null = null;
+        let freshStatus: string | null = null;
         try {
           const sub = await paypalRequest<{
             status: string;
             billing_info?: { next_billing_time?: string };
           }>('GET', `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}`);
           nextBilling = toIsoOrNull(sub.billing_info?.next_billing_time);
+          freshStatus = sub.status ? sub.status.toLowerCase() : null;
         } catch (err) {
           console.error(
             '[paypal-webhook] failed to refetch subscription on renewal:',
@@ -140,8 +146,13 @@ export async function POST(req: NextRequest) {
         }
 
         const { error } = await updateBySubscriptionId(subscriptionId, {
-          status: 'active',
-          current_period_end: nextBilling,
+          // PayPal's own answer wins, so a late payment notice can never
+          // switch a membership back on after it was cancelled.
+          status:
+            freshStatus === 'cancelled' || freshStatus === 'expired'
+              ? 'canceled'
+              : freshStatus ?? 'active',
+          ...(nextBilling ? { current_period_end: nextBilling } : {}),
         });
         if (error) {
           console.error('[paypal-webhook] renewal update failed:', error);

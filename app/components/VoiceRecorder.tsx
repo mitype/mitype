@@ -37,6 +37,9 @@ export function VoiceRecorder({ onSend, maxSeconds = 600 }: Props) {
   const blobRef = useRef<Blob | null>(null);
   const mimeRef = useRef<string>('audio/webm');
   const finalDurationRef = useRef<number>(0);
+  // Goes up each time the panel closes, so a microphone that is only allowed
+  // after closing is let go of again.
+  const runRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -83,11 +86,16 @@ export function VoiceRecorder({ onSend, maxSeconds = 600 }: Props) {
     setPeaks([]);
     chunksRef.current = [];
 
+    const run = runRef.current;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       setPhase('denied');
+      return;
+    }
+    if (run !== runRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
       return;
     }
     streamRef.current = stream;
@@ -166,12 +174,22 @@ export function VoiceRecorder({ onSend, maxSeconds = 600 }: Props) {
   }
 
   function discard() {
+    // Cancel while recording: stop without a preview and let go of the
+    // microphone, otherwise it keeps listening after the panel closes.
+    const recorder = recorderRef.current;
+    if (recorder) {
+      recorder.onstop = null;
+      try { recorder.stop(); } catch { /* already stopped */ }
+    }
+    cleanupRecording();
+    chunksRef.current = [];
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
     blobRef.current = null;
     setElapsed(0);
     setPeaks([]);
     setPhase('idle');
+    runRef.current += 1;
   }
 
   async function send() {

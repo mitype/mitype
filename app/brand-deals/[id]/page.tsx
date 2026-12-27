@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { supabase } from '../../lib/supabaseClient';
 import { SiteNav } from '../../components/SiteNav';
 import { toast } from '../../lib/toast';
+import { ensureDm } from '../../lib/dm';
 import { liquidGlass } from '../../lib/liquidGlass';
 
 interface DealDetail {
@@ -207,19 +208,11 @@ export default function BrandDealDetailPage({ params }: { params: Promise<{ id: 
     // exists and the business will see it in their notifications.
     try {
       const otherId = deal.posted_by;
-      const participantIds = [userId, otherId].sort();
-      const { data: convo } = await supabase
-        .from('conversations')
-        .insert({
-          participant_ids: participantIds,
-          initiated_by: userId,
-          status: 'pending',
-        })
-        .select('id')
-        .single();
-      if (convo?.id) {
+      // Use the chat they already have, if there is one.
+      const { id: convoId } = await ensureDm(userId, otherId);
+      if (convoId) {
         await supabase.from('messages').insert({
-          conversation_id: convo.id,
+          conversation_id: convoId,
           sender_id: userId,
           content:
             `[Brand deal application: "${deal.title}"]\n\n${intro.trim()}` +

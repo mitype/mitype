@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { SiteNav } from '../../components/SiteNav';
 import { Avatar } from '../../components/Avatar';
 import { toast } from '../../lib/toast';
+import { ensureDm } from '../../lib/dm';
 import { liquidGlass } from '../../lib/liquidGlass';
 
 interface BriefDetail {
@@ -96,13 +97,11 @@ export default function CollabBriefDetailPage({ params }: { params: Promise<{ id
     }
     try {
       const otherId = brief.posted_by;
-      const participants = [userId, otherId].sort();
-      const { data: convo } = await supabase.from('conversations').insert({
-        participant_ids: participants, initiated_by: userId, status: 'pending',
-      }).select('id').single();
-      if (convo?.id) {
+      // Use the chat they already have, if there is one.
+      const { id: convoId } = await ensureDm(userId, otherId);
+      if (convoId) {
         await supabase.from('messages').insert({
-          conversation_id: convo.id, sender_id: userId,
+          conversation_id: convoId, sender_id: userId,
           content: `[Collab application: "${brief.title}"]\n\n${intro.trim()}`,
         });
       }

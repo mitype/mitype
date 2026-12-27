@@ -14,6 +14,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabaseClient';
 import { toast } from '../../lib/toast';
+import { ensureDm } from '../../lib/dm';
+import { socialUrl } from '../../lib/socialUrl';
 import { SiteNav } from '../../components/SiteNav';
 
 interface BusinessProfile {
@@ -199,21 +201,10 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ user
       router.push('/messages');
       return;
     }
-    try {
-      const { data: existing } = await supabase
-        .from('conversations')
-        .select('id')
-        .contains('participant_ids', [user.id, biz.user_id])
-        .maybeSingle();
-      if (!existing) {
-        await supabase.from('conversations').insert({
-          participant_ids: [user.id, biz.user_id],
-          initiated_by: user.id,
-          status: 'pending',
-        });
-      }
-    } catch {
-      // Non-fatal.
+    const { id } = await ensureDm(user.id, biz.user_id);
+    if (!id) {
+      toast.error("Couldn't open the chat. Try again.");
+      return;
     }
     router.push(`/messages?user=${encodeURIComponent(biz.user_id)}`);
   }
@@ -511,7 +502,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 function SocialLink({ label, value, icon }: { label: string; value: string; icon: string }) {
-  const href = value.startsWith('http') ? value : `https://${value.replace(/^@/, '')}`;
+  const href = socialUrl(label, value);
   return (
     <a
       href={href}

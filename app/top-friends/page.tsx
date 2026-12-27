@@ -308,7 +308,7 @@ export default function TopFriendsPage() {
 function PersonLink({ p, tag }: { p?: Person; tag?: string }) {
   if (!p) return <span style={{ fontSize: 14, color: 'var(--brand-personal-text-light)' }}>Member</span>;
   return (
-    <Link href={`/profile/${p.username}`} style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none', minWidth: 0, flex: 1 }}>
+    <Link href={`/profile/${p.username}`} style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none', minWidth: 0, flex: '1 1 150px' }}>
       <span style={{ width: 44, height: 44, borderRadius: '50%', overflow: 'hidden', flexShrink: 0, border: '2px solid var(--brand-personal)', background: 'rgba(200,149,108,0.15)', display: 'block' }}>
         <Avatar src={p.avatar_url} alt={p.username} width={44} sizes="44px" />
       </span>

@@ -151,7 +151,7 @@ async function loadSparkForDate(
 async function pickCandidate(userId: string): Promise<SparkProfile | null> {
   // Build the exclusion list: people we've recently sparked + people we've
   // already swiped on.
-  const [recentSparks, swipes] = await Promise.all([
+  const [recentSparks, swipes, blocks] = await Promise.all([
     supabase
       .from('daily_sparks')
       .select('spark_user_id, spark_date')
@@ -160,6 +160,10 @@ async function pickCandidate(userId: string): Promise<SparkProfile | null> {
     supabase
       .from('matches')
       .select('target_user_id')
+      .eq('user_id', userId),
+    supabase
+      .from('blocked_users')
+      .select('blocked_user_id')
       .eq('user_id', userId),
   ]);
 
@@ -174,6 +178,10 @@ async function pickCandidate(userId: string): Promise<SparkProfile | null> {
   // Pull a candidate pool. Order by created_at desc so newer accounts get a
   // chance to surface. We over-fetch and filter client-side rather than
   // building a huge `not in (…)` clause.
+  blocks.data?.forEach((b: any) => {
+    if (b.blocked_user_id) exclude.add(b.blocked_user_id);
+  });
+
   const { data: pool } = await supabase
     .from('profiles')
     .select(

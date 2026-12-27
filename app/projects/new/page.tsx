@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabaseClient';
 import { SiteNav } from '../../components/SiteNav';
 import { toast } from '../../lib/toast';
+import { dayToDate } from '../../lib/dates';
 import { liquidGlass } from '../../lib/liquidGlass';
 
 const inputStyle: React.CSSProperties = { width: '100%', padding: '11px 14px', border: '1px solid rgba(200,149,108,0.28)', borderRadius: 12, fontSize: 16, fontFamily: 'inherit', color: 'var(--brand-text-primary)', outline: 'none', background: 'white', boxSizing: 'border-box' };
@@ -51,7 +52,7 @@ export default function NewProjectRoomPage() {
       created_by: userId, title: title.trim(),
       description: description.trim() || null,
       participant_ids: participantIds,
-      deadline: deadline ? new Date(deadline).toISOString() : null,
+      deadline: dayToDate(deadline, true)?.toISOString() ?? null,
     }).select('id').single();
     setSaving(false);
     if (error || !data?.id) { toast.error(error?.message || 'Could not create.'); return; }

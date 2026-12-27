@@ -252,7 +252,7 @@ export function PhotoManager({ userId, photos, onChange }: PhotoManagerProps) {
               </div>
               <div
                 style={{
-                  display: 'flex',
+                  display: 'flex', flexWrap: 'wrap',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   padding: '8px 10px',
@@ -297,7 +297,7 @@ export function PhotoManager({ userId, photos, onChange }: PhotoManagerProps) {
                     ↓
                   </button>
                 </div>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                   <button
                     type="button"
                     onClick={() => openEditorForExisting(i)}

@@ -366,9 +366,10 @@ export default function MomentsPage() {
     if (!currentMoment) return;
     if (!window.confirm('Delete this photo? This cannot be undone.')) return;
     const m = currentMoment;
-    await supabase.storage.from('moments').remove([m.storagePath]);
+    // The entry first: if that fails the photo must still be there.
     const { error } = await supabase.from('moments').delete().eq('id', m.id);
     if (error) { toast.error('Could not delete the photo. Try again.'); return; }
+    await supabase.storage.from('moments').remove([m.storagePath]);
     setDeck((d) => d.filter((x) => x.id !== m.id));
     toast.success('Photo deleted.');
   }

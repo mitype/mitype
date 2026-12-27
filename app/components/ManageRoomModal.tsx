@@ -17,6 +17,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { toast } from '../lib/toast';
+import { changeMembers, leaveConversation } from '../lib/members';
 import { Avatar } from './Avatar';
 import { roomCategoryEmoji, roomCategoryLabel } from '../lib/roomCategories';
 
@@ -120,13 +121,10 @@ export function ManageRoomModal({ open, onClose, convo, currentUserId, onLeft, o
     if (!confirm('Remove this member from the room?')) return;
     setBusyId(memberId);
     try {
-      const newIds = convo.participant_ids.filter((id: string) => id !== memberId);
-      const newMods = (convo.moderator_ids ?? []).filter((id: string) => id !== memberId);
-      const { error } = await supabase
-        .from('conversations')
-        .update({ participant_ids: newIds, moderator_ids: newMods, updated_at: new Date().toISOString() })
-        .eq('id', convo.id);
-      if (error) throw error;
+      await changeMembers(convo.id, (now) => ({
+        participant_ids: now.participant_ids.filter((id) => id !== memberId),
+        moderator_ids: now.moderator_ids.filter((id) => id !== memberId),
+      }));
       setMembers((prev) => prev.filter((m) => m.user_id !== memberId));
       toast.success('Member removed');
       onChanged?.();
@@ -146,13 +144,7 @@ export function ManageRoomModal({ open, onClose, convo, currentUserId, onLeft, o
     if (!confirm(`Leave ${convo.title || 'this conversation'}?`)) return;
     setLeaving(true);
     try {
-      const newIds = convo.participant_ids.filter((id: string) => id !== currentUserId);
-      const newMods = (convo.moderator_ids ?? []).filter((id: string) => id !== currentUserId);
-      const { error } = await supabase
-        .from('conversations')
-        .update({ participant_ids: newIds, moderator_ids: newMods, updated_at: new Date().toISOString() })
-        .eq('id', convo.id);
-      if (error) throw error;
+      await leaveConversation(convo.id, currentUserId);
       toast.success('Left');
       onLeft?.();
       onClose();

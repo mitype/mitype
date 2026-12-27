@@ -150,7 +150,10 @@ export function PetEditor({ userId }: Props) {
       }
 
       // Upsert each pet in order.
-      const rows = usable.map((p, idx) => ({
+      // New pets get their id here. Saving new and existing pets in one go
+      // fails when some rows have no id.
+      const ready = usable.map((p) => ({ ...p, id: p.id ?? crypto.randomUUID() }));
+      const rows = ready.map((p, idx) => ({
         id: p.id, // null on new — Postgres will generate
         user_id: userId,
         name: p.name.trim().slice(0, 60),
@@ -183,7 +186,10 @@ export function PetEditor({ userId }: Props) {
       if (data) {
         initialIdsRef.current = new Set(data.map((r: any) => r.id));
         // Update local state with the new IDs.
-        setPets((prev) => prev.map((p, idx) => ({ ...p, id: data[idx]?.id ?? p.id })));
+        setPets((prev) => prev.map((p) => {
+          const at = usable.indexOf(p);
+          return at >= 0 ? { ...p, id: ready[at].id } : p;
+        }));
       }
       toast.success('Pet profile saved');
     } finally {

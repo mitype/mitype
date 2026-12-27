@@ -440,20 +440,21 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   }, []);
   const sharp = sharps[world];
   const setSharp = useCallback((v: number) => setSharps((s) => ({ ...s, [world]: v })), [world]);
-  /** What it was before the last change, in case that did not help. */
-  const wasRef = useRef<{ quality: Quality; sharp: number } | null>(null);
+  /** What it was before each of the last changes, in case they did not help. */
+  const wasRef = useRef<Array<{ quality: Quality; sharp: number }>>([]);
   const easeOff = useCallback((far: boolean) => {
     const next = lighter({ quality, sharp }, window.devicePixelRatio, far, touch);
     if (!next) return false;
-    wasRef.current = { quality, sharp };
+    wasRef.current = [...wasRef.current.slice(-5), { quality, sharp }];
     setSharp(next.sharp);
     setQuality(next.quality);
     return true;
   }, [quality, sharp, setSharp, touch]);
-  const undo = useCallback(() => {
-    const was = wasRef.current;
+  const undo = useCallback((steps: number) => {
+    const at = Math.max(0, wasRef.current.length - steps);
+    const was = wasRef.current[at];
     if (!was) return;
-    wasRef.current = null;
+    wasRef.current = wasRef.current.slice(0, at);
     setSharp(was.sharp);
     setQuality(was.quality);
   }, [setSharp]);
@@ -461,19 +462,20 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
   const finer = useCallback(() => {
     const most = quality === 'low' ? 1.5 : 2;
     if (sharp >= most || sharp >= window.devicePixelRatio) return false;
-    wasRef.current = { quality, sharp };
+    wasRef.current = [...wasRef.current.slice(-5), { quality, sharp }];
     setSharp(Math.min(most, sharp + 0.25));
     return true;
   }, [quality, sharp, setSharp]);
   // Next time, start where this device was comfortable.
   useEffect(() => { saveSharpness(quality, sharps); }, [quality, sharps]);
   // The full look was too much for this computer: open on the light one from now on, and say so.
+  // Only once it has stayed light for a while: when that did not help, the full look comes back within a few seconds.
   useEffect(() => {
     if (built !== 'high' || quality !== 'low') return;
     const t = window.setTimeout(() => {
       rememberLight();
       addToast({ text: 'Seven Oaks can run smoother on this computer.', action: { label: 'Reopen it lighter', run: () => window.location.reload() } }, 20000);
-    }, 4000);
+    }, 12000);
     return () => window.clearTimeout(t);
   }, [built, quality, addToast]);
   const [showTips, setShowTips] = useState(() => !tipsSeen());

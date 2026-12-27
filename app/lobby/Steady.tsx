@@ -11,8 +11,8 @@ import { Judge } from './steadyJudge';
 
 export type World = 'club' | 'forest';
 
-/** `crisp`: the picture could still be drawn less finely. `onPlace`: you went into the forest, or came out. The others answer false when there is nothing to change. */
-export function Steady({ crisp, onPlace, onLighter, onUndo, onFiner }: { crisp: boolean; onPlace: (p: World) => void; onLighter: (far: boolean) => boolean; onUndo: () => void; onFiner: () => boolean }) {
+/** `crisp`: the picture could still be drawn less finely. `onPlace`: you went into the forest, or came out. `onUndo`: takes that many changes back. The others answer false when there is nothing to change. */
+export function Steady({ crisp, onPlace, onLighter, onUndo, onFiner }: { crisp: boolean; onPlace: (p: World) => void; onLighter: (far: boolean) => boolean; onUndo: (steps: number) => void; onFiner: () => boolean }) {
   const watch = useRef<{ place: World; judge: Judge | null }>({ place: 'club', judge: null });
   useFrame(({ camera }, dt) => {
     const w = watch.current;
@@ -24,8 +24,8 @@ export function Steady({ crisp, onPlace, onLighter, onUndo, onFiner }: { crisp: 
     const anyway = w.judge.countsAnyway(dt * 1000);
     if (selfie.now || (forest.hitch && !anyway)) { w.judge.skip(); return; }
     const v = w.judge.see(dt * 1000, crisp);
-    if (v === 'undo') onUndo();
-    else if (v === 'finer') { if (!onFiner()) w.judge.noMore(v); } else if (v && !onLighter(v === 'far')) w.judge.noMore(v);
+    if (v === 'undo') onUndo(w.judge.back);
+    else if (v === 'finer') { if (!onFiner()) w.judge.noMore(v); } else if (v && !onLighter(v === 'far') && w.judge.noMore(v) === 'undo') onUndo(w.judge.back);
   });
   return null;
 }

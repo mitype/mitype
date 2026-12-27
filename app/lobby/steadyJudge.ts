@@ -3,8 +3,9 @@
 //
 // - One long pause (a phone waking up, a page in the background) says nothing.
 //   Pause after pause means the device is drowning, and counts.
-// - A phone saving its battery is held to 30 pictures whatever it draws: if
-//   lighter does not help there, the finer picture is given back.
+// - A phone saving its battery is held to 30 pictures whatever it draws, and a
+//   computer busy with something else is slow on every page: when two steps in
+//   a row do not help, all of what they cost is given back.
 // - When all is smooth for a while it tries one step finer, and takes that back
 //   if it was one too many.
 
@@ -20,6 +21,9 @@ const EASY_LOOKS = 5;
 /** Slower than about 14 a second: no use going down one small step at a time. */
 const FAR_MS = 70;
 
+/** Slower than about 22 a second it stays light even when that did not help. */
+const GIVE_BACK_MS = 45;
+
 export type Verdict = 'lighter' | 'far' | 'finer' | 'undo' | null;
 
 export class Judge {
@@ -34,6 +38,8 @@ export class Judge {
   private pauses = 0;
   private inVain = 0;
   private slowFor = 0;
+  /** With 'undo': how many of the last changes to take back. */
+  back = 1;
 
   constructor(settle = 2500) { this.settle = settle; }
 
@@ -65,7 +71,7 @@ export class Judge {
     this.clear();
     if (this.tried) {
       this.tried = false;
-      if (mid > EASY_MS || late > 0.08) { this.enough = true; this.settle = 1200; return 'undo'; }
+      if (mid > EASY_MS || late > 0.08) { this.enough = true; this.settle = 1200; this.back = 1; return 'undo'; }
     }
     if (mid < EASY_MS && late < 0.02) {
       this.before = 0; this.inVain = 0;
@@ -77,9 +83,12 @@ export class Judge {
       const helped = mid < this.before * 0.93;
       this.before = 0;
       if (helped) this.inVain = 0;
-      else if (mid < 36) { this.done = true; this.settle = 1500; return 'undo'; }
-      // it is not the drawing that holds it back: stay here, spoil nothing more
-      else if (++this.inVain >= 2) this.done = true;
+      // one step may miss what is slow (sharpness when it is the mirror floor),
+      // two in a row mean it is not the drawing that holds it back
+      else if (++this.inVain >= 2) {
+        this.done = true;
+        if (mid < GIVE_BACK_MS) { this.settle = 1500; this.back = this.inVain; return 'undo'; }
+      }
     }
     if (this.done || mid < (crisp ? SLOW_CRISP_MS : SLOW_MS)) return null;
     this.before = mid;
@@ -88,5 +97,13 @@ export class Judge {
   }
 
   /** There was nothing lighter, or nothing finer, to change to. */
-  noMore(v: Verdict) { this.settle = 0; if (v === 'finer') { this.tried = false; this.enough = true; } else { this.before = 0; this.done = true; } }
+  noMore(v: Verdict): Verdict {
+    // the only step there was did not help either: give that one back
+    if (v !== 'finer' && this.inVain > 0 && this.before > 0 && this.before < GIVE_BACK_MS) {
+      this.back = this.inVain; this.inVain = 0; this.before = 0; this.done = true; this.settle = 1500;
+      return 'undo';
+    }
+    this.settle = 0; if (v === 'finer') { this.tried = false; this.enough = true; } else { this.before = 0; this.done = true; }
+    return null;
+  }
 }

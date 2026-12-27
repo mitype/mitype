@@ -17,7 +17,7 @@ export function LandingBackground({ appStyle }: { appStyle?: CSSProperties } = {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = 1;
     let w = 0;
     let h = 0;
     let pts: Pt[] = [];
@@ -29,9 +29,9 @@ export function LandingBackground({ appStyle }: { appStyle?: CSSProperties } = {
     function size() {
       w = window.innerWidth;
       h = window.innerHeight;
+      dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas!.width = w * dpr;
       canvas!.height = h * dpr;
-      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       const n = Math.round(Math.max(28, Math.min(90, (w * h) / 11000)));
       pts = [];
       for (let i = 0; i < n; i++) {
@@ -50,6 +50,9 @@ export function LandingBackground({ appStyle }: { appStyle?: CSSProperties } = {
     function frame() {
       raf = requestAnimationFrame(frame);
       if (!visible) return;
+      // Set for every picture: when the graphics chip is reset (sleep, heavy 3D) the browser forgets it,
+      // and everything would be drawn small in the top left corner.
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx!.clearRect(0, 0, w, h);
       const par = window.scrollY * 0.04;
       for (const a of pts) {

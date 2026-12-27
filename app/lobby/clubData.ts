@@ -3,6 +3,7 @@
 // (the club keeps working if a table is missing), and none of them throw.
 
 import { supabase } from '../lib/supabaseClient';
+import { ensureDm, saveSwipe } from '../lib/dm';
 import { cleanStats, type ClubStats } from './clubPerks';
 
 /** A local test seat key looks like "<user id>~2"; the account is the part before it. */
@@ -131,23 +132,11 @@ export async function loadCard(personId: string, myId: string): Promise<Card | n
  * new, the same as Message on their profile). True when ready.
  */
 export async function ensureConversation(myId: string, personId: string): Promise<boolean> {
-  try {
-    const me = accountOf(myId);
-    const them = accountOf(personId);
-    const { data: existing } = await supabase
-      .from('conversations')
-      .select('id')
-      .contains('participant_ids', [me, them])
-      .maybeSingle();
-    if (!existing) {
-      const { error } = await supabase.from('conversations').insert({ participant_ids: [me, them], initiated_by: me, status: 'pending' });
-      if (error) return false;
-      await supabase.from('matches').upsert({ user_id: me, target_user_id: them, direction: 'right' });
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  const me = accountOf(myId);
+  const them = accountOf(personId);
+  const { id, created } = await ensureDm(me, them);
+  if (created) await saveSwipe(me, them, 'right');
+  return id !== null;
 }
 
 /** Friends to invite: people you already have an open conversation with. */

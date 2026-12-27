@@ -23,6 +23,10 @@ export interface HydratedEmbeds {
   books: BookEmbed[];
 }
 
+// One mistyped listing id would make the database refuse the whole lookup and
+// hide every listing card on the page.
+const UUID_RE = /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
 export async function hydrateMentions(bodies: string[]): Promise<{
   byBody: Map<string, HydratedEmbeds>;
 }> {
@@ -35,7 +39,7 @@ export async function hydrateMentions(bodies: string[]): Promise<{
     for (const m of parsed.mentions) {
       if (m.kind === 'user') userHandles.add(m.handle);
       else if (m.kind === 'business') bizHandles.add(m.handle);
-      else if (m.kind === 'listing') listingIds.add(m.handle);
+      else if (m.kind === 'listing' && UUID_RE.test(m.handle)) listingIds.add(m.handle);
     }
   }
 

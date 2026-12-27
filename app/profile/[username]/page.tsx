@@ -14,6 +14,7 @@ import { PetTags, type Pet } from '../../components/PetTags';
 import { FeatureTutorial } from '../../components/FeatureTutorial';
 import { ProfileSkeleton } from '../../components/Skeleton';
 import { toast } from '../../lib/toast';
+import { ensureDm, saveSwipe } from '../../lib/dm';
 import { liquidGlass } from '../../lib/liquidGlass';
 import { sanitizeText, safeUrl } from '../../lib/sanitize';
 import { normalizePrompts, type ProfilePrompt } from '../../lib/profilePrompts';
@@ -326,31 +327,19 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
 
   async function ensureConversationWithProfile(): Promise<boolean> {
     if (!currentUser || !profile) return false;
-    const { data: existing } = await supabase
-      .from('conversations')
-      .select('id')
-      .contains('participant_ids', [currentUser.id, profile.user_id])
-      .maybeSingle();
-
-    if (!existing) {
-      await supabase.from('conversations').insert({
-        participant_ids: [currentUser.id, profile.user_id],
-        initiated_by: currentUser.id,
-        status: 'pending',
-      });
-      await supabase.from('matches').upsert({
-        user_id: currentUser.id,
-        target_user_id: profile.user_id,
-        direction: 'right',
-      });
+    const { id, created } = await ensureDm(currentUser.id, profile.user_id);
+    if (!id) {
+      toast.error("Couldn't open the chat. Try again.");
+      return false;
     }
+    if (created) await saveSwipe(currentUser.id, profile.user_id, 'right');
     return true;
   }
 
   async function sendMessage() {
     if (!currentUser) { router.push('/login'); return; }
     if (!profile) return;
-    await ensureConversationWithProfile();
+    if (!(await ensureConversationWithProfile())) return;
     router.push(`/messages?user=${profile.user_id}`);
   }
 
@@ -359,7 +348,7 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
   async function replyToPrompt(prompt: string, answer: string) {
     if (!currentUser) { router.push('/login'); return; }
     if (!profile) return;
-    await ensureConversationWithProfile();
+    if (!(await ensureConversationWithProfile())) return;
     // Truncate the answer for the prefill — long answers blow out the
     // compose box. The "About" framing reads naturally in chat.
     const trimmed = answer.length > 140 ? answer.slice(0, 137) + '…' : answer;
@@ -404,16 +393,24 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
   async function handleReport() {
     if (!currentUser || !profile || !reportReason.trim()) return;
 
-    const { error } = await supabase.from('blocked_users').upsert({
+    const row = {
       user_id: currentUser.id,
       blocked_user_id: profile.user_id,
       reason: reportReason.trim(),
-    });
-
+    };
+    let { error } = await supabase.from('blocked_users').insert(row);
+    if (error?.code === '23505') {
+      // Already blocked or reported before: add the reason to that row.
+      ({ error } = await supabase
+        .from('blocked_users')
+        .update({ reason: row.reason })
+        .eq('user_id', row.user_id)
+        .eq('blocked_user_id', row.blocked_user_id));
+    }
     if (error) {
-      // Report storage not available — still thank the user so they
-      // aren't stuck; follow up by logging for manual review.
-      console.warn('[profile] report upsert failed:', error.message);
+      console.warn('[profile] report failed:', error.message);
+      toast.error("Couldn't send the report. Check your connection and try again.");
+      return;
     }
 
     setReportSent(true);

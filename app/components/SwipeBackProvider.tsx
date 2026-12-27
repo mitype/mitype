@@ -32,6 +32,10 @@ function startedInsideOptOut(target: EventTarget | null): boolean {
   let el = target as HTMLElement | null;
   while (el && el !== document.body) {
     if (el.dataset && el.dataset.noSwipeBack === 'true') return true;
+    // A slider, or a row that can still scroll back to the left: the finger
+    // is moving that, not leaving the page.
+    if (el instanceof HTMLInputElement && el.type === 'range') return true;
+    if (el.scrollLeft > 0 && el.scrollWidth > el.clientWidth) return true;
     el = el.parentElement;
   }
   return false;

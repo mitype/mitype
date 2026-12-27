@@ -133,6 +133,7 @@ export default function CreateProfilePage() {
     // referrer by username, not by client-supplied id) and immutable
     // afterward via the profiles trigger.
     let referredById: string | null = null;
+    let forgetReferral: (() => void) | null = null;
     try {
       const { readReferralCookie, clearReferralCookie } = await import('../lib/referralCookie');
       const refHandle = readReferralCookie();
@@ -145,8 +146,10 @@ export default function CreateProfilePage() {
         if (refRow?.user_id && refRow.user_id !== user.id) {
           referredById = refRow.user_id;
         }
-        // Clear the cookie so it can't accidentally re-attribute anyone else.
-        clearReferralCookie();
+        // Cleared once the profile is saved, so it can't re-attribute anyone
+        // else. Clearing it now would lose the credit if saving fails (for
+        // example because the username is taken).
+        forgetReferral = clearReferralCookie;
       }
     } catch {
       // Non-fatal — profile still saves without referral attribution.
@@ -174,6 +177,7 @@ export default function CreateProfilePage() {
       return;
     }
 
+    forgetReferral?.();
     router.push('/subscription');
   };
 

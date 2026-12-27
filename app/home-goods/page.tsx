@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { FeatureInfoButton } from '../components/FeatureInfoButton';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { containsAny } from '../lib/searchFilter';
 import { supabase } from '../lib/supabaseClient';
 import { SiteNav } from '../components/SiteNav';
 import { HomeGoodsListingCard, type HomeGoodsListingLite } from '../components/HomeGoodsListingCard';
@@ -89,8 +90,7 @@ export default function HomeGoodsBrowsePage() {
         .limit(120);
       if (categoryFilter) q = q.eq('category', categoryFilter);
       if (debouncedSearch) {
-        const esc = debouncedSearch.replace(/[%_]/g, (m) => `\\${m}`);
-        q = q.or(`title.ilike.%${esc}%,description.ilike.%${esc}%`);
+        q = q.or(containsAny(['title', 'description'], debouncedSearch));
       }
       if (nearMe && myState) {
         q = q.ilike('state', myState);

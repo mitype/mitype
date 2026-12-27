@@ -1141,3 +1141,9 @@ html[data-theme="signal"] [style*="linear-gradient"][style*="var(--brand-market"
 html[data-theme="signal"] [style*="linear-gradient"][style*="var(--brand-market"][style*="color: rgb(255, 255, 255)"],
 html[data-theme="signal"] [style*="background: var(--brand-market)"][style*="color: rgb(255, 255, 255)"]
 { background: linear-gradient(135deg, #1f9d55, #15703c) !important; color: #fff !important; }
+
+/* A text box next to a button may shrink on phones. Browsers give it a fixed
+ * least width otherwise, which pushed Send and Add buttons off the screen. */
+:where(input, select, textarea) {
+  min-width: 0;
+}

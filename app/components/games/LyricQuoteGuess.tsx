@@ -127,13 +127,13 @@ export function LyricQuoteGuess({ session, currentUserId, updateState }: Props) 
   useEffect(() => {
     if (!rawState || rawState.phase !== 'playing') return;
     const ms = ROUND_DURATION_MS - (Date.now() - rawState.roundStartedAt);
-    if (ms > 0) return;
     // Only fire if BOTH players haven't answered yet — once both have
     // responded, finalizeRound auto-fires from a separate effect.
     const meResp = rawState.responses[currentUserId];
     const partnerId = currentUserId === session.inviter_id ? session.invitee_id : session.inviter_id;
     const partnerResp = rawState.responses[partnerId];
-    if (meResp && partnerResp) return;
+    // Time is up, or both answered in the same moment and nobody has scored it.
+    if (ms > 0 && !(meResp && partnerResp)) return;
     // Inviter is the canonical timeout trigger to avoid both players
     // racing to flip the phase.
     if (currentUserId !== session.inviter_id) return;

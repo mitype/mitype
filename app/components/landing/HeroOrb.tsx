@@ -82,6 +82,8 @@ export function HeroOrb() {
     }
 
     function draw(t: number) {
+      // set for every picture: the browser forgets it when the graphics chip is reset
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx!.clearRect(0, 0, S, S);
       const R = S * 0.34;
       const ry = reduce ? 0.6 : t * 0.00016 + window.scrollY * 0.0006;

@@ -29,12 +29,15 @@ test('everyone walks at the same speed down to 9 pictures a second', () => {
 
 /** Runs a computer for a while: `cost` says how long it takes to draw one picture. */
 function run(cost, ratio, start = { quality: 'high', sharp: 1.5 }, touch = false, seconds = 90) {
-  const judge = new Judge(); let w = start; let was = null; let t = 0;
+  const judge = new Judge(); let w = start; let was = []; let t = 0;
   while (t < seconds * 1000) {
     const ms = cost({ quality: w.quality, dots: w.quality === 'high' || w.sharp >= 1 ? Math.min(Math.max(1, ratio), w.sharp) : w.sharp });
     t += ms;
     const v = judge.see(ms, w.quality === 'high' && Math.min(w.sharp, ratio) > 1.05);
-    if (v === 'undo') { if (was) { w = was; was = null; } } else if (v === 'finer') { if (w.sharp >= ratio || w.sharp >= 2) judge.noMore(v); else { was = w; w = { ...w, sharp: Math.min(2, w.sharp + 0.25) }; } } else if (v) { const n = lighter(w, ratio, v === 'far', touch); if (n) { was = w; w = n; } else judge.noMore(v); }
+    const back = () => { const at = Math.max(0, was.length - judge.back); if (was[at]) { w = was[at]; was = was.slice(0, at); } };
+    if (v === 'undo') back();
+    else if (v === 'finer') { if (w.sharp >= ratio || w.sharp >= 2) judge.noMore(v); else { was.push(w); w = { ...w, sharp: Math.min(2, w.sharp + 0.25) }; } }
+    else if (v) { const n = lighter(w, ratio, v === 'far', touch); if (n) { was.push(w); w = n; } else if (judge.noMore(v) === 'undo') back(); }
   }
   return { ...w, ms: cost({ quality: w.quality, dots: Math.min(Math.max(ratio, 1), w.sharp) }) };
 }
@@ -57,6 +60,16 @@ test('good computers keep the full look, and battery saving phones keep theirs',
   assert.deepEqual(run(() => 16.7, 2).quality, 'high');
   const held = run(() => 33.3, 3, { quality: 'low', sharp: 1.5 }, true);
   assert.equal(held.sharp, 1.5);
+});
+
+test('a computer busy with something else gets its full look back', () => {
+  for (const ratio of [1, 1.5, 2]) for (const ms of [28, 33.3, 37, 43]) {
+    const start = { quality: 'high', sharp: ratio >= 2 ? 1.75 : 1.5 };
+    assert.deepEqual({ ...run(() => ms, ratio, start), ms: 0 }, { ...start, ms: 0 }, `${ms} ms, ${ratio}`);
+  }
+  // but when the mirror floor is what is slow, it does go, even if sharpness alone changed nothing
+  const mirror = run(({ quality }) => (quality === 'high' ? 40 : 17), 1.25, { quality: 'high', sharp: 1.25 });
+  assert.equal(mirror.quality, 'low');
 });
 
 test('getting the forest ready does not hide a drowning computer, nor blame a good one', () => {

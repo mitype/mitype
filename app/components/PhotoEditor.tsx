@@ -9,6 +9,7 @@
 // Live preview uses CSS-like filter strings on a draw canvas; on Save we
 // re-render at native resolution into a new canvas and export to Blob.
 
+import { toast } from '../lib/toast';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -118,7 +119,10 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
       setCrop(initial);
     };
     i.onerror = () => {
+      if (cancelled) return;
       console.error('[PhotoEditor] could not load source image');
+      toast.error("Couldn't open that photo. Try a JPG or PNG.");
+      onCancel();
     };
     i.src = url;
     return () => {
@@ -134,8 +138,10 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
   // previous crop kept making it smaller each time.
   useEffect(() => {
     if (!img) return;
-    setCrop(initialCenteredCrop(img.naturalWidth, img.naturalHeight, aspect));
-  }, [aspect, img]);
+    // Turning the photo also needs a new box: width and height swap.
+    const { w, h } = turnedSize(img, rotation);
+    setCrop(initialCenteredCrop(w, h, aspect));
+  }, [aspect, img, rotation]);
 
   // -----------------------------------------------------------------
   // Build the combined CSS filter string used by both preview + Save.
@@ -256,11 +262,12 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
     if (!img || !previewCanvasRef.current) return { x: 0, y: 0 };
     const canvas = previewCanvasRef.current;
     const rect = canvas.getBoundingClientRect();
+    const size = turnedSize(img, rotation);
     const sx = (px - rect.left) / rect.width;
     const sy = (py - rect.top) / rect.height;
     return {
-      x: clamp(sx * img.naturalWidth, 0, img.naturalWidth),
-      y: clamp(sy * img.naturalHeight, 0, img.naturalHeight),
+      x: clamp(sx * size.w, 0, size.w),
+      y: clamp(sy * size.h, 0, size.h),
     };
   }
 
@@ -268,13 +275,14 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
   // relative to the preview canvas.
   const cropRect = useMemo(() => {
     if (!img) return null;
+    const { w, h } = turnedSize(img, rotation);
     return {
-      leftPct: (crop.x / img.naturalWidth) * 100,
-      topPct: (crop.y / img.naturalHeight) * 100,
-      widthPct: (crop.w / img.naturalWidth) * 100,
-      heightPct: (crop.h / img.naturalHeight) * 100,
+      leftPct: (crop.x / w) * 100,
+      topPct: (crop.y / h) * 100,
+      widthPct: (crop.w / w) * 100,
+      heightPct: (crop.h / h) * 100,
     };
-  }, [crop, img]);
+  }, [crop, img, rotation]);
 
   // -----------------------------------------------------------------
   // Drag handlers — corner, edge, move.
@@ -304,8 +312,7 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
       const dx = current.x - start.x;
       const dy = current.y - start.y;
       const next = { ...startCrop };
-      const iw = img!.naturalWidth;
-      const ih = img!.naturalHeight;
+      const { w: iw, h: ih } = turnedSize(img!, rotation);
 
       if (mode === 'move') {
         next.x = clamp(startCrop.x + dx, 0, iw - startCrop.w);
@@ -385,6 +392,9 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
         cssFilter, glow, sharpen, vignette,
       });
       onSave(blob);
+    } catch (e) {
+      console.error('[PhotoEditor] save failed:', e);
+      toast.error("Couldn't save that photo. Try again.");
     } finally {
       setSaving(false);
     }
@@ -642,6 +652,13 @@ export function PhotoEditor({ file, imageUrl, initialAspect = '1:1', onSave, onC
 }
 
 // ----- helpers -----
+
+/** Width and height the way the photo is turned right now. The crop box lives in these. */
+function turnedSize(img: HTMLImageElement, rotation: number): { w: number; h: number } {
+  return rotation === 90 || rotation === 270
+    ? { w: img.naturalHeight, h: img.naturalWidth }
+    : { w: img.naturalWidth, h: img.naturalHeight };
+}
 
 function initialCenteredCrop(iw: number, ih: number, aspectKey: AspectKey): Crop {
   const ar = ASPECTS.find((a) => a.key === aspectKey)?.ratio;

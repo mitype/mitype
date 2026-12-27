@@ -512,7 +512,9 @@ export default function Dashboard() {
             current:  'rgba(30,58,138,0.32)',
           };
 
-          function ActionCard({ a }: { a: { label: string; desc: string; href: string; tone: ActionTone; pulse?: boolean } }) {
+          // Plain functions, not components: a component created here is rebuilt on
+          // every update, which can swallow a tap.
+          function actionCard(a: { label: string; desc: string; href: string; tone: ActionTone; pulse?: boolean }) {
             const isPulsing = !!a.pulse;
             // Lite glass — 10 cards on the page, so backdrop-filter would
             // start to bite scroll perf. Lite gives the glass look
@@ -520,6 +522,7 @@ export default function Dashboard() {
             const glass = liquidGlass({ tone: 'clear', radius: 14, variant: 'lite' });
             return (
               <Link
+                key={a.href}
                 href={a.href}
                 className={isPulsing ? `sig-tile mitype-pulse-${a.tone}` : 'sig-tile'}
                 style={{
@@ -595,7 +598,7 @@ export default function Dashboard() {
             );
           }
 
-          function SectionLabel({ children }: { children: React.ReactNode }) {
+          function sectionLabel(children: React.ReactNode) {
             return (
               <p style={{
                 margin: '0 0 10px',
@@ -647,15 +650,15 @@ export default function Dashboard() {
           return (
             <>
               <div style={{ marginBottom: 28 }}>
-                <SectionLabel>Explore Mitype</SectionLabel>
+                {sectionLabel('Explore Mitype')}
                 <div style={grid}>
-                  {explore.map((a) => <ActionCard key={a.href} a={a} />)}
+                  {explore.map((a) => actionCard(a))}
                 </div>
               </div>
               <div style={{ marginBottom: 36 }}>
-                <SectionLabel>Account</SectionLabel>
+                {sectionLabel('Account')}
                 <div style={grid}>
-                  {account.map((a) => <ActionCard key={a.href} a={a} />)}
+                  {account.map((a) => actionCard(a))}
                 </div>
               </div>
             </>

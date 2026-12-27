@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { toast } from '../lib/toast';
+import { mergeGameState, playsAtOnce } from '../lib/gameMerge';
 import { GameInstructions } from './GameInstructions';
 import { GameLobby } from './GameLobby';
 import { getGame, type GameKey } from '../lib/gameCatalog';
@@ -112,7 +113,22 @@ export function GameContainer({
 
   // Helper exposed to game bodies so they can write state changes.
   async function updateState(nextState: any, opts?: { setStatus?: 'active' | 'ended'; reason?: string }) {
-    const patch: any = { state: nextState, updated_at: new Date().toISOString() };
+    let toSave = nextState;
+    if (playsAtOnce(session.game_type)) {
+      // Both players may act at the same moment: add to what the other just
+      // saved instead of writing over it.
+      const { data: latest } = await supabase
+        .from('game_sessions')
+        .select('*')
+        .eq('id', session.id)
+        .maybeSingle();
+      if (latest?.status === 'ended') {
+        setSession(latest as GameSession);
+        return;
+      }
+      if (latest) toSave = mergeGameState(session.game_type, latest.state, nextState, currentUserId);
+    }
+    const patch: any = { state: toSave, updated_at: new Date().toISOString() };
     if (opts?.setStatus) patch.status = opts.setStatus;
     if (opts?.setStatus === 'ended') {
       patch.ended_at = new Date().toISOString();

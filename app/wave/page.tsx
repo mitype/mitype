@@ -18,6 +18,7 @@ import { WaveTutorial } from '../components/WaveTutorial';
 import { FeatureTutorial } from '../components/FeatureTutorial';
 import { SignalGateIntro } from '../components/SignalGateIntro';
 import { toast } from '../lib/toast';
+import { ensureDm } from '../lib/dm';
 import { markSeen } from '../lib/lastSeen';
 import { feedback } from '../lib/feedback';
 
@@ -263,11 +264,11 @@ export default function WavePage() {
     const queryString = qs.toString();
     const url = `/api/wave/feed${queryString ? `?${queryString}` : ''}`;
 
-    async function attempt(): Promise<{ ok: boolean; json: any } | null> {
+    async function attempt(): Promise<{ ok: boolean; status: number; json: any } | null> {
       try {
         const res = await apiFetch(url);
         const json = await res.json().catch(() => ({} as any));
-        return { ok: res.ok, json };
+        return { ok: res.ok, status: res.status, json };
       } catch {
         return null;
       }
@@ -279,8 +280,7 @@ export default function WavePage() {
       // 401/403/404 where retrying is pointless.
       if (
         outcome === null ||
-        (!outcome.ok && (outcome.json?.status ?? 0) >= 500) ||
-        outcome === null
+        (!outcome.ok && outcome.status >= 500)
       ) {
         await new Promise((r) => setTimeout(r, 750));
         const retried = await attempt();
@@ -295,7 +295,12 @@ export default function WavePage() {
         toast.error(json.error ?? 'Could not load feed');
         return;
       }
-      setItems((prev) => (cur ? [...prev, ...(json.items ?? [])] : (json.items ?? [])));
+      setItems((prev) => {
+        const incoming = (json.items ?? []) as WaveItem[];
+        if (!cur) return incoming;
+        const known = new Set(prev.map((it) => it.id));
+        return [...prev, ...incoming.filter((it) => !known.has(it.id))];
+      });
       setCursor(json.nextCursor ?? null);
       setHasMore(Boolean(json.nextCursor));
     } finally {
@@ -674,28 +679,12 @@ export default function WavePage() {
     }
     if (creatorUserId === user.id) return; // shouldn't happen — UI gates this
 
-    try {
-      // Look up any existing conversation that contains both participants.
-      const { data: existing } = await supabase
-        .from('conversations')
-        .select('id')
-        .contains('participant_ids', [user.id, creatorUserId])
-        .maybeSingle();
-
-      if (!existing) {
-        // None yet — create a pending conversation, same flow as a
-        // right-swipe on Discover. The recipient will see it as a
-        // connection request to approve.
-        await supabase.from('conversations').insert({
-          participant_ids: [user.id, creatorUserId],
-          initiated_by: user.id,
-          status: 'pending',
-        });
-      }
-    } catch (e) {
-      // Non-fatal — even if conversation creation fails, deep-linking
-      // the user to /messages still gets them to a useful place.
-      console.warn('[wave/chat] could not ensure conversation:', e);
+    // Finds the chat, or starts a pending request the same way as a
+    // right-swipe on Discover.
+    const { id } = await ensureDm(user.id, creatorUserId);
+    if (!id) {
+      toast.error("Couldn't open the chat. Try again.");
+      return;
     }
     router.push(`/messages?user=${encodeURIComponent(creatorUserId)}`);
   }
@@ -1029,6 +1018,12 @@ export default function WavePage() {
               {categoryFilter && (
                 <Link
                   href="/wave"
+                  onClick={() => {
+                    // Same page, so the link alone would change nothing.
+                    setCategoryFilter(null);
+                    setCreatorFilter(null);
+                    void loadFeedWithFilter(null, null, null);
+                  }}
                   style={{
                     background: 'rgba(255,255,255,0.12)',
                     color: 'white',

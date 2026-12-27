@@ -248,9 +248,14 @@ export default function EditBusinessProfilePage() {
         setBusinessId(savedId);
       }
 
-      // Sync events: simplest approach — wipe and re-insert.
+      // Sync events: add the current list first, then remove the old rows, so
+      // a failed save can never leave the business without its events.
       if (savedId) {
-        await supabase.from('business_events').delete().eq('business_id', savedId);
+        const { data: oldRows, error: oldErr } = await supabase
+          .from('business_events')
+          .select('id')
+          .eq('business_id', savedId);
+        if (oldErr) throw oldErr;
         const validEvents = events.filter(
           (e) => e.title.trim() && e.event_date
         );
@@ -266,6 +271,13 @@ export default function EditBusinessProfilePage() {
           }));
           const { error: evErr } = await supabase.from('business_events').insert(rows);
           if (evErr) throw evErr;
+        }
+        if (oldRows && oldRows.length > 0) {
+          const { error: delErr } = await supabase
+            .from('business_events')
+            .delete()
+            .in('id', oldRows.map((r: { id: string }) => r.id));
+          if (delErr) throw delErr;
         }
       }
 

@@ -41,7 +41,8 @@ export interface ParsedCurrent {
 const USER_RE    = /@([a-z0-9_]{1,30})\b/gi;
 const BIZ_RE     = /@biz\/([a-z0-9_-]{1,40})\b/gi;
 const LISTING_RE = /@goods\/([a-f0-9-]{6,40})\b/gi;
-const URL_RE     = /https?:\/\/[^\s]+/gi;
+// A full stop or bracket right after a link belongs to the sentence, not the link.
+const URL_RE     = /https?:\/\/[^\s]*[^\s.,;:!?)\]}'"]/gi;
 
 /** True if the character immediately before `idx` in `body` is start-of-string
  *  or a non-word, non-slash character — meaning the match is a standalone

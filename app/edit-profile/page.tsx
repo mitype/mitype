@@ -15,6 +15,7 @@ import { PetEditor } from '../components/PetEditor';
 import { BusinessRecommendationsEditor } from '../components/BusinessRecommendationsEditor';
 import { FeatureTutorial } from '../components/FeatureTutorial';
 import { toast } from '../lib/toast';
+import { dateToDay } from '../lib/dates';
 import { isReservedUsername, RESERVED_USERNAME_MESSAGE } from '../lib/reservedUsernames';
 import { liquidGlass } from '../lib/liquidGlass';
 import { isAtLeast18, maxDobIso, minDobIso } from '../lib/age';
@@ -178,6 +179,7 @@ export default function EditProfilePage() {
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [savedBannerUrl, setSavedBannerUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [portfolioLinks, setPortfolioLinks] = useState<PortfolioLink[]>([]);
   const [profilePrompts, setProfilePrompts] = useState<ProfilePrompt[]>([]);
@@ -210,11 +212,17 @@ export default function EditProfilePage() {
       setIsSubscribed(subscribed);
       setUser(user);
 
-      const { data: profile } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from('profiles_directory')
         .select('*')
         .eq('user_id', user.id)
-        .single();
+        .maybeSingle();
+      if (profileError) {
+        // Never show an empty form here: saving it would erase the profile.
+        console.error('[edit-profile] load failed:', profileError);
+        setLoadFailed(true);
+        return;
+      }
       // Birth date is private: only its owner can read it, via this call.
       const { data: myDob } = await supabase.rpc('get_my_date_of_birth');
 
@@ -229,7 +237,7 @@ export default function EditProfilePage() {
         setTravelState(profile.travel_state || '');
         setTravelEndsAt(
           profile.travel_ends_at
-            ? new Date(profile.travel_ends_at).toISOString().slice(0, 10)
+            ? dateToDay(new Date(profile.travel_ends_at))
             : ''
         );
         setOpenToCollab(!!profile.open_to_collab);
@@ -396,7 +404,7 @@ export default function EditProfilePage() {
     }, { onConflict: 'user_id' });
 
     if (error) {
-      toast.error(error.message);
+      toast.error(error.code === '23505' ? 'That username is already taken. Please choose another.' : error.message);
       setSaving(false);
       return;
     }
@@ -431,7 +439,22 @@ export default function EditProfilePage() {
       justifyContent: 'center',
       fontFamily: "'Helvetica Neue', Arial, sans-serif",
     }}>
-      <p style={{ color: 'var(--brand-personal)' }}>Loading...</p>
+      {loadFailed ? (
+        <div style={{ textAlign: 'center', padding: 24 }}>
+          <p style={{ color: 'var(--brand-text-primary)', marginBottom: 16 }}>
+            Your profile could not be loaded. Check your connection and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{ minHeight: 44, padding: '10px 24px', borderRadius: 100, border: 'none', background: 'var(--brand-personal)', color: 'white', fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <p style={{ color: 'var(--brand-personal)' }}>Loading...</p>
+      )}
     </main>
   );
 

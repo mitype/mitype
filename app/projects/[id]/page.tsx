@@ -70,20 +70,20 @@ export default function ProjectRoomPage({ params }: { params: Promise<{ id: stri
     }).select('id, title, done, created_by').single();
     setBusy(false);
     if (error || !data) { toast.error(error?.message || 'Could not add task.'); return; }
-    setTasks([...tasks, data]);
+    setTasks((prev) => [...prev, data]);
     setNewTask('');
   }
 
   async function toggleTask(t: Task) {
     const { error } = await supabase.from('project_room_tasks').update({ done: !t.done }).eq('id', t.id);
     if (error) { toast.error(error.message); return; }
-    setTasks(tasks.map((x) => x.id === t.id ? { ...x, done: !t.done } : x));
+    setTasks((prev) => prev.map((x) => x.id === t.id ? { ...x, done: !t.done } : x));
   }
 
   async function deleteTask(t: Task) {
     const { error } = await supabase.from('project_room_tasks').delete().eq('id', t.id);
     if (error) { toast.error(error.message); return; }
-    setTasks(tasks.filter((x) => x.id !== t.id));
+    setTasks((prev) => prev.filter((x) => x.id !== t.id));
   }
 
   if (loading) return <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--brand-personal-bg-cream)' }}><p style={{ color: 'var(--brand-personal)' }}>Loading...</p></main>;
