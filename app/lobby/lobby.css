@@ -827,6 +827,28 @@ body:has(.lb-root) [role="dialog"][aria-label="Install Mitype"] {
 
 /* Seven Oaks: the mark in the header, and the neon seal while the club loads. */
 .lb-root .lb-mark { display: block; width: 30px; height: 30px; flex: none; }
+.lb-cannot {
+  flex-direction: column;
+  gap: 20px;
+  background: #0b0809;
+  color: #e8dcc8;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+}
+.lb-cannot p { max-width: 34em; margin: 0; }
+.lb-root .lb-cannot a {
+  min-height: 44px;
+  padding: 0 24px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #f3e9d8;
+  color: #1a1208;
+  font-weight: 700;
+  text-decoration: none;
+}
 .lb-center-logo {
   flex-direction: column;
   gap: 14px;

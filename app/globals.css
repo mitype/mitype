@@ -1034,6 +1034,8 @@ html[data-theme="signal"] [style*="background: rgb(148, 163, 184)"], html[data-t
 .sh-acct a{flex:1;text-align:center;padding:10px 4px;color:#e0b48a;font-size:12px;font-weight:700;text-decoration:none;background:rgba(255,255,255,.04);
   clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px));box-shadow:inset 0 0 0 1px rgba(200,149,108,.35)}
 @media (prefers-reduced-motion:reduce){.sh-tile{opacity:1!important;transform:none!important}.sh-ln path{stroke-dashoffset:0!important}.sh-ln circle{opacity:1!important}.sh-new{animation:none}}
+/* High contrast mode (Windows, Xbox) removes backgrounds and shadows: draw the cards with real borders there. */
+@media (forced-colors:active){.sh-tile,.sh-acct a{clip-path:none;border:1px solid}.sh-tile::after{display:none}.sh-dt{border:3px solid}.sh-tag,.sh-badge{border:1px solid}}
 
 /* ---- Signal theme audit: remaps for dark text in BOTH serialized forms ----
  * Server-rendered inline styles have no spaces (color:#hex); client-rendered ones read
