@@ -24,10 +24,16 @@ export function MusicControls() {
     // Start on a tap or key press anywhere (browsers need one; on phones the
     // tap counts when the finger lifts). Every tap tries again until it plays.
     const stopListening = onUserGesture(() => p.start());
+    // (an app opened from the Home Screen does not always send the first of these when you come back)
     const onVisibility = () => p.setHidden(document.visibilityState === 'hidden');
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onVisibility);
+    window.addEventListener('focus', onVisibility);
+    if (process.env.NODE_ENV !== 'production') Object.assign(window, { __music: p });
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onVisibility);
+      window.removeEventListener('focus', onVisibility);
       stopListening();
       if (music.player === p) music.player = null;
       p.dispose();

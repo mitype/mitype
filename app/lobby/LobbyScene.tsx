@@ -506,7 +506,7 @@ export default function LobbyScene({ userId, username, blocked, savedLook }: Pro
     };
   }, [voice, onGame]);
   // Turn the music down while your mic is on, so it is not sent to others.
-  useEffect(() => { music.player?.setDuck(micState === 'on'); }, [micState]);
+  useEffect(() => { music.player?.setMic(micState === 'on' || micState === 'starting' ? micState : 'off'); }, [micState]);
 
   const [quiet, setQuiet] = useState(false);
   const quietRef = useRef(quiet);
